@@ -577,6 +577,19 @@ def _export_search_index(out_dir: str, db_path: str | None) -> int:
     return len(entries)
 
 
+def _brand_title_html(title: str) -> str:
+    """Render topbar brand title with sculpted Outfit lead and accent spans."""
+    lead, sep, accent = title.strip().rpartition(' ')
+    if sep and lead and accent:
+        return (
+            f'<span class="brand-title">'
+            f'<span class="brand-lead">{_html_escape(lead)}</span> '
+            f'<span class="brand-accent">{_html_escape(accent)}</span>'
+            f'</span>'
+        )
+    return f'<span class="brand-title">{_html_escape(title)}</span>'
+
+
 def _render_static_index_html(
     *,
     site_title: str,
@@ -663,6 +676,7 @@ def _render_static_index_html(
 }}
 :root[data-theme="dark"] .brand-icon .logo-mark {{ fill: #818cf8; }}
 :root[data-theme="dark"] .brand-icon .logo-sparkle {{ fill: #fbbf24; }}
+:root[data-theme="dark"] .brand-accent {{ color: #93c5fd; }}
 @media (prefers-color-scheme: dark) {{
   :root:not([data-theme="light"]) {{
     --bg: #0d1014; --surface: #14181f; --surface-alt: #1b2029;
@@ -673,6 +687,7 @@ def _render_static_index_html(
   }}
   :root:not([data-theme="light"]) .brand-icon .logo-mark {{ fill: #818cf8; }}
   :root:not([data-theme="light"]) .brand-icon .logo-sparkle {{ fill: #fbbf24; }}
+  :root:not([data-theme="light"]) .brand-accent {{ color: #93c5fd; }}
 }}
 * {{ box-sizing: border-box; }}
 html, body {{ height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }}
@@ -686,7 +701,9 @@ body {{ display: flex; flex-direction: column; overflow: hidden; }}
 .brand-icon .logo-sparkle {{ fill: #f59e0b; }}
 .brand-text {{ display: inline-flex; flex-direction: column; width: max-content; line-height: 1.05; }}
 .brand-kicker {{ display: flex; justify-content: space-between; width: 100%; font-family: "JetBrains Mono", monospace; font-size: 0.58rem; font-weight: 700; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }}
-.brand-title {{ font-size: 1.02rem; font-weight: 800; letter-spacing: -0.02em; color: var(--text); white-space: nowrap; }}
+.brand-title {{ font-family: "Outfit", "Avenir Next", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif; font-size: 1.18rem; font-weight: 560; letter-spacing: -0.024em; line-height: 1.06; color: var(--text); white-space: nowrap; }}
+.brand-lead {{ font-weight: 600; color: var(--text); }}
+.brand-accent {{ font-weight: 400; letter-spacing: -0.014em; color: #1858a8; }}
 .dim-tabs {{ display: inline-flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt); }}
 .dim-tab {{ display: inline-flex; align-items: baseline; gap: 6px; padding: 5px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }}
 .dim-tab:hover {{ color: var(--text); }}
@@ -845,7 +862,7 @@ iframe#viewer {{ width: 100%; height: 100%; border: 0; display: block; backgroun
         </svg>
         <span class="brand-text">
           <span class="brand-kicker" aria-label="ASTRO-PH.HE"><span>A</span><span>S</span><span>T</span><span>R</span><span>O</span><span>-</span><span>P</span><span>H</span><span>.</span><span>H</span><span>E</span></span>
-          <span class="brand-title">{_html_escape(site_title)}</span>
+          {_brand_title_html(site_title)}
         </span>
       </a>
       <nav class="dim-tabs" aria-label="Time dimensions">

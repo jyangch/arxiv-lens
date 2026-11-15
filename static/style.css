@@ -189,11 +189,30 @@ body.shell-topbar {
   margin-bottom: 2px;
 }
 .brand-title {
-  font-size: 1.04rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 560;
+  letter-spacing: -0.024em;
+  line-height: 1.06;
   color: var(--text-bright);
   white-space: nowrap;
+}
+.brand-lead {
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.brand-accent {
+  font-weight: 400;
+  letter-spacing: -0.014em;
+  color: #1858a8;
+}
+:root[data-theme="dark"] .brand-accent {
+  color: #93c5fd;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand-accent {
+    color: #93c5fd;
+  }
 }
 
 .dim-tabs {

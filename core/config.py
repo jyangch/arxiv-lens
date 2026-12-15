@@ -36,6 +36,14 @@ def _load_dotenv() -> None:
             os.environ.setdefault(key, val)
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    """Parse a boolean environment variable (``1``/``true``/``yes``/``on``)."""
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
 _load_dotenv()
 
 PREFERRED_PROVIDER = os.getenv('PREFERRED_PROVIDER', 'gemini')  # 'claude' | 'gemini' | 'openai'
@@ -68,3 +76,8 @@ SCIX_API_URL = os.getenv('SCIX_API_URL', 'https://api.adsabs.harvard.edu/v1/sear
 SCIX_API_TOKEN = os.getenv('SCIX_API_TOKEN', '')
 SITE_OUTPUT_DIR = os.getenv('SITE_OUTPUT_DIR', './dist/site')
 SITE_TITLE = os.getenv('SITE_TITLE', 'arXiv Lens')
+SITE_REPO_URL = os.getenv('SITE_REPO_URL', 'https://github.com/jyangch/arxiv-lens').strip()
+AUTO_PUBLISH_SITE = _env_bool('AUTO_PUBLISH_SITE', False)
+PUBLISH_REMOTE = os.getenv('PUBLISH_REMOTE', 'origin').strip() or 'origin'
+PUBLISH_BRANCH = os.getenv('PUBLISH_BRANCH', 'gh-pages').strip() or 'gh-pages'
+PUBLISH_REFRESH_CITATIONS = _env_bool('PUBLISH_REFRESH_CITATIONS', False)

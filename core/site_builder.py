@@ -2,11 +2,11 @@
 
 from contextlib import closing
 import glob
-from html import escape as _html_escape
+from html import escape as _html_escape, unescape as _html_unescape
 import json
 import os
 import re
-from urllib.parse import quote
+from urllib.parse import quote, unquote_plus
 
 from core import config, rollups
 from core.citations import get_citation_map
@@ -38,6 +38,10 @@ from core.ui_tokens import (
 
 _REPORT_FILE_RE = re.compile(r'arXiv_astro_ph_HE_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
 _HEAD_TAG_RE = re.compile(r'<head[^>]*>', re.IGNORECASE)
+_STATIC_OBJ_LINK_RE = re.compile(
+    r'(<a\b[^>]*\bclass="[^"]*\bobj-tag\b[^"]*"[^>]*\bhref=")/search\?q=([^"]+)(")',
+    re.IGNORECASE,
+)
 _STATIC_FLAGS_SCRIPT = (
     '<script>window.__ARXIV_CAN_WRITE__ = false; window.__ARXIV_STATIC_SITE__ = true;</script>'
 )
@@ -58,6 +62,17 @@ def _inject_static_flags(html_text: str) -> str:
     if count == 0:
         return _STATIC_FLAGS_SCRIPT + html_text
     return patched
+
+
+def _rewrite_static_obj_links(html_text: str) -> str:
+    """Rewrite root-relative ``/search?q=...`` object-tag hrefs for subpath static hosts."""
+
+    def _replace(match: re.Match[str]) -> str:
+        raw_query = unquote_plus(_html_unescape(match.group(2)))
+        encoded = quote(raw_query, safe='')
+        return f'{match.group(1)}index.html#search/{encoded}{match.group(3)}'
+
+    return _STATIC_OBJ_LINK_RE.sub(_replace, html_text)
 
 
 def _resolve_db_path(reports_dir: str, db_path: str | None) -> str | None:
@@ -115,6 +130,7 @@ def _export_daily_reports(
             db_path=resolved_db,
         )
         full_html = _inject_static_flags(full_html)
+        full_html = _rewrite_static_obj_links(full_html)
         fname = f'arXiv_astro_ph_HE_daily_report_{date_str}.html'
         _write_atomic(os.path.join(out_dir, fname), full_html, encoding='utf-8-sig')
         exported_files.add(fname)
@@ -700,6 +716,7 @@ def _render_static_index_html(
     dates: list[str],
     periods: dict[str, list[str]],
     paper_count: int,
+    repo_url: str = '',
 ) -> str:
     topic_meta = [{'slug': t.slug, 'short': t.short, 'label': t.label_en} for t in TOPICS]
     boot_data = json.dumps(
@@ -716,6 +733,23 @@ def _render_static_index_html(
     topic_options = '\n'.join(
         f'<option value="{_html_escape(t.slug)}">{_html_escape(t.short)}</option>' for t in TOPICS
     )
+    repo_link_html = ''
+    if repo_url:
+        repo_link_html = (
+            f'<a class="topbar-icon-link" href="{_html_escape(repo_url)}" '
+            'target="_blank" rel="noopener noreferrer" '
+            'title="View source on GitHub" aria-label="View source on GitHub">'
+            '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">'
+            '<path d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.35 6.84 9.7.5.1.68-.22.68-.49'
+            ' 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.46-1.18-1.11-1.5-1.11-1.5'
+            '-.91-.64.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.85'
+            '.09-.66.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75'
+            '-.1-.26-.45-1.3.1-2.71 0 0 .84-.27 2.75 1.05A9.35 9.35 0 0 1 12 6.94c.85 0'
+            ' 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72'
+            ' 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01'
+            ' 2.47-.01 2.81 0 .27.18.6.69.49A10.22 10.22 0 0 0 22 12.23C22 6.58 17.52 2 12 2z"/>'
+            '</svg></a>'
+        )
     topic_map_css = '\n'.join(
         f'.topic-pill[data-topic="{t.slug}"] {{ --chip-fg: {t.light_fg}; }}' for t in TOPICS
     )
@@ -835,9 +869,12 @@ body {{ display: flex; flex-direction: column; overflow: hidden; }}
 .topbar-pill .pill-ico {{ width: 15px; height: 15px; flex: 0 0 auto; display: block; }}
 .topbar-pill:hover {{ background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }}
 .topbar-pill.is-active {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
-.theme-toggle-btn {{ display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); cursor: pointer; padding: 0; }}
-.theme-toggle-btn:hover {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
-.theme-toggle-btn svg {{ width: 16px; height: 16px; }}
+.theme-toggle-btn,
+.topbar-icon-link {{ display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); cursor: pointer; padding: 0; text-decoration: none; }}
+.theme-toggle-btn:hover,
+.topbar-icon-link:hover {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
+.theme-toggle-btn svg,
+.topbar-icon-link svg {{ width: 16px; height: 16px; display: block; }}
 .theme-toggle-btn .ico-sun {{ display: none; }}
 .theme-toggle-btn .ico-moon {{ display: block; }}
 :root[data-theme="dark"] .theme-toggle-btn .ico-sun {{ display: block; }}
@@ -1015,6 +1052,7 @@ iframe#viewer {{ width: 100%; height: 100%; border: 0; display: block; backgroun
           <path d="M20.2 14.5A8.5 8.5 0 0 1 9.5 3.8a8.5 8.5 0 1 0 10.7 10.7z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
         </svg>
       </button>
+      {repo_link_html}
     </div>
   </div>
 </header>
@@ -1811,6 +1849,7 @@ def build_static_site(
     reports_dir: str = './reports',
     db_path: str | None = None,
     site_title: str | None = None,
+    repo_url: str | None = None,
 ) -> dict:
     """Export a privacy-safe static HTML + search bundle outside ``reports_dir``.
 
@@ -1820,6 +1859,8 @@ def build_static_site(
         reports_dir: Source directory containing reports and fragments.
         db_path: Optional SQLite corpus path override.
         site_title: Title displayed in exported pages.
+        repo_url: Optional GitHub repository URL rendered as a topbar icon link.
+            Defaults to ``SITE_REPO_URL``; pass ``""`` to omit the link.
 
     Returns:
         Summary dictionary with keys ``out_dir``, ``days``, ``weeks``,
@@ -1835,6 +1876,7 @@ def build_static_site(
     resolved_db = _resolve_db_path(reports_dir, db_path)
     ensure_bootstrapped(db_path=resolved_db, reports_dir=reports_dir)
     resolved_title = site_title or config.SITE_TITLE
+    resolved_repo_url = (config.SITE_REPO_URL if repo_url is None else repo_url).strip()
 
     os.makedirs(target_out, exist_ok=True)
     dates = _export_daily_reports(reports_dir, target_out, resolved_db)
@@ -1847,6 +1889,7 @@ def build_static_site(
         dates=dates,
         periods=periods,
         paper_count=paper_count,
+        repo_url=resolved_repo_url,
     )
     _write_atomic(os.path.join(target_out, 'index.html'), index_html, encoding='utf-8')
     _write_atomic(os.path.join(target_out, 'favicon.svg'), FAVICON_SVG, encoding='utf-8')

@@ -1,0 +1,452 @@
+"""Privacy-audited single-snapshot static site publisher for GitHub Pages."""
+
+from collections.abc import Callable, Sequence
+import datetime
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import threading
+
+from core import citations, config, site_builder
+
+_ROOT_ALLOWED_FILES = frozenset(
+    {
+        'index.html',
+        'latest.html',
+        'starred.html',
+        'favicon.svg',
+        '.nojekyll',
+        'search_index.json',
+    }
+)
+_DAILY_REPORT_FILE_RE = re.compile(r'^arXiv_astro_ph_HE_daily_report_\d{4}-\d{2}-\d{2}\.html$')
+_ROLLUP_FILE_RE = re.compile(r'^(week-\d{4}-W\d{2}|month-\d{4}-\d{2}|year-\d{4})\.html$')
+_OBSIDIAN_SAVED_ASSIGN_RE = re.compile(r'window\.__OBSIDIAN_SAVED_IDS__\s*=')
+_PROTECTED_BRANCHES = frozenset({'main', 'master'})
+_SECRET_CONFIG_KEYS = (
+    ('gemini_api_key', 'GEMINI_API_KEY'),
+    ('claude_api_key', 'CLAUDE_API_KEY'),
+    ('openai_api_key', 'OPENAI_API_KEY'),
+    ('scix_api_token', 'SCIX_API_TOKEN'),
+    ('ui_token', 'UI_TOKEN'),
+    ('obsidian_vault_path', 'OBSIDIAN_VAULT_PATH'),
+)
+_MIN_SECRET_LITERAL_LEN = 6
+_GIT_TIMEOUT_SECONDS = 180
+
+_PUBLISH_LOCK = threading.Lock()
+_SCHED_LOCK = threading.Lock()
+_sched_thread: threading.Thread | None = None
+_sched_rerun = False
+_sched_next_fn: Callable[[], dict] | None = None
+_sched_next_log: Callable[[str], None] | None = None
+
+
+def _is_allowed_rel_path(rel_posix: str) -> bool:
+    """Return True if ``rel_posix`` matches the strict static bundle allowlist."""
+    if '/' not in rel_posix:
+        return rel_posix in _ROOT_ALLOWED_FILES or bool(_DAILY_REPORT_FILE_RE.match(rel_posix))
+    parts = rel_posix.split('/')
+    if len(parts) == 2 and parts[0] == 'rollups':
+        return bool(_ROLLUP_FILE_RE.match(parts[1]))
+    return False
+
+
+def _collect_forbidden_literals(
+    extra_forbidden_literals: Sequence[str] = (),
+) -> list[tuple[str, str]]:
+    """Build ``(label, literal)`` pairs that must never appear in exported text."""
+    pairs: list[tuple[str, str]] = [
+        ('paper_state_json', 'paper_state.json'),
+        ('obsidian_vault_env', 'OBSIDIAN_VAULT_PATH'),
+    ]
+    seen_literals: set[str] = {lit for _, lit in pairs}
+
+    def _add(label: str, raw: str, min_len: int = _MIN_SECRET_LITERAL_LEN) -> None:
+        val = str(raw or '').strip()
+        if len(val) >= min_len and val not in seen_literals:
+            seen_literals.add(val)
+            pairs.append((label, val))
+
+    home_str = str(Path.home())
+    _add('home_path', home_str)
+
+    for label, attr in _SECRET_CONFIG_KEYS:
+        _add(label, getattr(config, attr, ''))
+        _add(label, os.getenv(attr, ''))
+
+    for idx, extra in enumerate(extra_forbidden_literals, 1):
+        _add(f'forbidden_literal_{idx}', extra, min_len=1)
+
+    return pairs
+
+
+def validate_static_bundle(
+    out_dir: str,
+    *,
+    extra_forbidden_literals: Sequence[str] = (),
+) -> dict:
+    """Audit an exported static site directory before publishing (fail-closed).
+
+    Enforces a strict relative-path allowlist, rejects symlinks and unexpected
+    directories, and scans exported files for local paths, secrets, and
+    owner-only state injections. Violation messages report only relative paths
+    and rule labels -- never raw secret values.
+
+    Args:
+        out_dir: Directory containing the exported static site bundle.
+        extra_forbidden_literals: Optional extra strings to forbid in exports.
+
+    Returns:
+        Summary dictionary with ``files_checked`` and ``total_bytes``.
+
+    Raises:
+        ValueError: If ``out_dir`` is missing or any privacy/allowlist violation
+            is detected.
+    """
+    if not out_dir or not os.path.isdir(out_dir):
+        raise ValueError(f'static bundle directory does not exist: {out_dir!r}')
+
+    violations: list[str] = []
+    files_to_scan: list[tuple[str, str]] = []
+
+    for dirpath, dirnames, filenames in os.walk(out_dir, followlinks=False):
+        rel_dir = os.path.relpath(dirpath, out_dir)
+        rel_dir_posix = '' if rel_dir == '.' else rel_dir.replace(os.sep, '/')
+
+        safe_dirnames: list[str] = []
+        for dname in sorted(dirnames):
+            full_d = os.path.join(dirpath, dname)
+            rel_d = f'{rel_dir_posix}/{dname}' if rel_dir_posix else dname
+            if os.path.islink(full_d):
+                violations.append(f'symlink directory forbidden: {rel_d}')
+                continue
+            if rel_d != 'rollups':
+                violations.append(f'disallowed directory in bundle: {rel_d}')
+                continue
+            safe_dirnames.append(dname)
+        dirnames[:] = safe_dirnames
+
+        for fname in sorted(filenames):
+            full_f = os.path.join(dirpath, fname)
+            rel_f = f'{rel_dir_posix}/{fname}' if rel_dir_posix else fname
+            if os.path.islink(full_f):
+                violations.append(f'symlink file forbidden: {rel_f}')
+                continue
+            if not _is_allowed_rel_path(rel_f):
+                violations.append(f'disallowed file in bundle: {rel_f}')
+                continue
+            files_to_scan.append((rel_f, full_f))
+
+    forbidden_literals = _collect_forbidden_literals(extra_forbidden_literals)
+    total_bytes = 0
+
+    for rel_f, full_f in files_to_scan:
+        total_bytes += os.path.getsize(full_f)
+        with open(full_f, encoding='utf-8', errors='replace') as fh:
+            text = fh.read()
+        for label, literal in forbidden_literals:
+            if literal in text:
+                violations.append(f'sensitive match ({label}) in {rel_f}')
+        if _OBSIDIAN_SAVED_ASSIGN_RE.search(text):
+            violations.append(f'sensitive match (obsidian_saved_ids) in {rel_f}')
+
+    if violations:
+        preview = '; '.join(violations[:10])
+        suffix = f' (+{len(violations) - 10} more)' if len(violations) > 10 else ''
+        raise ValueError(f'static bundle privacy check failed: {preview}{suffix}')
+
+    return {'files_checked': len(files_to_scan), 'total_bytes': total_bytes}
+
+
+def _validate_target_branch(branch: str) -> str:
+    """Validate and normalize the publish target branch name."""
+    cleaned = str(branch or '').strip()
+    if not cleaned:
+        raise ValueError('publish branch must not be empty')
+    if cleaned in _PROTECTED_BRANCHES:
+        raise ValueError(f'refusing to force-push to protected branch: {cleaned!r}')
+    if (
+        cleaned.startswith('-')
+        or '..' in cleaned
+        or any(ch.isspace() for ch in cleaned)
+        or cleaned.startswith('/')
+        or cleaned.endswith('/')
+    ):
+        raise ValueError(f'invalid publish branch name: {cleaned!r}')
+    return cleaned
+
+
+def _run_git(
+    args: Sequence[str],
+    *,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Execute a git subprocess non-interactively and return stripped stdout."""
+    run_env = os.environ.copy()
+    run_env['GIT_TERMINAL_PROMPT'] = '0'
+    if env:
+        run_env.update(env)
+    proc = subprocess.run(
+        ['git', *args],
+        cwd=cwd,
+        env=run_env,
+        capture_output=True,
+        text=True,
+        timeout=_GIT_TIMEOUT_SECONDS,
+        check=False,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or '').strip()
+        raise RuntimeError(f'git {" ".join(args[:2])} failed ({proc.returncode}): {detail}')
+    return proc.stdout.strip()
+
+
+def resolve_remote_url(remote: str = 'origin', *, repo_dir: str | None = None) -> str:
+    """Resolve the push URL of ``remote`` from the git repository at ``repo_dir``.
+
+    Args:
+        remote: Git remote name (for example ``'origin'``).
+        repo_dir: Optional repository root path; defaults to current directory.
+
+    Returns:
+        The resolved remote URL string.
+
+    Raises:
+        ValueError: If ``remote`` is empty.
+        RuntimeError: If git cannot resolve the remote URL.
+    """
+    cleaned = str(remote or '').strip()
+    if not cleaned:
+        raise ValueError('publish remote must not be empty')
+    url = _run_git(['remote', 'get-url', cleaned], cwd=repo_dir)
+    if not url:
+        raise RuntimeError(f'git remote {cleaned!r} has an empty URL')
+    return url
+
+
+def push_static_snapshot(
+    stage_dir: str,
+    *,
+    remote_url: str,
+    branch: str = 'gh-pages',
+    commit_message: str | None = None,
+    author_name: str = 'arXiv Lens Publisher',
+    author_email: str = 'noreply@users.noreply.github.com',
+) -> str:
+    """Create a single fresh orphan commit of ``stage_dir`` and force-push it.
+
+    Uses an isolated temporary ``--git-dir`` so neither ``stage_dir`` nor the
+    caller's checked-out repository or working tree is modified.
+
+    Args:
+        stage_dir: Directory containing the audited static site files.
+        remote_url: Target git remote URL to push to.
+        branch: Target branch name (cannot be ``main`` or ``master``).
+        commit_message: Optional commit message; defaults to a UTC timestamped
+            snapshot note.
+        author_name: Git author and committer name for the snapshot commit.
+        author_email: Git author and committer email for the snapshot commit.
+
+    Returns:
+        The full 40-character SHA of the pushed orphan commit.
+
+    Raises:
+        ValueError: If ``branch``, ``stage_dir``, or ``remote_url`` is invalid.
+        RuntimeError: If any git operation fails.
+    """
+    target_branch = _validate_target_branch(branch)
+    if not stage_dir or not os.path.isdir(stage_dir):
+        raise ValueError(f'stage_dir does not exist: {stage_dir!r}')
+    cleaned_url = str(remote_url or '').strip()
+    if not cleaned_url:
+        raise ValueError('remote_url must not be empty')
+
+    msg = commit_message or (
+        f'Publish arXiv Lens static site ({datetime.datetime.now(datetime.UTC):%Y-%m-%d %H:%M UTC})'
+    )
+    git_env = {
+        'GIT_AUTHOR_NAME': author_name,
+        'GIT_AUTHOR_EMAIL': author_email,
+        'GIT_COMMITTER_NAME': author_name,
+        'GIT_COMMITTER_EMAIL': author_email,
+    }
+
+    with tempfile.TemporaryDirectory(prefix='arxiv-lens-git-') as git_dir:
+        _run_git(['--git-dir', git_dir, 'init', '-q'], env=git_env)
+        _run_git(['--git-dir', git_dir, '--work-tree', stage_dir, 'add', '-A'], env=git_env)
+        _run_git(
+            [
+                '-c',
+                'commit.gpgsign=false',
+                '--git-dir',
+                git_dir,
+                '--work-tree',
+                stage_dir,
+                'commit',
+                '-q',
+                '-m',
+                msg,
+            ],
+            env=git_env,
+        )
+        sha = _run_git(['--git-dir', git_dir, 'rev-parse', 'HEAD'], env=git_env)
+        _run_git(
+            [
+                '--git-dir',
+                git_dir,
+                'push',
+                '--force',
+                cleaned_url,
+                f'HEAD:refs/heads/{target_branch}',
+            ],
+            env=git_env,
+        )
+
+    return sha
+
+
+def publish_static_site(
+    *,
+    reports_dir: str = './reports',
+    db_path: str | None = None,
+    site_title: str | None = None,
+    repo_url: str | None = None,
+    remote: str | None = None,
+    branch: str | None = None,
+    refresh_citations: bool | None = None,
+    dry_run: bool = False,
+    repo_dir: str | None = None,
+) -> dict:
+    """Build, privacy-audit, and optionally publish the static site snapshot.
+
+    Runs serially under an in-process lock, builds into an isolated temporary
+    staging directory so stale files in ``./dist/site`` never leak into the
+    published bundle, and refuses to publish an empty site.
+
+    Args:
+        reports_dir: Source directory containing reports and fragments.
+        db_path: Optional SQLite corpus path override.
+        site_title: Optional site header title override.
+        repo_url: Optional GitHub repository URL override (``""`` omits link).
+        remote: Git remote name; defaults to ``config.PUBLISH_REMOTE``.
+        branch: Target branch name; defaults to ``config.PUBLISH_BRANCH``.
+        refresh_citations: Whether to refresh recent 30d citations before export.
+            Defaults to ``config.PUBLISH_REFRESH_CITATIONS``.
+        dry_run: When True, run build and privacy audit without pushing.
+        repo_dir: Optional git repository path used to resolve ``remote``.
+
+    Returns:
+        Summary dictionary combining ``build_static_site`` counts with
+        ``privacy``, ``remote``, ``branch``, ``commit``, and ``dry_run``.
+
+    Raises:
+        ValueError: If target branch is protected, exported site has zero days,
+            or the privacy audit fails.
+        RuntimeError: If git remote resolution or push fails.
+    """
+    target_remote = (config.PUBLISH_REMOTE if remote is None else remote).strip()
+    target_branch = _validate_target_branch(config.PUBLISH_BRANCH if branch is None else branch)
+    do_refresh = (
+        config.PUBLISH_REFRESH_CITATIONS if refresh_citations is None else bool(refresh_citations)
+    )
+
+    with _PUBLISH_LOCK:
+        if do_refresh:
+            citations.refresh_citations(days=30, max_requests=20, db_path=db_path)
+
+        with tempfile.TemporaryDirectory(prefix='arxiv-lens-publish-') as tmp_root:
+            stage_dir = os.path.join(tmp_root, 'site')
+            summary = site_builder.build_static_site(
+                out_dir=stage_dir,
+                reports_dir=reports_dir,
+                db_path=db_path,
+                site_title=site_title,
+                repo_url=repo_url,
+            )
+            if summary.get('days', 0) <= 0:
+                raise ValueError(
+                    f'refusing to publish empty static site (0 report days in {reports_dir!r})'
+                )
+
+            audit = validate_static_bundle(stage_dir)
+            commit_sha: str | None = None
+            if not dry_run:
+                remote_url = resolve_remote_url(target_remote, repo_dir=repo_dir)
+                commit_sha = push_static_snapshot(
+                    stage_dir,
+                    remote_url=remote_url,
+                    branch=target_branch,
+                )
+
+    return {
+        **summary,
+        'privacy': audit,
+        'remote': target_remote,
+        'branch': target_branch,
+        'commit': commit_sha,
+        'dry_run': bool(dry_run),
+    }
+
+
+def schedule_background_publish(
+    *,
+    on_log: Callable[[str], None] | None = None,
+    publish_fn: Callable[[], dict] | None = None,
+) -> threading.Thread:
+    """Trigger an asynchronous publish, coalescing overlapping requests.
+
+    At most one background publish thread runs at a time. Additional calls while
+    a publish is in flight record a single pending rerun rather than spawning
+    unbounded threads. Exceptions are caught and passed to ``on_log`` (or
+    ``print``).
+
+    Args:
+        on_log: Optional callback receiving one-line progress/error messages.
+        publish_fn: Optional zero-argument publish callable (defaults to
+            ``publish_static_site``); primarily used for testing.
+
+    Returns:
+        The active background ``threading.Thread`` handling the publish queue.
+    """
+    global _sched_thread, _sched_rerun, _sched_next_fn, _sched_next_log
+
+    fn = publish_fn or publish_static_site
+    logger = on_log or print
+
+    with _SCHED_LOCK:
+        _sched_next_fn = fn
+        _sched_next_log = logger
+        if _sched_thread is not None and _sched_thread.is_alive():
+            _sched_rerun = True
+            return _sched_thread
+
+        def _runner() -> None:
+            global _sched_thread, _sched_rerun
+            while True:
+                with _SCHED_LOCK:
+                    cur_fn = _sched_next_fn or publish_static_site
+                    cur_log = _sched_next_log or print
+                    _sched_rerun = False
+                try:
+                    res = cur_fn()
+                    sha = (res.get('commit') or '')[:7] or 'dry-run'
+                    cur_log(
+                        f'Published static site to {res.get("branch", "gh-pages")} '
+                        f'({res.get("days", 0)} days, {res.get("indexed_papers", 0)} papers, '
+                        f'commit {sha}).'
+                    )
+                except Exception as exc:
+                    cur_log(f'Auto-publish failed: {exc}')
+                with _SCHED_LOCK:
+                    if not _sched_rerun:
+                        _sched_thread = None
+                        return
+
+        thread = threading.Thread(target=_runner, name='arxiv-lens-publisher', daemon=True)
+        _sched_thread = thread
+        thread.start()
+        return thread

@@ -1505,6 +1505,37 @@ window.__SITE_DATA__ = {boot_data};
       return;
     }}
 
+    if (calTab === 'day') {{
+      var jumpForm = makeEl('form', 'cal-jump-row');
+      var jumpInput = makeEl('input', 'cal-jump-input');
+      jumpInput.type = 'date';
+      jumpInput.value = (curMode === 'day' && curKey) ? curKey : (maxDay || '');
+      if (minDay) jumpInput.min = minDay;
+      if (maxDay) jumpInput.max = maxDay;
+      jumpInput.setAttribute('aria-label', 'Jump to archived digest date');
+      var jumpBtn = makeEl('button', 'cal-jump-btn', 'Go');
+      jumpBtn.type = 'submit';
+      var jumpMsg = makeEl('span', 'cal-jump-msg');
+      jumpForm.appendChild(jumpInput);
+      jumpForm.appendChild(jumpBtn);
+      jumpForm.addEventListener('submit', function(e) {{
+        e.preventDefault();
+        var targetDay = String(jumpInput.value || '').trim();
+        if (!targetDay) return;
+        if (!dateSet[targetDay]) {{
+          jumpMsg.textContent = 'No archived digest on ' + targetDay;
+          jumpMsg.hidden = false;
+          return;
+        }}
+        calPop.hidden = true;
+        if (calTrig) calTrig.setAttribute('aria-expanded', 'false');
+        location.hash = '#day/' + targetDay;
+      }});
+      calPop.appendChild(jumpForm);
+      jumpMsg.hidden = true;
+      calPop.appendChild(jumpMsg);
+    }}
+
     var head = makeEl('div', 'cal-head');
     var prevM = makeStepBtn(-1, 'Previous month');
     var nextM = makeStepBtn(1, 'Next month');
@@ -1727,7 +1758,7 @@ window.__SITE_DATA__ = {boot_data};
     return lines.join('\\n') + '\\n';
   }}
 
-  function cardHtml(item, simPct, rankIdx) {{
+  function cardHtml(item, simPct, rankIdx, sharedTerms) {{
     var dayHash = '#day/' + esc(item.date) + (item.number ? '/p' + item.number : '');
     var simHash = '#similar/' + encodeURIComponent(item.pid);
     var topicMeta = {{}};
@@ -1817,6 +1848,12 @@ window.__SITE_DATA__ = {boot_data};
       fields = '<div class="corpus-fields"><p class="corpus-field"><strong>Abstract:</strong> ' + esc(item.sum) + '</p></div>';
     }}
 
+    var sharedHtml = '';
+    if (sharedTerms && sharedTerms.length) {{
+      var termHtml = sharedTerms.map(function(t) {{ return '<span>' + esc(t) + '</span>'; }}).join('<span class="ui-sep" aria-hidden="true"></span>');
+      sharedHtml = '<div class="rec-reason"><span class="rec-reason-kicker">Shared</span><span class="rec-reason-text">' + termHtml + '</span></div>';
+    }}
+
     return '<article class="corpus-card' + (starred ? ' is-starred' : '') + '" data-paper="' + payload + '">'
       + '<header class="corpus-card-head">'
       + '<div class="corpus-card-ledger">' + ledger + '</div>'
@@ -1830,6 +1867,7 @@ window.__SITE_DATA__ = {boot_data};
       + (item.title ? '<p class="corpus-title-en corpus-lang-en' + (hasTitlePair ? ' has-zh-pair' : '') + '">' + esc(item.title) + '</p>' : '')
       + (item.authors ? '<p class="corpus-authors">' + esc(item.authors) + '</p>' : '')
       + fields
+      + sharedHtml
       + '<div class="corpus-tags">' + tHtml + oHtml + citeHtml + '</div>'
       + '</article>';
   }}
@@ -1902,6 +1940,8 @@ window.__SITE_DATA__ = {boot_data};
       var seedWords = tokenize((seed.title || '') + ' ' + (seed.title_zh || '') + ' ' + itemDigestBlob(seed));
       var seedSet = {{}};
       seedWords.forEach(function(w) {{ if (w.length > 2) seedSet[w] = true; }});
+      var topicShortMap = {{}};
+      (DATA.topics || []).forEach(function(t) {{ topicShortMap[t.slug] = t.short; }});
       var seedTopics = seed.topics || [];
       var seedObjs = seed.objects || [];
       var minDate = cutoffDate(curSimDays);
@@ -1910,20 +1950,35 @@ window.__SITE_DATA__ = {boot_data};
         if (it.pid === seed.pid) return;
         if (minDate && it.date && it.date < minDate) return;
         var sc = 0;
-        (it.topics || []).forEach(function(t) {{ if (seedTopics.indexOf(t) !== -1) sc += 3; }});
-        (it.objects || []).forEach(function(o) {{ if (seedObjs.indexOf(o) !== -1) sc += 5; }});
-        if (seed.method && it.method === seed.method) sc += 1;
+        var shared = [];
+        (it.topics || []).forEach(function(t) {{
+          if (seedTopics.indexOf(t) !== -1) {{
+            sc += 3;
+            shared.push(topicShortMap[t] || t);
+          }}
+        }});
+        (it.objects || []).forEach(function(o) {{
+          if (seedObjs.indexOf(o) !== -1) {{
+            sc += 5;
+            shared.push(o);
+          }}
+        }});
+        if (seed.method && it.method === seed.method) {{
+          sc += 1;
+          shared.push(it.method);
+        }}
         var seenW = {{}};
         tokenize((it.title || '') + ' ' + (it.title_zh || '') + ' ' + itemDigestBlob(it)).forEach(function(w) {{
           if (seedSet[w] && !seenW[w]) {{ seenW[w] = true; sc += 1; }}
         }});
-        if (sc > 0) scored.push({{ item: it, score: sc }});
+        if (sc > 0) scored.push({{ item: it, score: sc, shared: shared.slice(0, 6) }});
       }});
       scored.sort(function(a, b) {{ return b.score - a.score; }});
       var topScore = scored.length ? scored[0].score : 1;
-      if (cvTitle) cvTitle.textContent = 'Similar Papers · ' + seed.arxiv_id;
-      if (cvDesc) cvDesc.textContent = 'arXiv:' + seed.arxiv_id;
-      if (cvSub) cvSub.textContent = Math.min(35, scored.length) + ' similar papers';
+      var shownCount = Math.min(40, scored.length);
+      if (cvTitle) cvTitle.textContent = 'Similar Papers';
+      if (cvDesc) cvDesc.textContent = 'arXiv:' + seed.pid;
+      if (cvSub) cvSub.textContent = shownCount + ' similar papers';
       if (cvSeed) {{
         var hasPair = Boolean(seed.title_zh && seed.title);
         var hasResPair = Boolean(seed.r && (seed.re || seed.sum));
@@ -1950,9 +2005,9 @@ window.__SITE_DATA__ = {boot_data};
       }}
       if (cvResults) {{
         cvResults.innerHTML = scored.length
-          ? '<div class="corpus-list">' + scored.slice(0, 35).map(function(x, idx) {{
+          ? '<div class="corpus-list">' + scored.slice(0, 40).map(function(x, idx) {{
               var pct = Math.max(10, Math.min(99, Math.round((x.score / Math.max(topScore, 1)) * 95)));
-              return cardHtml(x.item, pct, idx + 1);
+              return cardHtml(x.item, pct, idx + 1, x.shared);
             }}).join('') + '</div>'
           : '<div class="corpus-empty"><p>No similar papers found.</p></div>';
       }}

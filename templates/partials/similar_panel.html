@@ -43,10 +43,12 @@
       {% endif %}
     </div>
 
-    <div class="pill-tabs" aria-label="Time window">
-      {% for w_days, w_label in [(0, 'All dates'), (30, 'Last 30d'), (90, 'Last 90d'), (180, 'Last 180d')] %}
-        <a class="pill-tab{% if days == w_days %} is-active{% endif %}" href="/similar/{{ result.seed.pid }}?days={{ w_days }}">{{ w_label }}</a>
-      {% endfor %}
+    <div class="recommend-controls">
+      <div class="seg-group" aria-label="Time window">
+        {% for w_days, w_label in [(0, 'All dates'), (30, 'Last 30d'), (90, 'Last 90d'), (180, 'Last 180d')] %}
+          <a class="seg-item{% if days == w_days %} is-active{% endif %}" href="/similar/{{ result.seed.pid }}?days={{ w_days }}">{{ w_label }}</a>
+        {% endfor %}
+      </div>
     </div>
 
     {% set items = result['items'] %}

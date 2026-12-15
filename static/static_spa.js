@@ -497,7 +497,7 @@
         if (seed.re) seedResHtml += '<p class="corpus-summary corpus-lang-en' + (seed.r ? ' has-zh-pair' : '') + '"><strong>Results:</strong> ' + esc(seed.re) + '</p>';
         else if (seed.r && seed.sum) seedResHtml += '<p class="corpus-summary corpus-lang-en has-zh-pair"><strong>Abstract:</strong> ' + esc(seed.sum.slice(0, 340)) + (seed.sum.length > 340 ? '...' : '') + '</p>';
         var winTabs = [[0, 'All dates'], [30, 'Last 30d'], [90, 'Last 90d'], [180, 'Last 180d']].map(function(pair) {
-          return '<button type="button" class="pill-tab' + (curSimDays === pair[0] ? ' is-active' : '') + '" data-sim-days="' + pair[0] + '">' + pair[1] + '</button>';
+          return '<button type="button" class="seg-item' + (curSimDays === pair[0] ? ' is-active' : '') + '" data-sim-days="' + pair[0] + '">' + pair[1] + '</button>';
         }).join('');
         cvSeed.innerHTML = '<div class="seed-box">'
           + '<div class="seed-label">Seed paper</div>'
@@ -506,7 +506,7 @@
           + (seed.title ? '<p class="corpus-title-en corpus-lang-en' + (hasPair ? ' has-zh-pair' : '') + '">' + esc(seed.title) + '</p>' : '')
           + seedResHtml
           + '</div>'
-          + '<div class="pill-tabs" aria-label="Time window">' + winTabs + '</div>';
+          + '<div class="recommend-controls"><div class="seg-group" aria-label="Time window">' + winTabs + '</div></div>';
         cvSeed.hidden = false;
       }
       if (cvResults) {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
-  <title>{% block title %}{% if page_title %}{{ page_title }} · {% endif %}arXiv Lens{% endblock %}</title>
+  <title>{% if static_mode %}{{ site_title|default('arXiv Lens') }}{% else %}{% block title %}{% if page_title %}{{ page_title }} · {% endif %}arXiv Lens{% endblock %}{% endif %}</title>
   <script>
     (function() {
       try {
@@ -13,7 +13,7 @@
       } catch (_e) {
         document.documentElement.dataset.lang = 'zh';
       }
-      var meta = document.querySelector('meta[name="color-scheme"]');
+      var meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
       try {
         var t = localStorage.getItem('arxiv-report:theme');
         if (t === 'light' || t === 'dark') {
@@ -29,28 +29,38 @@
       }
     })();
   </script>
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <link rel="icon" type="image/svg+xml" href="{{ asset_prefix|default('/static/') }}favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Outfit:wght@400..600&display=swap" />
+  {% if not static_mode %}
   <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=74" />
+  {% endif %}
+  <link rel="stylesheet" href="{{ asset_prefix|default('/static/') }}style.css?v=74" />
   <script>
-    window.__ARXIV_CAN_WRITE__ = {{ 'true' if can_write is not defined or can_write else 'false' }};
-    window.__ARXIV_NAV__ = {{ nav_json|safe if nav_json is defined else '{}' }};
+    window.__ARXIV_CAN_WRITE__ = {{ 'false' if static_mode else ('true' if can_write is not defined or can_write else 'false') }};
+    {% if static_mode %}window.__ARXIV_STATIC_SITE__ = true;
+    window.__SITE_DATA__ = {{ site_boot_json|safe if site_boot_json is defined else '{}' }};
+    {% endif %}window.__ARXIV_NAV__ = {{ nav_json|safe if nav_json is defined else '{}' }};
   </script>
-  <script src="/static/paper_state.js?v={{ paper_state_v|default('1') }}"></script>
-  <script src="/static/ui_shell.js?v={{ ui_shell_v|default('1') }}" defer></script>
+  {% if not static_mode %}
+  <script src="{{ asset_prefix|default('/static/') }}paper_state.js?v={{ paper_state_v|default('1') }}"></script>
+  {% endif %}
+  <script src="{{ asset_prefix|default('/static/') }}ui_shell.js{% if ui_shell_v %}?v={{ ui_shell_v }}{% elif not static_mode %}?v=1{% endif %}" defer></script>
   <script src="{{ asset_prefix|default('/static/') }}corpus_cards.js{% if corpus_cards_v %}?v={{ corpus_cards_v }}{% endif %}" defer></script>
+  {% if static_mode %}
+  <script src="{{ asset_prefix|default('/static/') }}static_spa.js" defer></script>
+  {% endif %}
   {% block head %}{% endblock %}
 </head>
-<body class="shell-topbar">
+<body class="shell-topbar{% if static_mode %} static-shell{% endif %}">
   <div class="site-chrome">
   <header class="site-topbar">
     <div class="topbar-inner">
       <div class="topbar-left">
-        <a class="brand-link" href="/" aria-label="arXiv Lens">
+        {% set _brand_title = (site_title|default('arXiv Lens')).strip() %}
+        <a class="brand-link" href="{{ '#latest' if static_mode else '/' }}"{% if static_mode %} id="brand-home"{% endif %} aria-label="{{ _brand_title }}">
           <svg class="brand-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
             <defs>
               <linearGradient id="jet-bg" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse">
@@ -85,55 +95,86 @@
             </g>
           </svg>
           <span class="brand-text">
-            <span class="brand-title"><span class="brand-lead">arXiv</span> <span class="brand-accent">Lens</span></span>
+            {% set _title_parts = _brand_title.rsplit(' ', 1) %}
+            {% if _title_parts|length == 2 and _title_parts[0] and _title_parts[1] %}
+              <span class="brand-title"><span class="brand-lead">{{ _title_parts[0] }}</span> <span class="brand-accent">{{ _title_parts[1] }}</span></span>
+            {% else %}
+              <span class="brand-title">{{ _brand_title }}</span>
+            {% endif %}
           </span>
         </a>
 
         <nav class="dim-tabs" aria-label="Time dimensions">
-          <a class="dim-tab{% if nav is defined and nav.mode == 'day' %} is-active{% endif %}"
-             href="{{ '/r/' + nav.latest_day if nav is defined and nav.latest_day else '/' }}">
-            <span class="dim-name">Day</span>
-            {% if nav is defined and nav.latest_day %}
-              <span class="dim-sub">{{ nav.current_key if nav.mode == 'day' and nav.current_key else nav.latest_day }}</span>
-            {% endif %}
-          </a>
-          <a class="dim-tab{% if nav is defined and nav.mode == 'week' %} is-active{% endif %}"
-             href="/summary?kind=week">
-            <span class="dim-name">Week</span>
-            {% if nav is defined and nav.latest_week %}
-              <span class="dim-sub">{{ nav.current_key if nav.mode == 'week' and nav.current_key else nav.latest_week }}</span>
-            {% endif %}
-          </a>
-          <a class="dim-tab{% if nav is defined and nav.mode == 'month' %} is-active{% endif %}"
-             href="/summary?kind=month">
-            <span class="dim-name">Month</span>
-            {% if nav is defined and nav.latest_month %}
-              <span class="dim-sub">{{ nav.current_key if nav.mode == 'month' and nav.current_key else nav.latest_month }}</span>
-            {% endif %}
-          </a>
-          <a class="dim-tab{% if nav is defined and nav.mode == 'year' %} is-active{% endif %}"
-             href="/summary?kind=year">
-            <span class="dim-name">Year</span>
-            {% if nav is defined and nav.latest_year %}
-              <span class="dim-sub">{{ nav.current_key if nav.mode == 'year' and nav.current_key else nav.latest_year }}</span>
-            {% endif %}
-          </a>
+          {% if static_mode %}
+            <button type="button" class="dim-tab" data-dim="day">
+              <span class="dim-name">Day</span>
+              <span class="dim-sub" id="dim-day-sub">{{ nav.latest_day if nav is defined and nav.latest_day else '' }}</span>
+            </button>
+            <button type="button" class="dim-tab" data-dim="week">
+              <span class="dim-name">Week</span>
+              <span class="dim-sub" id="dim-week-sub">{{ nav.latest_week if nav is defined and nav.latest_week else '' }}</span>
+            </button>
+            <button type="button" class="dim-tab" data-dim="month">
+              <span class="dim-name">Month</span>
+              <span class="dim-sub" id="dim-month-sub">{{ nav.latest_month if nav is defined and nav.latest_month else '' }}</span>
+            </button>
+            <button type="button" class="dim-tab" data-dim="year">
+              <span class="dim-name">Year</span>
+              <span class="dim-sub" id="dim-year-sub">{{ nav.latest_year if nav is defined and nav.latest_year else '' }}</span>
+            </button>
+          {% else %}
+            <a class="dim-tab{% if nav is defined and nav.mode == 'day' %} is-active{% endif %}"
+               href="{{ '/r/' + nav.latest_day if nav is defined and nav.latest_day else '/' }}">
+              <span class="dim-name">Day</span>
+              {% if nav is defined and nav.latest_day %}
+                <span class="dim-sub">{{ nav.current_key if nav.mode == 'day' and nav.current_key else nav.latest_day }}</span>
+              {% endif %}
+            </a>
+            <a class="dim-tab{% if nav is defined and nav.mode == 'week' %} is-active{% endif %}"
+               href="/summary?kind=week">
+              <span class="dim-name">Week</span>
+              {% if nav is defined and nav.latest_week %}
+                <span class="dim-sub">{{ nav.current_key if nav.mode == 'week' and nav.current_key else nav.latest_week }}</span>
+              {% endif %}
+            </a>
+            <a class="dim-tab{% if nav is defined and nav.mode == 'month' %} is-active{% endif %}"
+               href="/summary?kind=month">
+              <span class="dim-name">Month</span>
+              {% if nav is defined and nav.latest_month %}
+                <span class="dim-sub">{{ nav.current_key if nav.mode == 'month' and nav.current_key else nav.latest_month }}</span>
+              {% endif %}
+            </a>
+            <a class="dim-tab{% if nav is defined and nav.mode == 'year' %} is-active{% endif %}"
+               href="/summary?kind=year">
+              <span class="dim-name">Year</span>
+              {% if nav is defined and nav.latest_year %}
+                <span class="dim-sub">{{ nav.current_key if nav.mode == 'year' and nav.current_key else nav.latest_year }}</span>
+              {% endif %}
+            </a>
+          {% endif %}
         </nav>
       </div>
 
       <div class="topbar-right">
         <nav class="topbar-links" aria-label="Views">
-          <a class="topbar-pill{% if active_nav == 'recommend' %} is-active{% endif %}" href="/recommend">
-            <svg class="pill-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg>
-            <span>Recommend</span>
-          </a>
-          <a class="topbar-pill{% if active_nav == 'starred' %} is-active{% endif %}" href="/starred">
-            <svg class="pill-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.9-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.9z"/></svg>
-            <span>Starred</span>
-          </a>
+          {% if not static_mode %}
+            <a class="topbar-pill{% if active_nav == 'recommend' %} is-active{% endif %}" href="/recommend">
+              <svg class="pill-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg>
+              <span>Recommend</span>
+            </a>
+            <a class="topbar-pill{% if active_nav == 'starred' %} is-active{% endif %}" href="/starred">
+              <svg class="pill-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.9-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.9z"/></svg>
+              <span>Starred</span>
+            </a>
+          {% else %}
+            <button type="button" class="topbar-pill" data-view="starred">
+              <svg class="pill-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.9-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.9z"/></svg>
+              <span>Starred</span>
+            </button>
+          {% endif %}
         </nav>
 
-        <form class="topbar-search{% if active_nav in ('search', 'similar') %} is-active{% endif %}" action="/search" method="get" role="search">
+        <form class="topbar-search{% if not static_mode and active_nav in ('search', 'similar') %} is-active{% endif %}"{% if static_mode %} id="sb-search-form"{% else %} action="/search" method="get"{% endif %} role="search">
           <button type="submit" class="search-ico-btn" title="Open corpus search" aria-label="Open corpus search">
             <svg class="search-ico" viewBox="0 0 20 20" fill="none" aria-hidden="true">
               <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.7" />
@@ -163,6 +204,12 @@
             <path d="M20.2 14.5A8.5 8.5 0 0 1 9.5 3.8a8.5 8.5 0 1 0 10.7 10.7z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
           </svg>
         </button>
+
+        {% if repo_url %}
+          <a class="topbar-icon-link" href="{{ repo_url }}" target="_blank" rel="noopener noreferrer" title="View source on GitHub" aria-label="View source on GitHub">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.35 6.84 9.7.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.46-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.85.09-.66.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.27 2.75 1.05A9.35 9.35 0 0 1 12 6.94c.85 0 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.47-.01 2.81 0 .27.18.6.69.49A10.22 10.22 0 0 0 22 12.23C22 6.58 17.52 2 12 2z"/></svg>
+          </a>
+        {% endif %}
       </div>
     </div>
   </header>
@@ -170,7 +217,29 @@
   <div class="site-subbar">
     <div class="subbar-inner">
       <div class="period-nav">
-        {% if nav is defined %}
+        {% if static_mode %}
+          <button type="button" class="nav-step" id="cal-prev-btn" title="Older period" aria-label="Older period"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
+
+          <div id="cal-wrap" class="cal-wrap">
+            <button id="cal-trigger-btn" type="button" class="cal-trigger" aria-expanded="false" aria-haspopup="dialog">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <rect x="3" y="4.2" width="14" height="12.8" rx="2.2" stroke="currentColor" stroke-width="1.5" />
+                <path d="M3 8.2h14M6.8 2.5v2.8M13.2 2.5v2.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+              <span class="cal-trigger-label">
+                <span id="cal-trigger-label">{{ nav.current_label if nav is defined and nav.current_label else 'Archive' }}</span>
+                <span id="cal-trigger-sep" class="ui-sep" aria-hidden="true"{% if not (nav is defined and nav.current_label_sub) %} hidden{% endif %}></span>
+                <span id="cal-trigger-sub" class="cal-trigger-sub"{% if not (nav is defined and nav.current_label_sub) %} hidden{% endif %}>{{ nav.current_label_sub if nav is defined and nav.current_label_sub else '' }}</span>
+              </span>
+              <svg class="cal-caret-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="cal-popover" class="cal-popover" hidden role="dialog" aria-label="Calendar navigator"></div>
+          </div>
+
+          <button type="button" class="nav-step" id="cal-next-btn" title="Newer period" aria-label="Newer period"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
+
+          <a class="nav-latest-btn" id="nav-latest-link" href="#day/{{ nav.latest_day if nav is defined and nav.latest_day else '' }}" hidden>Latest</a>
+        {% elif nav is defined %}
           {% if nav.mode in ('day', 'week', 'month', 'year') %}
             {% if nav.prev_href %}
               <a class="nav-step" href="{{ nav.prev_href }}" title="Older period" aria-label="Older period"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></a>
@@ -212,28 +281,43 @@
       </div>
 
       <div class="subbar-right">
-        {% if nav is defined and nav.standalone_href %}
-          <a class="nav-standalone-link" href="{{ nav.standalone_href }}" target="_blank" rel="noopener noreferrer">
+        {% if static_mode %}
+          <a class="nav-standalone-link" id="nav-standalone-link" href="{{ nav.standalone_href if nav is defined and nav.standalone_href else '' }}" target="_blank" rel="noopener noreferrer"{% if not (nav is defined and nav.standalone_href) %} hidden{% endif %}>
             <svg class="standalone-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
             <span>Standalone</span>
           </a>
-        {% endif %}
+        {% else %}
+          {% if nav is defined and nav.standalone_href %}
+            <a class="nav-standalone-link" href="{{ nav.standalone_href }}" target="_blank" rel="noopener noreferrer">
+              <svg class="standalone-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
+              <span>Standalone</span>
+            </a>
+          {% endif %}
 
-        <div id="controls"
-             hx-get="/controls?active={{ selected_date.isoformat() if selected_date else '' }}"
-             hx-trigger="every 30s, generate-done from:body"
-             hx-swap="innerHTML">
-          {{ controls_html|safe }}
-        </div>
+          <div id="controls"
+               hx-get="/controls?active={{ selected_date.isoformat() if selected_date else '' }}"
+               hx-trigger="every 30s, generate-done from:body"
+               hx-swap="innerHTML">
+            {{ controls_html|safe }}
+          </div>
+        {% endif %}
       </div>
     </div>
   </div>
   </div>
 
   <main id="main-area">
-    {% block main %}{% endblock %}
+    {% if static_mode %}
+      <iframe id="viewer" title="Report Viewer"></iframe>
+      <div id="corpus-view">
+        {% include 'partials/search_panel.html' %}
+      </div>
+    {% else %}
+      {% block main %}{% endblock %}
+    {% endif %}
   </main>
 
+  {% if not static_mode %}
   <dialog id="confirm-dialog" class="ui-confirm-dialog" closedby="any" aria-labelledby="confirm-dialog-title">
     <h1 id="confirm-dialog-title" class="ui-dialog-title">Confirm action</h1>
     <p id="confirm-dialog-body" class="ui-dialog-body"></p>
@@ -242,5 +326,6 @@
       <button id="confirm-dialog-ok" type="submit" value="confirm" class="ui-note-btn ui-note-btn-primary">Confirm</button>
     </form>
   </dialog>
+  {% endif %}
 </body>
 </html>

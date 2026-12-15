@@ -35,7 +35,7 @@
               <span class="sim-badge" title="Text similarity to seed paper">{{ (p.score * 100)|round|int }}% match</span>
             {% endif %}
             {% if p.report_href %}
-              <a class="ledger-link" href="{{ p.report_href }}">{{ p.report_date }} #{{ p.number }}</a>
+              <a class="ledger-link" href="{{ p.report_href }}"{% if link_target %} target="{{ link_target }}"{% endif %}>{{ p.report_date }} #{{ p.number }}</a>
               <span class="ui-sep" aria-hidden="true"></span>
             {% elif p.report_date %}
               <span class="ledger-text">{{ p.report_date }}</span>
@@ -54,13 +54,15 @@
             <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
             </button>
+            {% if not static_mode %}
             <button type="button" class="corpus-action-btn corpus-obsidian-btn" title="Save to Obsidian" aria-label="Save to Obsidian">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v15l-6-3.3-6 3.3v-15a1 1 0 0 1 1-1z"/></svg>
             </button>
+            {% endif %}
             <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
             </button>
-            <a class="corpus-action-btn" href="/similar/{{ p.pid }}" title="Find similar papers" aria-label="Find similar papers">
+            <a class="corpus-action-btn" href="{{ p.similar_href if p.similar_href is defined and p.similar_href else '/similar/' ~ p.pid }}"{% if link_target %} target="{{ link_target }}"{% endif %} title="Find similar papers" aria-label="Find similar papers">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
             </a>
           </div>
@@ -118,7 +120,7 @@
         {% if p.nearest_positive %}
           <div class="rec-reason">
             <span class="rec-reason-kicker">Similar to</span>
-            <a class="rec-reason-link" href="/similar/{{ p.nearest_positive.pid }}">
+            <a class="rec-reason-link" href="{{ p.nearest_positive.similar_href if p.nearest_positive.similar_href is defined and p.nearest_positive.similar_href else '/similar/' ~ p.nearest_positive.pid }}"{% if link_target %} target="{{ link_target }}"{% endif %}>
               {%- if p.nearest_positive.title_zh %}<span class="corpus-lang-zh{% if p.nearest_positive.title %} has-en-pair{% endif %}">{{ p.nearest_positive.title_zh }}</span>{% endif -%}
               {%- if p.nearest_positive.title %}<span class="corpus-lang-en{% if p.nearest_positive.title_zh %} has-zh-pair{% endif %}">{{ p.nearest_positive.title }}</span>{% endif -%}
             </a>
@@ -138,11 +140,17 @@
         {% if p.topic_chips or p.objects or p.scix_url %}
           <div class="corpus-tags">
             {% for tc in p.topic_chips %}
-              <a class="card-topic-pill" data-topic="{{ tc.slug }}" href="/search?topic={{ tc.slug }}">{{ tc.short }}</a>
+              <a class="card-topic-pill" data-topic="{{ tc.slug }}" href="{{ tc.search_href if tc.search_href is defined and tc.search_href else '/search?topic=' ~ tc.slug }}"{% if link_target %} target="{{ link_target }}"{% endif %}>{{ tc.short }}</a>
             {% endfor %}
-            {% for obj in p.objects %}
-              <a class="obj-tag" href="/search?q={{ obj | urlencode }}">{{ obj }}</a>
-            {% endfor %}
+            {% if p.object_links is defined and p.object_links %}
+              {% for olink in p.object_links %}
+                <a class="obj-tag" href="{{ olink.href }}"{% if link_target %} target="{{ link_target }}"{% endif %}>{{ olink.name }}</a>
+              {% endfor %}
+            {% else %}
+              {% for obj in p.objects %}
+                <a class="obj-tag" href="/search?q={{ obj | urlencode }}"{% if link_target %} target="{{ link_target }}"{% endif %}>{{ obj }}</a>
+              {% endfor %}
+            {% endif %}
             {% if p.scix_url %}
               {% if p.citation_count is not none and p.citation_count > 0 %}
                 <a class="scix-tag is-cited" href="{{ p.scix_url }}" target="_blank" rel="noopener noreferrer" title="Cited {{ p.citation_count }} times ({{ (p.cite_source or 'SciX')|upper }}) · Open in NASA SciX"><span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>{{ p.citation_count }}</span></a>

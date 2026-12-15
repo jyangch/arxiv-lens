@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
-  <title>{{ page_title }} · arXiv Lens</title>
+  <title>{{ page_title }} · {{ site_title|default('arXiv Lens') }}</title>
   <script>
     (function() {
       try {
@@ -18,7 +18,7 @@
       } catch (_e) {
         document.documentElement.dataset.lang = 'zh';
       }
-      var meta = document.querySelector('meta[name="color-scheme"]');
+      var meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
       try {
         var t = localStorage.getItem('arxiv-report:theme');
         if (t === 'light' || t === 'dark') {
@@ -34,18 +34,21 @@
       }
     })();
   </script>
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <link rel="icon" type="image/svg+xml" href="{{ asset_prefix|default('/static/') }}favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Outfit:wght@400..600&display=swap" />
-  <link rel="stylesheet" href="/static/style.css?v=74" />
+  <link rel="stylesheet" href="{{ asset_prefix|default('/static/') }}style.css?v=74" />
   <script>
-    window.__ARXIV_CAN_WRITE__ = {{ 'true' if can_write is not defined or can_write else 'false' }};
-    window.__ARXIV_NAV__ = {};
+    window.__ARXIV_CAN_WRITE__ = {{ 'false' if static_mode else ('true' if can_write is not defined or can_write else 'false') }};
+    {% if static_mode %}window.__ARXIV_STATIC_SITE__ = true;
+    {% endif %}window.__ARXIV_NAV__ = {};
   </script>
-  <script src="/static/paper_state.js?v={{ paper_state_v|default('1') }}"></script>
-  <script src="/static/ui_shell.js?v={{ ui_shell_v|default('1') }}" defer></script>
+  {% if not static_mode %}
+  <script src="{{ asset_prefix|default('/static/') }}paper_state.js?v={{ paper_state_v|default('1') }}"></script>
+  {% endif %}
+  <script src="{{ asset_prefix|default('/static/') }}ui_shell.js{% if ui_shell_v %}?v={{ ui_shell_v }}{% elif not static_mode %}?v=1{% endif %}" defer></script>
   <script src="{{ asset_prefix|default('/static/') }}corpus_cards.js{% if corpus_cards_v %}?v={{ corpus_cards_v }}{% endif %}" defer></script>
 </head>
 <body class="standalone-rollup-body">

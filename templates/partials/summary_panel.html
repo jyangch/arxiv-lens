@@ -64,7 +64,7 @@
       {% endif %}
     </div>
     {% if rollup.top_cited %}
-      <a class="tool-reset-link rollup-cited-link" href="/search?sort=citations" hidden>Browse all by citations &rarr;</a>
+      <a class="tool-reset-link rollup-cited-link" href="{{ cited_browse_href|default('/search?sort=citations') }}"{% if link_target %} target="{{ link_target }}"{% endif %} hidden>Browse all by citations &rarr;</a>
     {% endif %}
   </div>
 
@@ -85,7 +85,7 @@
               <tr>
                 <th scope="col" class="matrix-topic-col">Topic</th>
                 {% for col in rollup.topic_matrix.columns %}
-                  <th scope="col"><a href="{{ col.href }}">{{ col.label }}</a></th>
+                  <th scope="col"><a href="{{ col.href }}"{% if link_target %} target="{{ link_target }}"{% endif %}>{{ col.label }}</a></th>
                 {% endfor %}
                 <th scope="col" class="matrix-tot-col">Total</th>
               </tr>
@@ -94,7 +94,7 @@
               {% for row in rollup.topic_matrix.rows %}
                 <tr>
                   <th scope="row">
-                    <a class="matrix-topic-link" href="{{ row.search_href }}" title="{{ row.label_en or row.label }}">
+                    <a class="matrix-topic-link" href="{{ row.search_href }}"{% if link_target %} target="{{ link_target }}"{% endif %} title="{{ row.label_en or row.label }}">
                       <span class="card-topic-pill" data-topic="{{ row.slug }}">{{ row.short }}</span>
                       <span class="matrix-topic-name">{{ row.label_en or row.label }}</span>
                     </a>
@@ -117,7 +117,7 @@
         {% if rollup.topic_breakdown %}
           <div class="topic-bars">
             {% for t in rollup.topic_breakdown %}
-              <a class="topic-bar-row" href="{{ t.search_href }}" title="{{ t.label_en or t.label }}">
+              <a class="topic-bar-row" href="{{ t.search_href }}"{% if link_target %} target="{{ link_target }}"{% endif %} title="{{ t.label_en or t.label }}">
                 <span class="card-topic-pill" data-topic="{{ t.slug }}">{{ t.short }}</span>
                 <span class="topic-bar-track">
                   <span class="topic-bar-fill" data-topic="{{ t.slug }}" style="width: {{ t.pct_of_max }}%;"></span>
@@ -137,7 +137,7 @@
           <div class="timeline-bars">
             {% for slot in rollup.timeline %}
               <a class="timeline-bar-col"
-                 href="{{ slot.href }}"
+                 href="{{ slot.href }}"{% if link_target %} target="{{ link_target }}"{% endif %}
                  title="{{ slot.label }}: {{ slot.total }} papers ({{ slot.digested }} digested)">
                 <span class="timeline-bar-num">{{ slot.total }}</span>
                 <span class="timeline-bar-track">
@@ -156,7 +156,7 @@
           <h3 class="rollup-subhead">Research Methods</h3>
           <div class="rollup-chips-row">
             {% for m in rollup.method_breakdown %}
-              <a class="obj-tag is-plain" href="{{ m.search_href }}"><span>{{ m.method }}</span><span class="ui-sep" aria-hidden="true"></span><span>{{ m.count }} ({{ m.pct }}%)</span></a>
+              <a class="obj-tag is-plain" href="{{ m.search_href }}"{% if link_target %} target="{{ link_target }}"{% endif %}><span>{{ m.method }}</span><span class="ui-sep" aria-hidden="true"></span><span>{{ m.count }} ({{ m.pct }}%)</span></a>
             {% endfor %}
           </div>
         {% endif %}
@@ -165,7 +165,7 @@
           <h3 class="rollup-subhead">Top Astrophysical Objects</h3>
           <div class="rollup-chips-row">
             {% for obj in rollup.top_objects %}
-              <a class="obj-tag" href="{{ obj.href }}">{{ obj.name }} ({{ obj.count }})</a>
+              <a class="obj-tag" href="{{ obj.href }}"{% if link_target %} target="{{ link_target }}"{% endif %}>{{ obj.name }} ({{ obj.count }})</a>
             {% endfor %}
           </div>
         {% endif %}

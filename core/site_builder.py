@@ -66,7 +66,12 @@ def _write_atomic(path: str, text: str, encoding: str = 'utf-8') -> None:
 
 def _safe_inline_json(payload: dict) -> str:
     """Serialize ``payload`` to JSON safe for embedding inside an HTML ``<script>`` tag."""
-    return json.dumps(payload, ensure_ascii=False).replace('</', '<\\/')
+    return (
+        json.dumps(payload, ensure_ascii=False)
+        .replace('&', '\\u0026')
+        .replace('<', '\\u003c')
+        .replace('>', '\\u003e')
+    )
 
 
 def _inject_static_flags(html_text: str) -> str:
@@ -182,9 +187,10 @@ def _prepare_static_card(card: dict) -> dict:
     pid = str(out.get('pid') or '')
     rep_date = str(out.get('report_date') or '')
     rep_num = int(out.get('number') or 0)
+    has_report = bool(out.get('has_report', bool(out.get('report_href'))))
     out['status_label'] = normalize_status_label(str(out.get('status_label') or ''))
-    if rep_date:
-        day_suffix = f'{quote(rep_date, safe="")}' + (f'/p{rep_num}' if rep_num else '')
+    if has_report and rep_date and rep_num:
+        day_suffix = f'{quote(rep_date, safe="")}/p{rep_num}'
         out['report_href'] = f'../index.html#day/{day_suffix}'
         out['snapshot_report_href'] = f'index.html#day/{day_suffix}'
     else:
@@ -192,7 +198,7 @@ def _prepare_static_card(card: dict) -> dict:
         out['snapshot_report_href'] = ''
     out['similar_href'] = f'../index.html#similar/{quote(pid, safe="")}'
     out['topic_chips'] = [
-        {**tc, 'search_href': f'../index.html#search/{quote("topic:" + tc["slug"], safe="")}'}
+        {**tc, 'search_href': f'../index.html#search/?topic={quote(tc["slug"], safe="")}'}
         for tc in (out.get('topic_chips') or [])
     ]
     out['object_links'] = [
@@ -202,15 +208,27 @@ def _prepare_static_card(card: dict) -> dict:
     return out
 
 
-def _prepare_static_rollup_data(data: dict) -> dict:
+def _prepare_static_rollup_data(
+    data: dict,
+    *,
+    exported_dates: set[str] | None = None,
+) -> dict:
     """Return a copy of rollup aggregation data with relative static-site hrefs."""
     out = dict(data)
     kind_val = str(out.get('kind') or 'month')
 
-    def _matrix_col_href(col_key: str) -> str:
-        safe_key = quote(str(col_key), safe='')
-        if kind_val == 'week':
+    def _day_or_search_href(day_key: str, *, has_digest: bool) -> str:
+        safe_key = quote(str(day_key), safe='')
+        if has_digest and (exported_dates is None or day_key in exported_dates):
             return f'../index.html#day/{safe_key}'
+        return f'../index.html#search/{safe_key}'
+
+    def _matrix_col_href(col: dict) -> str:
+        col_key = str(col['key'])
+        safe_key = quote(col_key, safe='')
+        if kind_val == 'week':
+            has_digest = str(col.get('href') or '').startswith('/r/')
+            return _day_or_search_href(col_key, has_digest=has_digest)
         if kind_val == 'month':
             return f'../index.html#rollup/week/{safe_key}'
         return f'../index.html#rollup/month/{safe_key}'
@@ -220,27 +238,29 @@ def _prepare_static_rollup_data(data: dict) -> dict:
         out['topic_matrix'] = {
             **matrix,
             'columns': [
-                {**col, 'href': _matrix_col_href(col['key'])}
-                for col in (matrix.get('columns') or [])
+                {**col, 'href': _matrix_col_href(col)} for col in (matrix.get('columns') or [])
             ],
             'rows': [
                 {
                     **row,
-                    'search_href': f'../index.html#search/{quote("topic:" + row["slug"], safe="")}',
+                    'search_href': f'../index.html#search/?topic={quote(row["slug"], safe="")}',
                 }
                 for row in (matrix.get('rows') or [])
             ],
         }
 
     out['topic_breakdown'] = [
-        {**t, 'search_href': f'../index.html#search/{quote("topic:" + t["slug"], safe="")}'}
+        {**t, 'search_href': f'../index.html#search/?topic={quote(t["slug"], safe="")}'}
         for t in (out.get('topic_breakdown') or [])
     ]
     out['timeline'] = [
         {
             **slot,
             'href': (
-                f'../index.html#day/{quote(str(slot["date"]), safe="")}'
+                _day_or_search_href(
+                    str(slot['date']),
+                    has_digest=int(slot.get('digested') or 0) > 0,
+                )
                 if kind_val in ('week', 'month')
                 else f'../index.html#rollup/month/{quote(str(slot["month"]), safe="")}'
             ),
@@ -250,7 +270,7 @@ def _prepare_static_rollup_data(data: dict) -> dict:
     out['method_breakdown'] = [
         {
             **m,
-            'search_href': f'../index.html#search/{quote("method:" + m["method"], safe="")}',
+            'search_href': f'../index.html#search/?method={quote(m["method"], safe="")}',
         }
         for m in (out.get('method_breakdown') or [])
     ]
@@ -263,7 +283,13 @@ def _prepare_static_rollup_data(data: dict) -> dict:
     return out
 
 
-def _export_rollups(out_dir: str, db_path: str | None, title: str) -> dict[str, list[str]]:
+def _export_rollups(
+    out_dir: str,
+    db_path: str | None,
+    title: str,
+    *,
+    exported_dates: set[str] | None = None,
+) -> dict[str, list[str]]:
     periods = rollups.list_periods(db_path=db_path)
     rollups_dir = os.path.join(out_dir, 'rollups')
     os.makedirs(rollups_dir, exist_ok=True)
@@ -273,7 +299,8 @@ def _export_rollups(out_dir: str, db_path: str | None, title: str) -> dict[str, 
     for kind in ('week', 'month', 'year'):
         for key in periods[f'{kind}s']:
             data = _prepare_static_rollup_data(
-                rollups.build_rollup(kind=kind, key=key, db_path=db_path)
+                rollups.build_rollup(kind=kind, key=key, db_path=db_path),
+                exported_dates=exported_dates,
             )
             page_title = (
                 f'{data["label"]} · {kind.title()} Rollup'
@@ -547,7 +574,12 @@ def build_static_site(
     _export_shared_assets(target_out)
     dates = _export_daily_reports(reports_dir, target_out, resolved_db)
     _export_starred_page(target_out)
-    periods = _export_rollups(target_out, resolved_db, resolved_title)
+    periods = _export_rollups(
+        target_out,
+        resolved_db,
+        resolved_title,
+        exported_dates=set(dates),
+    )
     paper_count = _export_search_index(target_out, resolved_db)
     nav_meta = _build_static_nav_meta(dates, periods, resolved_db)
 

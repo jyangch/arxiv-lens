@@ -267,14 +267,33 @@ def resolve_remote_url(remote: str = 'origin', *, repo_dir: str | None = None) -
     return url
 
 
+_DEFAULT_AUTHOR_NAME = 'arXiv Lens Publisher'
+_DEFAULT_AUTHOR_EMAIL = 'publisher@arxiv-lens.invalid'
+
+
+def _resolve_commit_author(*, repo_dir: str | None = None) -> tuple[str, str]:
+    """Return ``(name, email)`` from repo git config or an unroutable RFC 2606 fallback."""
+    name = ''
+    email = ''
+    try:
+        name = _run_git(['config', '--get', 'user.name'], cwd=repo_dir)
+    except RuntimeError:
+        name = ''
+    try:
+        email = _run_git(['config', '--get', 'user.email'], cwd=repo_dir)
+    except RuntimeError:
+        email = ''
+    return (name or _DEFAULT_AUTHOR_NAME, email or _DEFAULT_AUTHOR_EMAIL)
+
+
 def push_static_snapshot(
     stage_dir: str,
     *,
     remote_url: str,
     branch: str = 'gh-pages',
     commit_message: str | None = None,
-    author_name: str = 'arXiv Lens Publisher',
-    author_email: str = 'noreply@users.noreply.github.com',
+    author_name: str = _DEFAULT_AUTHOR_NAME,
+    author_email: str = _DEFAULT_AUTHOR_EMAIL,
 ) -> str:
     """Create a single fresh orphan commit of ``stage_dir`` and force-push it.
 
@@ -435,10 +454,13 @@ def publish_static_site(
             commit_sha: str | None = None
             if not dry_run:
                 remote_url = resolve_remote_url(target_remote, repo_dir=repo_dir)
+                author_name, author_email = _resolve_commit_author(repo_dir=repo_dir)
                 commit_sha = push_static_snapshot(
                     stage_dir,
                     remote_url=remote_url,
                     branch=target_branch,
+                    author_name=author_name,
+                    author_email=author_email,
                 )
 
     return {

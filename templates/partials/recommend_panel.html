@@ -87,30 +87,37 @@
   }
   syncProfileBtn();
   {% if visitor_mode %}
-  var pids = window.collectBrowserStarredPids ? window.collectBrowserStarredPids() : [];
-  fetch('/api/recommend/cards', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      pids: pids,
-      days: {{ days }},
-      exclude_positives: true,
-      limit: 30
-    })
-  }).then(function(r) {
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.text();
-  }).then(function(html) {
-    var box = document.getElementById('recommend-results');
-    if (box) {
-      box.innerHTML = html;
-      syncProfileBtn();
-      if (window.syncCorpusCards) window.syncCorpusCards();
-    }
-  }).catch(function(err) {
-    var box = document.getElementById('recommend-results');
-    if (box) box.innerHTML = '<div class="corpus-empty"><p>Failed to compute recommendations: ' + err.message + '</p></div>';
-  });
+  function loadVisitorRecommendations() {
+    var pids = window.collectBrowserStarredPids ? window.collectBrowserStarredPids() : [];
+    fetch('/api/recommend/cards', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        pids: pids,
+        days: {{ days }},
+        exclude_positives: true,
+        limit: 30
+      })
+    }).then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    }).then(function(html) {
+      var box = document.getElementById('recommend-results');
+      if (box) {
+        box.innerHTML = html;
+        syncProfileBtn();
+        if (window.syncCorpusCards) window.syncCorpusCards();
+      }
+    }).catch(function(err) {
+      var box = document.getElementById('recommend-results');
+      if (box) box.innerHTML = '<div class="corpus-empty"><p>Failed to compute recommendations: ' + err.message + '</p></div>';
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', loadVisitorRecommendations);
+  } else {
+    loadVisitorRecommendations();
+  }
   {% endif %}
 })();
 </script>

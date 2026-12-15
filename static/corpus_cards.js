@@ -43,7 +43,12 @@
       statusVisible: Boolean(data.statusLabel && data.statusLabel !== 'Submitted' && data.statusLabel !== '已投稿'),
       reportDate: data.reportDate || '',
       reportHref: data.reportHref || '',
-      number: data.number ? String(data.number) : ''
+      number: data.number ? String(data.number) : '',
+      topics: Array.isArray(data.topics) ? data.topics : [],
+      objects: Array.isArray(data.objects) ? data.objects : [],
+      scixUrl: data.scixUrl || '',
+      citationCount: Number(data.citationCount || 0),
+      citeSource: data.citeSource || 'scix'
     };
   }
 

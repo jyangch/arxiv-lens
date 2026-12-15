@@ -208,6 +208,7 @@
     if (!tokens.length) return 1;
     var pid = (item.pid || '').toLowerCase();
     var aid = (item.arxiv_id || '').toLowerCase();
+    var dateStr = (item.date || '').toLowerCase();
     var tEn = (item.title || '').toLowerCase();
     var tZh = (item.title_zh || '').toLowerCase();
     var auth = (item.authors || '').toLowerCase();
@@ -218,6 +219,7 @@
     tokens.forEach(function(tok) {
       var s = 0;
       if (tok === pid || tok === aid) s += 100;
+      if (dateStr && dateStr.indexOf(tok) !== -1) s += 30;
       if (objs.indexOf(tok) !== -1) s += 40;
       if (tEn.indexOf(tok) !== -1 || tZh.indexOf(tok) !== -1) s += 20;
       if (auth.indexOf(tok) !== -1) s += 12;
@@ -244,7 +246,7 @@
     var topicMeta = {};
     (DATA.topics || []).forEach(function(t) { topicMeta[t.slug] = t.short; });
     var tHtml = (item.topics || []).map(function(s) {
-      return '<a class="card-topic-pill" data-topic="' + esc(s) + '" href="#search/' + encodeURIComponent('topic:' + s) + '">' + esc(topicMeta[s] || s) + '</a>';
+      return '<a class="card-topic-pill" data-topic="' + esc(s) + '" href="#search/?topic=' + encodeURIComponent(s) + '">' + esc(topicMeta[s] || s) + '</a>';
     }).join('');
     var oHtml = (item.objects || []).map(function(o) {
       return '<a class="obj-tag" href="#search/' + encodeURIComponent(o) + '">' + esc(o) + '</a>';
@@ -271,7 +273,7 @@
       status: item.status || 'submitted',
       statusLabel: item.status_label || '',
       reportDate: item.date || '',
-      reportHref: item.date ? ('index.html#day/' + item.date + (item.number ? '/p' + item.number : '')) : '',
+      reportHref: (item.date && item.number) ? ('index.html#day/' + item.date + '/p' + item.number) : '',
       number: item.number ? String(item.number) : '',
       topics: Array.isArray(item.topics) ? item.topics : [],
       objects: Array.isArray(item.objects) ? item.objects : [],
@@ -375,15 +377,6 @@
       var wantMethod = cvMethod ? cvMethod.value : '';
       var wantStatus = cvStatus ? cvStatus.value : '';
       var sortBy = cvSort ? cvSort.value : 'relevance';
-      if (q.indexOf('topic:') === 0) {
-        wantTopic = q.slice(6).trim();
-        if (cvTopic) cvTopic.value = wantTopic;
-        q = '';
-      } else if (q.indexOf('method:') === 0) {
-        wantMethod = q.slice(7).trim();
-        if (cvMethod) cvMethod.value = wantMethod;
-        q = '';
-      }
       var minDate = cutoffDate(wantDays);
       var tokens = tokenize(q);
       var out = [];
@@ -528,19 +521,84 @@
     });
   }
 
+  function resolveValidDay(rawDay) {
+    var dates = DATA.dates || [];
+    var cand = safeDecode(rawDay);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cand) && (!dates.length || dates.indexOf(cand) !== -1)) {
+      return cand;
+    }
+    return dates.length ? dates[0] : '';
+  }
+
+  function resolveValidRollup(rawKind, rawKey) {
+    var kind = safeDecode(rawKind);
+    if (kind !== 'week' && kind !== 'month' && kind !== 'year') kind = 'month';
+    var allowed = (DATA.periods && DATA.periods[kind + 's']) || [];
+    var cand = safeDecode(rawKey);
+    var validPat = kind === 'week'
+      ? /^\d{4}-W\d{2}$/
+      : (kind === 'month' ? /^\d{4}-\d{2}$/ : /^\d{4}$/);
+    if (validPat.test(cand) && (!allowed.length || allowed.indexOf(cand) !== -1)) {
+      return { kind: kind, key: cand };
+    }
+    return { kind: kind, key: allowed.length ? allowed[0] : '' };
+  }
+
+  function openSearchView(tail) {
+    curMode = 'search';
+    curKey = 'Search';
+    syncNavBridge();
+    updateSubbarUi();
+    if (viewer) viewer.style.display = 'none';
+    if (corpusView) corpusView.classList.add('is-visible');
+    resetSearchControls();
+    if (tail.indexOf('?') === 0) {
+      tail.slice(1).split('&').forEach(function(pair) {
+        var eqIdx = pair.indexOf('=');
+        var k = safeDecode(eqIdx === -1 ? pair : pair.slice(0, eqIdx));
+        var v = safeDecode(eqIdx === -1 ? '' : pair.slice(eqIdx + 1));
+        if (k === 'sort' && cvSort) cvSort.value = v;
+        if (k === 'topic' && cvTopic) cvTopic.value = v;
+        if (k === 'method' && cvMethod) cvMethod.value = v;
+        if (k === 'status' && cvStatus) cvStatus.value = v;
+        if (k === 'days' && cvDays) cvDays.value = v;
+        if (k === 'q' && cvQ) cvQ.value = v;
+      });
+    } else if (tail) {
+      var decoded = safeDecode(tail);
+      if (decoded.indexOf('topic:') === 0) {
+        if (cvTopic) cvTopic.value = decoded.slice(6).trim();
+      } else if (decoded.indexOf('method:') === 0) {
+        if (cvMethod) cvMethod.value = decoded.slice(7).trim();
+      } else if (cvQ) {
+        cvQ.value = decoded;
+      }
+    }
+    if (searchInput && cvQ) {
+      searchInput.value = cvQ.value;
+    }
+    runSearch();
+  }
+
   function route() {
     var h = String((window.location && window.location.hash) || '').replace(/^#/, '');
-    if ((!h || h === 'latest') && (DATA.dates || []).length) h = 'day/' + DATA.dates[0];
-    if (!h) h = 'search';
+    if (!h || h === 'latest') {
+      h = (DATA.dates || []).length ? ('day/' + DATA.dates[0]) : 'search';
+    }
     pendingTarget = '';
     if (corpusView) corpusView.classList.remove('is-visible');
     if (viewer) viewer.style.display = 'block';
 
     if (h.indexOf('day/') === 0) {
       var parts = h.slice(4).split('/');
+      var validDay = resolveValidDay(parts[0]);
+      if (!validDay) {
+        openSearchView('');
+        return;
+      }
       curMode = 'day';
-      curKey = safeDecode(parts[0]);
-      pendingTarget = parts[1] || '';
+      curKey = validDay;
+      pendingTarget = /^p\d+$/.test(parts[1] || '') ? parts[1] : '';
       var reportFile = 'arXiv_astro_ph_HE_daily_report_' + curKey + '.html';
       var frag = pendingTarget ? ('#' + pendingTarget) : '';
       syncNavBridge();
@@ -562,11 +620,16 @@
 
     if (h.indexOf('rollup/') === 0) {
       var rParts = h.slice(7).split('/');
-      curMode = safeDecode(rParts[0] || 'month');
-      curKey = safeDecode(rParts[1] || ((DATA.periods && DATA.periods[curMode + 's'] && DATA.periods[curMode + 's'][0]) || ''));
+      var resolved = resolveValidRollup(rParts[0] || 'month', rParts[1] || '');
+      if (!resolved.key) {
+        openSearchView('');
+        return;
+      }
+      curMode = resolved.kind;
+      curKey = resolved.key;
       syncNavBridge();
       updateSubbarUi();
-      if (viewer && curKey) {
+      if (viewer) {
         loadedReportFile = 'rollups/' + curMode + '-' + curKey + '.html';
         viewer.src = loadedReportFile;
       }
@@ -597,33 +660,7 @@
     }
 
     if (h === 'search' || h.indexOf('search/') === 0) {
-      curMode = 'search';
-      curKey = 'Search';
-      syncNavBridge();
-      updateSubbarUi();
-      if (viewer) viewer.style.display = 'none';
-      if (corpusView) corpusView.classList.add('is-visible');
-      resetSearchControls();
-      var tail = h.indexOf('search/') === 0 ? h.slice(7) : '';
-      if (tail.indexOf('?') === 0) {
-        tail.slice(1).split('&').forEach(function(pair) {
-          var eqIdx = pair.indexOf('=');
-          var k = safeDecode(eqIdx === -1 ? pair : pair.slice(0, eqIdx));
-          var v = safeDecode(eqIdx === -1 ? '' : pair.slice(eqIdx + 1));
-          if (k === 'sort' && cvSort) cvSort.value = v;
-          if (k === 'topic' && cvTopic) cvTopic.value = v;
-          if (k === 'method' && cvMethod) cvMethod.value = v;
-          if (k === 'status' && cvStatus) cvStatus.value = v;
-          if (k === 'days' && cvDays) cvDays.value = v;
-          if (k === 'q' && cvQ) cvQ.value = v;
-        });
-      } else if (tail) {
-        if (cvQ) cvQ.value = safeDecode(tail);
-      }
-      if (searchInput && cvQ) {
-        searchInput.value = (cvQ.value.indexOf('topic:') === 0 || cvQ.value.indexOf('method:') === 0) ? '' : cvQ.value;
-      }
-      runSearch();
+      openSearchView(h.indexOf('search/') === 0 ? h.slice(7) : '');
     }
   }
 

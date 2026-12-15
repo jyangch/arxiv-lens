@@ -503,7 +503,12 @@ def _frame_shortcuts_js() -> str:
 }"""
 
 
-def _write_starred_html(provider: str, as_of: datetime.datetime | None = None) -> str:
+def _write_starred_html(
+    provider: str,
+    as_of: datetime.datetime | None = None,
+    *,
+    reports_dir: str | None = None,
+) -> str:
     """Write the standalone localStorage-backed starred paper list."""
     starred_bilingual_css = _bilingual_report_css(include_highlights=False)
     starred_lang_btn_html = _lang_toggle_button_html()
@@ -2061,8 +2066,9 @@ render();
 </body>
 </html>"""
 
-    os.makedirs(REPORTS_DIR, exist_ok=True)
-    filename = os.path.join(REPORTS_DIR, STARRED_REPORT)
+    target_dir = reports_dir or REPORTS_DIR
+    os.makedirs(target_dir, exist_ok=True)
+    filename = os.path.join(target_dir, STARRED_REPORT)
     with open(filename, 'w', encoding='utf-8-sig') as f:
         f.write(html)
     return filename

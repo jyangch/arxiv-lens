@@ -144,14 +144,7 @@ def _export_daily_reports(
 
 
 def _export_starred_page(out_dir: str) -> None:
-    import core.render as render_mod
-
-    orig_dir = render_mod.REPORTS_DIR
-    try:
-        render_mod.REPORTS_DIR = out_dir
-        starred_path = _write_starred_html('local')
-    finally:
-        render_mod.REPORTS_DIR = orig_dir
+    starred_path = _write_starred_html('local', reports_dir=out_dir)
 
     with open(starred_path, encoding='utf-8-sig') as f:
         raw_html = f.read()

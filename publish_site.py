@@ -25,8 +25,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         '--refresh-citations',
-        action='store_true',
-        help='Refresh recent 30d citations before exporting.',
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help='Refresh recent 30d citations before exporting (defaults to PUBLISH_REFRESH_CITATIONS).',
     )
     parser.add_argument(
         '--remote',

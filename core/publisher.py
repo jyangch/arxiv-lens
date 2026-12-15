@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 import datetime
+import glob
 import os
 from pathlib import Path
 import re
@@ -22,17 +23,25 @@ _ROOT_ALLOWED_FILES = frozenset(
     }
 )
 _DAILY_REPORT_FILE_RE = re.compile(r'^arXiv_astro_ph_HE_daily_report_\d{4}-\d{2}-\d{2}\.html$')
+_FRAGMENT_DATE_FILE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}\.html$')
 _ROLLUP_FILE_RE = re.compile(r'^(week-\d{4}-W\d{2}|month-\d{4}-\d{2}|year-\d{4})\.html$')
 _OBSIDIAN_SAVED_ASSIGN_RE = re.compile(r'window\.__OBSIDIAN_SAVED_IDS__\s*=')
+_STARRED_META_ASSIGN_RE = re.compile(r'window\.__ARXIV_STARRED_META__\s*=')
+_URL_CREDENTIALS_RE = re.compile(r'(https?://)[^@\s/]+@', re.IGNORECASE)
 _PROTECTED_BRANCHES = frozenset({'main', 'master'})
 _SECRET_CONFIG_KEYS = (
     ('gemini_api_key', 'GEMINI_API_KEY'),
     ('claude_api_key', 'CLAUDE_API_KEY'),
     ('openai_api_key', 'OPENAI_API_KEY'),
     ('scix_api_token', 'SCIX_API_TOKEN'),
+    ('ads_api_key', 'ADS_API_KEY'),
+    ('ads_api_token', 'ADS_API_TOKEN'),
+    ('ads_dev_key', 'ADS_DEV_KEY'),
+    ('ads_token', 'ADS_TOKEN'),
     ('ui_token', 'UI_TOKEN'),
     ('obsidian_vault_path', 'OBSIDIAN_VAULT_PATH'),
 )
+_GIT_FLAGS_WITH_VALUE = frozenset({'-c', '-C', '--git-dir', '--work-tree', '--namespace'})
 _MIN_SECRET_LITERAL_LEN = 6
 _GIT_TIMEOUT_SECONDS = 180
 
@@ -76,6 +85,7 @@ def _collect_forbidden_literals(
     for label, attr in _SECRET_CONFIG_KEYS:
         _add(label, getattr(config, attr, ''))
         _add(label, os.getenv(attr, ''))
+    _add('scix_api_token', citations.get_scix_token())
 
     for idx, extra in enumerate(extra_forbidden_literals, 1):
         _add(f'forbidden_literal_{idx}', extra, min_len=1)
@@ -108,6 +118,8 @@ def validate_static_bundle(
     """
     if not out_dir or not os.path.isdir(out_dir):
         raise ValueError(f'static bundle directory does not exist: {out_dir!r}')
+    if os.path.islink(out_dir):
+        raise ValueError(f'static bundle root must not be a symlink: {out_dir!r}')
 
     violations: list[str] = []
     files_to_scan: list[tuple[str, str]] = []
@@ -152,6 +164,8 @@ def validate_static_bundle(
                 violations.append(f'sensitive match ({label}) in {rel_f}')
         if _OBSIDIAN_SAVED_ASSIGN_RE.search(text):
             violations.append(f'sensitive match (obsidian_saved_ids) in {rel_f}')
+        if _STARRED_META_ASSIGN_RE.search(text):
+            violations.append(f'sensitive match (starred_meta) in {rel_f}')
 
     if violations:
         preview = '; '.join(violations[:10])
@@ -179,6 +193,26 @@ def _validate_target_branch(branch: str) -> str:
     return cleaned
 
 
+def _extract_git_subcommand(args: Sequence[str]) -> str:
+    """Return the git subcommand name after skipping leading global options."""
+    idx = 0
+    while idx < len(args):
+        token = args[idx]
+        if token in _GIT_FLAGS_WITH_VALUE:
+            idx += 2
+            continue
+        if token.startswith('-'):
+            idx += 1
+            continue
+        return token
+    return 'command'
+
+
+def _redact_git_detail(text: str) -> str:
+    """Scrub embedded HTTP(S) credentials from git diagnostic output."""
+    return _URL_CREDENTIALS_RE.sub(r'\1***@', text)
+
+
 def _run_git(
     args: Sequence[str],
     *,
@@ -200,8 +234,9 @@ def _run_git(
         check=False,
     )
     if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or '').strip()
-        raise RuntimeError(f'git {" ".join(args[:2])} failed ({proc.returncode}): {detail}')
+        subcmd = _extract_git_subcommand(args)
+        detail = _redact_git_detail((proc.stderr or proc.stdout or '').strip())
+        raise RuntimeError(f'git {subcmd} failed ({proc.returncode}): {detail}')
     return proc.stdout.strip()
 
 
@@ -309,6 +344,21 @@ def push_static_snapshot(
     return sha
 
 
+def _has_exportable_reports(reports_dir: str) -> bool:
+    """Return True if ``reports_dir`` contains at least one report or dated fragment."""
+    if not reports_dir or not os.path.isdir(reports_dir):
+        return False
+    for path in glob.glob(os.path.join(reports_dir, 'arXiv_astro_ph_HE_daily_report_*.html')):
+        if _DAILY_REPORT_FILE_RE.match(os.path.basename(path)):
+            return True
+    frag_dir = os.path.join(reports_dir, 'fragments')
+    if os.path.isdir(frag_dir):
+        for path in glob.glob(os.path.join(frag_dir, '*.html')):
+            if _FRAGMENT_DATE_FILE_RE.match(os.path.basename(path)):
+                return True
+    return False
+
+
 def publish_static_site(
     *,
     reports_dir: str = './reports',
@@ -353,17 +403,22 @@ def publish_static_site(
     do_refresh = (
         config.PUBLISH_REFRESH_CITATIONS if refresh_citations is None else bool(refresh_citations)
     )
+    if not _has_exportable_reports(reports_dir):
+        raise ValueError(
+            f'refusing to publish empty static site (0 report days in {reports_dir!r})'
+        )
+    resolved_db = site_builder._resolve_db_path(reports_dir, db_path)
 
     with _PUBLISH_LOCK:
         if do_refresh:
-            citations.refresh_citations(days=30, max_requests=20, db_path=db_path)
+            citations.refresh_citations(days=30, max_requests=20, db_path=resolved_db)
 
         with tempfile.TemporaryDirectory(prefix='arxiv-lens-publish-') as tmp_root:
             stage_dir = os.path.join(tmp_root, 'site')
             summary = site_builder.build_static_site(
                 out_dir=stage_dir,
                 reports_dir=reports_dir,
-                db_path=db_path,
+                db_path=resolved_db,
                 site_title=site_title,
                 repo_url=repo_url,
             )

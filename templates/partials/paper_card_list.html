@@ -19,7 +19,7 @@
         'status': p.pub_status,
         'statusLabel': p.status_label,
         'reportDate': p.report_date,
-        'reportHref': p.report_href,
+        'reportHref': p.snapshot_report_href if p.snapshot_report_href is defined else p.report_href,
         'number': p.number,
         'topics': p.topic_slugs,
         'objects': p.objects,

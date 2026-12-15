@@ -8,6 +8,11 @@
   <script>
     (function() {
       try {
+        if (window.self !== window.top) document.documentElement.classList.add('in-frame');
+      } catch (_e) {
+        document.documentElement.classList.add('in-frame');
+      }
+      try {
         var lang = localStorage.getItem('arxiv-report:lang');
         document.documentElement.dataset.lang = lang === 'en' ? 'en' : 'zh';
       } catch (_e) {
@@ -41,6 +46,7 @@
   </script>
   <script src="/static/paper_state.js?v={{ paper_state_v|default('1') }}"></script>
   <script src="/static/ui_shell.js?v={{ ui_shell_v|default('1') }}" defer></script>
+  <script src="{{ asset_prefix|default('/static/') }}corpus_cards.js{% if corpus_cards_v %}?v={{ corpus_cards_v }}{% endif %}" defer></script>
 </head>
 <body class="standalone-rollup-body">
   {% include 'partials/summary_panel.html' %}

@@ -630,6 +630,7 @@ def _render_home(
             'token_configured': token_configured,
             'paper_state_v': _file_version(_PAPER_STATE_JS),
             'ui_shell_v': _file_version(os.path.join('static', 'ui_shell.js')),
+            'corpus_cards_v': _file_version(os.path.join('static', 'corpus_cards.js')),
             'nav': nav,
             'nav_json': nav_json,
             'controls_html': _render_controls(
@@ -1001,6 +1002,7 @@ def summary_raw(request: Request, kind: str, key: str) -> HTMLResponse:
             'can_write': _can_write(request),
             'paper_state_v': _file_version(_PAPER_STATE_JS),
             'ui_shell_v': _file_version(os.path.join('static', 'ui_shell.js')),
+            'corpus_cards_v': _file_version(os.path.join('static', 'corpus_cards.js')),
         },
         headers=_NO_STORE_HEADERS,
     )

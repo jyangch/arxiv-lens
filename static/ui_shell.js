@@ -514,6 +514,11 @@
         if (document.getElementById('global-search-input')) {
           e.preventDefault();
           focusGlobalSearch();
+        } else if (window.self !== window.top && window.parent && typeof window.parent.postMessage === 'function') {
+          e.preventDefault();
+          try {
+            window.parent.postMessage({type: 'arxiv-focus-search'}, '*');
+          } catch (_err) {}
         }
       }
     });
@@ -524,6 +529,10 @@
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'arxiv-focus-search') {
           focusGlobalSearch();
+        } else if (msg.type === 'arxiv-theme-change' && (msg.theme === 'light' || msg.theme === 'dark')) {
+          applyTheme(msg.theme, false);
+        } else if (msg.type === 'arxiv-lang-change' && (msg.lang === 'zh' || msg.lang === 'en')) {
+          applyLang(msg.lang, false);
         }
       });
     }
@@ -553,33 +562,51 @@
     return node;
   }
 
+  var syncCalendarNavFn = function() {};
+
   function initNavCalendar() {
-    var data = window.__ARXIV_NAV__;
     var trig = document.getElementById('cal-trigger-btn');
     var pop = document.getElementById('cal-popover');
     var wrap = document.getElementById('cal-wrap');
-    if (!data || !trig || !pop || !wrap) return;
+    if (!window.__ARXIV_NAV__ || !trig || !pop || !wrap) return;
 
     var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     var WDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
-    var dayOrder = data.dayOrder || [];
-    var weekOrder = data.weekOrder || [];
-    var monthOrder = data.monthOrder || [];
-    var yearOrder = data.yearOrder || [];
-    var daysMap = data.days || {};
-    var weeksMap = data.weeks || {};
-    var monthsMap = data.months || {};
-    var yearsMap = data.years || {};
-
-    var latestDay = data.latestDay || (dayOrder[0] || '');
-    var minDay = dayOrder.length ? dayOrder[dayOrder.length - 1] : latestDay;
-    var maxDay = latestDay;
-
-    var calTab = (data.mode === 'week' || data.mode === 'month' || data.mode === 'year') ? data.mode : 'day';
+    var calTab = 'day';
     var viewYear = 2026;
     var viewMonth = 0;
 
+    function getNavData() {
+      return window.__ARXIV_NAV__ || {};
+    }
+
+    function closePopover() {
+      pop.hidden = true;
+      trig.setAttribute('aria-expanded', 'false');
+    }
+
+    function navigateTo(kind, key) {
+      if (window.__ARXIV_STATIC_SITE__) {
+        closePopover();
+        if (kind === 'day') {
+          window.location.hash = '#day/' + encodeURIComponent(key);
+        } else {
+          window.location.hash = '#rollup/' + encodeURIComponent(kind) + '/' + encodeURIComponent(key);
+        }
+        return;
+      }
+      if (kind === 'day') {
+        window.location.href = '/r/' + encodeURIComponent(key);
+      } else {
+        window.location.href = '/summary/' + encodeURIComponent(kind) + '/' + encodeURIComponent(key);
+      }
+    }
+
     function syncInitialYM() {
+      var data = getNavData();
+      var dayOrder = data.dayOrder || [];
+      var daysMap = data.days || {};
+      var latestDay = data.latestDay || (dayOrder[0] || '');
       var anchor = '';
       if (data.mode === 'day' && /^\d{4}-\d{2}-\d{2}$/.test(data.currentKey || '')) {
         anchor = data.currentKey;
@@ -600,19 +627,38 @@
       viewYear = parseInt(anchor.slice(0, 4), 10) || 2026;
       viewMonth = (parseInt(anchor.slice(5, 7), 10) || 1) - 1;
     }
-    syncInitialYM();
 
-    function minYMIndex() {
+    function syncNavState() {
+      var data = getNavData();
+      calTab = (data.mode === 'week' || data.mode === 'month' || data.mode === 'year') ? data.mode : 'day';
+      syncInitialYM();
+    }
+
+    syncCalendarNavFn = syncNavState;
+    syncNavState();
+
+    function minYMIndex(minDay) {
       if (!minDay) return 0;
       return parseInt(minDay.slice(0, 4), 10) * 12 + parseInt(minDay.slice(5, 7), 10) - 1;
     }
 
-    function maxYMIndex() {
+    function maxYMIndex(maxDay) {
       if (!maxDay) return 999999;
       return parseInt(maxDay.slice(0, 4), 10) * 12 + parseInt(maxDay.slice(5, 7), 10) - 1;
     }
 
     function renderPopover() {
+      var data = getNavData();
+      var dayOrder = data.dayOrder || [];
+      var yearOrder = data.yearOrder || [];
+      var daysMap = data.days || {};
+      var weeksMap = data.weeks || {};
+      var monthsMap = data.months || {};
+      var yearsMap = data.years || {};
+      var latestDay = data.latestDay || (dayOrder[0] || '');
+      var minDay = dayOrder.length ? dayOrder[dayOrder.length - 1] : latestDay;
+      var maxDay = latestDay;
+
       pop.innerHTML = '';
 
       function makeStepBtn(dir, label) {
@@ -656,7 +702,7 @@
             btn.appendChild(el('span', 'cal-p-lbl', yk));
             btn.appendChild(el('span', 'cal-p-cnt', (info.count || 0) + ' papers'));
             btn.addEventListener('click', function() {
-              window.location.href = '/summary/year/' + encodeURIComponent(yk);
+              navigateTo('year', yk);
             });
             yGrid.appendChild(btn);
           });
@@ -699,7 +745,7 @@
             mb.appendChild(el('span', 'cal-p-cnt', String(minfo.count || 0)));
             (function(targetKey) {
               mb.addEventListener('click', function() {
-                window.location.href = '/summary/month/' + encodeURIComponent(targetKey);
+                navigateTo('month', targetKey);
               });
             })(mk);
             mGrid.appendChild(mb);
@@ -737,7 +783,7 @@
             jumpMsg.hidden = false;
             return;
           }
-          window.location.href = '/r/' + encodeURIComponent(targetDay);
+          navigateTo('day', targetDay);
         });
         pop.appendChild(jumpForm);
         jumpMsg.hidden = true;
@@ -747,8 +793,8 @@
       var prevM = makeStepBtn(-1, 'Previous month');
       var nextM = makeStepBtn(1, 'Next month');
       var curYM = viewYear * 12 + viewMonth;
-      prevM.disabled = minDay && curYM <= minYMIndex();
-      nextM.disabled = maxDay && curYM >= maxYMIndex();
+      prevM.disabled = minDay && curYM <= minYMIndex(minDay);
+      nextM.disabled = maxDay && curYM >= maxYMIndex(maxDay);
       prevM.addEventListener('click', function(e) {
         e.stopPropagation();
         if (viewMonth === 0) {
@@ -800,7 +846,7 @@
           wkBtn.title = wkKey + ' · ' + (wkInfo.count || 0) + ' papers';
           (function(targetWeek) {
             wkBtn.addEventListener('click', function() {
-              window.location.href = '/summary/week/' + encodeURIComponent(targetWeek);
+              navigateTo('week', targetWeek);
             });
           })(wkKey);
           grid.appendChild(wkBtn);
@@ -828,9 +874,9 @@
             (function(targetDay, targetWk) {
               dBtn.addEventListener('click', function() {
                 if (calTab === 'week' && weeksMap[targetWk]) {
-                  window.location.href = '/summary/week/' + encodeURIComponent(targetWk);
+                  navigateTo('week', targetWk);
                 } else {
-                  window.location.href = '/r/' + encodeURIComponent(targetDay);
+                  navigateTo('day', targetDay);
                 }
               });
             })(dStr, wkKey);
@@ -869,13 +915,13 @@
       e.stopPropagation();
       var willOpen = pop.hidden;
       if (willOpen) {
+        syncNavState();
         renderPopover();
         alignCalendarPopover();
         pop.hidden = false;
         trig.setAttribute('aria-expanded', 'true');
       } else {
-        pop.hidden = true;
-        trig.setAttribute('aria-expanded', 'false');
+        closePopover();
       }
     });
 
@@ -885,10 +931,15 @@
 
     document.addEventListener('click', function(e) {
       if (!pop.hidden && !wrap.contains(e.target)) {
-        pop.hidden = true;
-        trig.setAttribute('aria-expanded', 'false');
+        closePopover();
       }
     });
+
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('hashchange', function() {
+        if (!pop.hidden) closePopover();
+      });
+    }
   }
 
   function initGenerateGuard() {
@@ -1066,6 +1117,14 @@
       });
     }
   }
+
+  window.ArxivShell = {
+    applyTheme: applyTheme,
+    applyLang: applyLang,
+    broadcastTheme: broadcastTheme,
+    broadcastLang: broadcastLang,
+    syncCalendarNav: function() { syncCalendarNavFn(); }
+  };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);

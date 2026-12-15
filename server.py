@@ -27,7 +27,16 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from core import citations, corpus, obsidian, paper_state, rollups, sanity
+from core import (
+    citations,
+    config as app_config,
+    corpus,
+    obsidian,
+    paper_state,
+    publisher,
+    rollups,
+    sanity,
+)
 from core.citations import scix_abs_url
 from core.config import (
     ALLOWED_NETS,
@@ -335,6 +344,16 @@ def _worker(task_id: str, as_of: datetime.datetime, date_str: str) -> None:
     task['messages'].append(f'Provider: {provider}')
     task['report_path'] = save_html(papers, report, provider, as_of=as_of)
     task['messages'].append(f'Output: {task["report_path"]}')
+    if app_config.AUTO_PUBLISH_SITE:
+        try:
+            publisher.schedule_background_publish(
+                on_log=lambda msg: print(f'[auto-publish] {msg}', flush=True)
+            )
+            task['messages'].append('Auto-publish queued for GitHub Pages.')
+        except Exception as exc:
+            warn_msg = f'Auto-publish warning: {exc}'
+            print(f'[auto-publish] {warn_msg}', flush=True)
+            task['messages'].append(warn_msg)
     task['status'] = 'done'
     task['messages'].append('Done.')
 

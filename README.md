@@ -1,6 +1,8 @@
 # arXiv Lens
 
-A high-energy astrophysics (`astro-ph.HE`) literature workbench built on arXiv: automatically ingests daily submissions, synthesizes structured **bilingual (Chinese + English)** digests, indexes papers into a persistent local corpus for cross-day search, similarity discovery, and ML personalized recommendations, tracks Week / Month / Year trends, syncs notes to Obsidian, and exports a privacy-safe static site.
+A high-energy astrophysics (`astro-ph.HE`) literature workbench built on arXiv: automatically ingests daily submissions, synthesizes structured **bilingual (Chinese + English)** digests, indexes papers into a persistent local corpus for cross-day search, similarity discovery, and ML personalized recommendations, tracks Week / Month / Year trends, syncs notes to Obsidian, and publishes a privacy-safe static site.
+
+**Live site (maintained daily for `astro-ph.HE`):** <https://jyangch.github.io/arxiv-lens/>
 
 ## Features
 
@@ -26,6 +28,7 @@ A high-energy astrophysics (`astro-ph.HE`) literature workbench built on arXiv: 
 ├── sanity.py              CLI for corpus bootstrap, stats, search, similarity, recommendations, and rerender
 ├── citations.py           CLI for SciX / INSPIRE-HEP citation refresh, status, and top cited papers
 ├── build_site.py          CLI for privacy-safe static HTML + client search bundle (./dist/site)
+├── publish_site.py        CLI for privacy-audited single-snapshot GitHub Pages publishing
 ├── core/                  Domain package (`__version__ = '0.3.0'`)
 │   ├── citations.py       NASA SciX / ADS + INSPIRE-HEP batch citation client and SQLite cache
 │   ├── config.py          Environment variable defaults and runtime configuration
@@ -39,6 +42,7 @@ A high-energy astrophysics (`astro-ph.HE`) literature workbench built on arXiv: 
 │   ├── prompt.py          Bilingual structured digest prompt builder
 │   ├── providers.py       Gemini (`agy`/API), Claude (CLI/API), OpenAI (Codex/API) dispatcher
 │   ├── pub_status.py      Accepted / Published / Submitted status classifier
+│   ├── publisher.py       Fail-closed privacy auditor and orphan `gh-pages` snapshot publisher
 │   ├── render.py          Standalone HTML digest + Starred page renderer & historical re-renderer
 │   ├── rollups.py         Week / Month / Year rollup statistics and Topic-Time matrices
 │   ├── sanity.py          Cross-day search, similarity engine, and LinearSVC recommender
@@ -86,6 +90,11 @@ All settings are configured via environment variables (or a gitignored `.env` fi
 | `SCIX_API_URL` | NASA SciX / ADS query endpoint | `https://api.adsabs.harvard.edu/v1/search/query` |
 | `SITE_OUTPUT_DIR` | Output directory for static site exports (`build_site.py`) | `./dist/site` |
 | `SITE_TITLE` | Title displayed on exported static site pages | `arXiv Lens` |
+| `SITE_REPO_URL` | Optional GitHub link rendered in static topbar (empty to hide) | `https://github.com/jyangch/arxiv-lens` |
+| `AUTO_PUBLISH_SITE` | Auto-publish static snapshot to GitHub Pages after web generation | `0` |
+| `PUBLISH_REMOTE` | Git remote name used by `publish_site.py` / auto-publish | `origin` |
+| `PUBLISH_BRANCH` | Target branch for single-snapshot static site publishing | `gh-pages` |
+| `PUBLISH_REFRESH_CITATIONS` | Refresh recent 30d citations automatically before publishing | `0` |
 
 ## Usage
 
@@ -130,12 +139,17 @@ Two built-in modes let collaborators browse reports safely without exposing your
      uvicorn server:app --host 0.0.0.0 --port 8080
    ```
    Non-loopback visitors automatically get read-only browsing plus isolated browser-local `localStorage` stars and recommendations; you can unlock owner controls (`+ Generate`, server-side `Starred`, `Save to Obsidian`) via `/unlock`.
-2. **Privacy-Safe Static Site (`./dist/site`)**:
+2. **Privacy-Safe Static Site (`./dist/site`) & GitHub Pages (`publish_site.py`)**:
    ```bash
+   # Export locally and preview
    python build_site.py --out ./dist/site
    python -m http.server -d ./dist/site 8090
+
+   # Audit and push a single orphan snapshot to gh-pages (never touches main)
+   python publish_site.py --dry-run
+   python publish_site.py
    ```
-   Exports standalone daily digests, rollups, `starred.html`, and a client-side `search_index.json` SPA with zero server dependency and without including `paper_state.json`, SQLite DBs, or Obsidian notes.
+   Exports standalone daily digests, rollups, `starred.html`, and a client-side `search_index.json` SPA with zero server dependency. Before pushing, `core/publisher.py` runs a fail-closed privacy audit enforcing a strict file allowlist and blocking any local home/Obsidian path, secret token, or server-side owner state. Set `AUTO_PUBLISH_SITE=1` in your local `.env` to automatically sync the live site after each newly generated digest.
 
 ## Development
 

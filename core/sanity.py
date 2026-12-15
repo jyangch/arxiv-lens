@@ -21,10 +21,169 @@ from core.pub_status import normalize_status_label
 from core.topics import TOPIC_BY_SLUG, TOPICS, resolve_topic
 
 _QUOTED_RE = re.compile(r'"([^"]+)"')
+_ALPHA_WORD_RE = re.compile(r'^[a-z]{4,}$')
 _TOPIC_BY_SHORT = {t.short.lower(): t for t in TOPICS}
 _MIN_CORPUS_FOR_CUTOFF = 20
 _DEFAULT_SVM_MIN_SCORE = -0.05
 _DEFAULT_CENTROID_MIN_SCORE = 0.08
+_GENERIC_SIGNAL_STOPWORDS = frozenset(
+    {
+        'about',
+        'after',
+        'also',
+        'among',
+        'analysis',
+        'approximately',
+        'based',
+        'because',
+        'been',
+        'before',
+        'between',
+        'both',
+        'case',
+        'cases',
+        'compare',
+        'compared',
+        'consistent',
+        'could',
+        'data',
+        'did',
+        'different',
+        'does',
+        'during',
+        'each',
+        'effect',
+        'effects',
+        'especially',
+        'examine',
+        'explore',
+        'find',
+        'finds',
+        'first',
+        'found',
+        'from',
+        'furthermore',
+        'have',
+        'hence',
+        'here',
+        'high',
+        'however',
+        'indicate',
+        'indicates',
+        'into',
+        'investigate',
+        'large',
+        'less',
+        'low',
+        'made',
+        'make',
+        'many',
+        'method',
+        'methods',
+        'might',
+        'model',
+        'models',
+        'more',
+        'moreover',
+        'most',
+        'must',
+        'new',
+        'observation',
+        'observations',
+        'observe',
+        'observed',
+        'only',
+        'other',
+        'over',
+        'paper',
+        'papers',
+        'particularly',
+        'possible',
+        'potential',
+        'present',
+        'presented',
+        'presents',
+        'properties',
+        'property',
+        'provide',
+        'provides',
+        'relative',
+        'report',
+        'reported',
+        'reports',
+        'respectively',
+        'result',
+        'results',
+        'reveal',
+        'reveals',
+        'should',
+        'show',
+        'shown',
+        'shows',
+        'significantly',
+        'similar',
+        'small',
+        'some',
+        'source',
+        'sources',
+        'studies',
+        'study',
+        'such',
+        'suggest',
+        'suggests',
+        'system',
+        'systems',
+        'than',
+        'that',
+        'their',
+        'them',
+        'then',
+        'there',
+        'therefore',
+        'these',
+        'they',
+        'this',
+        'those',
+        'three',
+        'through',
+        'thus',
+        'time',
+        'times',
+        'two',
+        'under',
+        'use',
+        'used',
+        'using',
+        'very',
+        'well',
+        'were',
+        'what',
+        'when',
+        'where',
+        'which',
+        'while',
+        'will',
+        'with',
+        'within',
+        'without',
+        'work',
+        'would',
+    }
+)
+
+
+def _signal_stem(label: str) -> str:
+    """Return a light singular stem for deduplicating English plural terms."""
+    low = label.strip().lower()
+    if not _ALPHA_WORD_RE.match(low):
+        return low
+    if len(low) > 4 and low.endswith('ies'):
+        return low[:-3] + 'y'
+    if len(low) > 4 and low.endswith(('shes', 'ches', 'xes', 'zes', 'ses')):
+        return low[:-2]
+    if low.endswith('s') and not low.endswith(('ss', 'us', 'is', 'os')):
+        return low[:-1]
+    return low
 
 
 def format_profile_signals(features: list[dict], max_items: int = 10) -> list[dict]:
@@ -80,19 +239,22 @@ def format_profile_signals(features: list[dict], max_items: int = 10) -> list[di
             kind = 'cat'
         else:
             low = raw.lower()
+            stem = _signal_stem(low)
             if (
                 len(raw) <= 2
                 or raw.endswith('_')
                 or raw.startswith('_')
                 or raw.isdigit()
+                or low in _GENERIC_SIGNAL_STOPWORDS
+                or stem in _GENERIC_SIGNAL_STOPWORDS
                 or low in topic_tokens
-                or (low.endswith('s') and low[:-1] in topic_tokens)
+                or stem in topic_tokens
             ):
                 continue
             label = raw
             kind = 'term'
 
-        dedup_key = label.lower()
+        dedup_key = _signal_stem(label) if kind == 'term' else label.lower()
         if not label or dedup_key in seen:
             continue
         seen.add(dedup_key)
@@ -565,7 +727,7 @@ def similar_papers(
             card['score'] = round(float(sims[idx]), 4)
             prod = seed_vec.multiply(matrix[idx])
             if prod.nnz > 0:
-                top_order = np.argsort(-prod.data)[:4]
+                top_order = np.argsort(-prod.data)[:12]
                 card['shared_terms'] = [feature_names[int(prod.indices[k])] for k in top_order]
             else:
                 card['shared_terms'] = []

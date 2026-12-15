@@ -435,10 +435,39 @@
       var seedTopics = seed.topics || [];
       var seedObjs = seed.objects || [];
       var STOPWORDS = {
-        'with': 1, 'from': 1, 'that': 1, 'this': 1, 'into': 1, 'over': 1,
-        'have': 1, 'been': 1, 'were': 1, 'their': 1, 'these': 1, 'those': 1,
-        'about': 1, 'which': 1, 'using': 1, 'based': 1, 'study': 1, 'paper': 1
+        about: 1, after: 1, also: 1, among: 1, analysis: 1, approximately: 1,
+        based: 1, because: 1, been: 1, before: 1, between: 1, both: 1,
+        case: 1, cases: 1, compare: 1, compared: 1, consistent: 1, could: 1,
+        data: 1, did: 1, different: 1, does: 1, during: 1, each: 1,
+        effect: 1, effects: 1, especially: 1, examine: 1, explore: 1,
+        find: 1, finds: 1, first: 1, found: 1, from: 1, furthermore: 1,
+        have: 1, hence: 1, here: 1, high: 1, however: 1, indicate: 1,
+        indicates: 1, into: 1, investigate: 1, large: 1, less: 1, low: 1,
+        made: 1, make: 1, many: 1, method: 1, methods: 1, might: 1,
+        model: 1, models: 1, more: 1, moreover: 1, most: 1, must: 1,
+        new: 1, observation: 1, observations: 1, observe: 1, observed: 1,
+        only: 1, other: 1, over: 1, paper: 1, papers: 1, particularly: 1,
+        possible: 1, potential: 1, present: 1, presented: 1, presents: 1,
+        properties: 1, property: 1, provide: 1, provides: 1, relative: 1,
+        report: 1, reported: 1, reports: 1, respectively: 1, result: 1,
+        results: 1, reveal: 1, reveals: 1, should: 1, show: 1, shown: 1,
+        shows: 1, significantly: 1, similar: 1, small: 1, some: 1,
+        source: 1, sources: 1, studies: 1, study: 1, such: 1, suggest: 1,
+        suggests: 1, system: 1, systems: 1, than: 1, that: 1, their: 1,
+        them: 1, then: 1, there: 1, therefore: 1, these: 1, they: 1,
+        this: 1, those: 1, three: 1, through: 1, thus: 1, time: 1,
+        times: 1, two: 1, under: 1, use: 1, used: 1, using: 1, very: 1,
+        well: 1, were: 1, what: 1, when: 1, where: 1, which: 1, while: 1,
+        will: 1, with: 1, within: 1, without: 1, work: 1, would: 1
       };
+      function signalStem(word) {
+        var low = String(word || '').toLowerCase();
+        if (!/^[a-z]{4,}$/.test(low)) return low;
+        if (low.length > 4 && /ies$/.test(low)) return low.slice(0, -3) + 'y';
+        if (low.length > 4 && /(shes|ches|xes|zes|ses)$/.test(low)) return low.slice(0, -2);
+        if (/s$/.test(low) && !/(ss|us|is|os)$/.test(low)) return low.slice(0, -1);
+        return low;
+      }
       var minDate = cutoffDate(curSimDays);
       var scored = [];
       items.forEach(function(it) {
@@ -446,21 +475,32 @@
         if (minDate && it.date && it.date < minDate) return;
         var sc = 0;
         var shared = [];
+        var seenSignals = {};
+        function pushSignal(label, isWord) {
+          var key = isWord ? signalStem(label) : String(label || '').toLowerCase();
+          if (!key || seenSignals[key]) return;
+          seenSignals[key] = true;
+          shared.push(label);
+        }
         (it.topics || []).forEach(function(t) {
           if (seedTopics.indexOf(t) !== -1) {
             sc += 3;
-            shared.push(topicShortMap[t] || t);
+            var shortLbl = topicShortMap[t] || t;
+            pushSignal(shortLbl, false);
+            shortLbl.toLowerCase().split(/[\/\s]+/).forEach(function(part) {
+              if (part.length >= 2) seenSignals[signalStem(part)] = true;
+            });
           }
         });
         (it.objects || []).forEach(function(o) {
           if (seedObjs.indexOf(o) !== -1) {
             sc += 5;
-            shared.push(o);
+            pushSignal(o, false);
           }
         });
         if (seed.method && it.method === seed.method) {
           sc += 1;
-          shared.push(it.method);
+          pushSignal(it.method, false);
         }
         var seenW = {};
         var sharedWords = [];
@@ -469,13 +509,19 @@
             seenW[w] = true;
             sc += 1;
             var cleanW = w.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
-            if (cleanW.length >= 4 && !STOPWORDS[cleanW] && sharedWords.length < 4) {
+            var stem = signalStem(cleanW);
+            if (
+              /^[a-z]{3,}$/.test(cleanW)
+              && !STOPWORDS[cleanW]
+              && !STOPWORDS[stem]
+              && sharedWords.length < 8
+            ) {
               sharedWords.push(cleanW);
             }
           }
         });
         sharedWords.forEach(function(w) {
-          if (shared.length < 4 && shared.indexOf(w) === -1) shared.push(w);
+          if (shared.length < 4) pushSignal(w, true);
         });
         if (sc > 0) scored.push({ item: it, score: sc, shared: shared.slice(0, 4) });
       });
@@ -486,27 +532,10 @@
       if (cvDesc) cvDesc.textContent = 'arXiv:' + seed.pid;
       if (cvSub) cvSub.textContent = shownCount + ' similar papers';
       if (cvSeed) {
-        var hasPair = Boolean(seed.title_zh && seed.title);
-        var hasResPair = Boolean(seed.r && (seed.re || seed.sum));
-        var seedHref = seed.date ? ('#day/' + esc(seed.date) + (seed.number ? '/p' + seed.number : '')) : '';
-        var seedHead = seedHref && seed.number
-          ? '<a class="meta-pill meta-report-link" href="' + seedHref + '">' + esc(seed.date) + ' #' + seed.number + '</a>'
-          : (seed.date ? '<span class="meta-pill">' + esc(seed.date) + '</span>' : '');
-        var seedResHtml = '';
-        if (seed.r) seedResHtml += '<p class="corpus-summary corpus-lang-zh' + (hasResPair ? ' has-en-pair' : '') + '"><strong>研究结果：</strong>' + esc(seed.r) + '</p>';
-        if (seed.re) seedResHtml += '<p class="corpus-summary corpus-lang-en' + (seed.r ? ' has-zh-pair' : '') + '"><strong>Results:</strong> ' + esc(seed.re) + '</p>';
-        else if (seed.r && seed.sum) seedResHtml += '<p class="corpus-summary corpus-lang-en has-zh-pair"><strong>Abstract:</strong> ' + esc(seed.sum.slice(0, 340)) + (seed.sum.length > 340 ? '...' : '') + '</p>';
         var winTabs = [[0, 'All dates'], [30, 'Last 30d'], [90, 'Last 90d'], [180, 'Last 180d']].map(function(pair) {
           return '<button type="button" class="seg-item' + (curSimDays === pair[0] ? ' is-active' : '') + '" data-sim-days="' + pair[0] + '">' + pair[1] + '</button>';
         }).join('');
-        cvSeed.innerHTML = '<div class="seed-box">'
-          + '<div class="seed-label">Seed paper</div>'
-          + '<div class="seed-head">' + seedHead + '<a class="meta-arxiv-id" href="' + esc(seed.url) + '" target="_blank" rel="noopener noreferrer">arXiv:' + esc(seed.arxiv_id) + '</a></div>'
-          + (seed.title_zh ? '<h3 class="corpus-lang-zh' + (hasPair ? ' has-en-pair' : '') + '">' + esc(seed.title_zh) + '</h3>' : '')
-          + (seed.title ? '<p class="corpus-title-en corpus-lang-en' + (hasPair ? ' has-zh-pair' : '') + '">' + esc(seed.title) + '</p>' : '')
-          + seedResHtml
-          + '</div>'
-          + '<div class="recommend-controls"><div class="seg-group" aria-label="Time window">' + winTabs + '</div></div>';
+        cvSeed.innerHTML = '<div class="recommend-controls"><div class="seg-group" aria-label="Time window">' + winTabs + '</div></div>';
         cvSeed.hidden = false;
       }
       if (cvResults) {

@@ -16,33 +16,6 @@
   </header>
 
   {% if result.seed %}
-    <div class="seed-box">
-      <div class="seed-label">Seed paper</div>
-      <div class="seed-head">
-        {% if result.seed.report_href %}
-          <a class="meta-pill meta-report-link" href="{{ result.seed.report_href }}">{{ result.seed.report_date }} #{{ result.seed.number }}</a>
-        {% elif result.seed.report_date %}
-          <span class="meta-pill">{{ result.seed.report_date }}</span>
-        {% endif %}
-        <a class="meta-arxiv-id" href="{{ result.seed.url }}" target="_blank" rel="noopener noreferrer">arXiv:{{ result.seed.arxiv_id }}</a>
-      </div>
-      {% if result.seed.title_zh %}
-        <h3 class="corpus-lang-zh{% if result.seed.title %} has-en-pair{% endif %}">{{ result.seed.title_zh }}</h3>
-      {% endif %}
-      {% if result.seed.title %}
-        <p class="corpus-title-en corpus-lang-en{% if result.seed.title_zh %} has-zh-pair{% endif %}">{{ result.seed.title }}</p>
-      {% endif %}
-      {% if result.seed.result_zh %}
-        {% set has_seed_en = result.seed.result_en or result.seed.summary %}
-        <p class="corpus-summary corpus-lang-zh{% if has_seed_en %} has-en-pair{% endif %}"><strong>研究结果：</strong>{{ result.seed.result_zh }}</p>
-      {% endif %}
-      {% if result.seed.result_en %}
-        <p class="corpus-summary corpus-lang-en{% if result.seed.result_zh %} has-zh-pair{% endif %}"><strong>Results:</strong> {{ result.seed.result_en }}</p>
-      {% elif result.seed.result_zh and result.seed.summary %}
-        <p class="corpus-summary corpus-lang-en has-zh-pair"><strong>Abstract:</strong> {{ result.seed.summary[:340] }}{% if result.seed.summary|length > 340 %}...{% endif %}</p>
-      {% endif %}
-    </div>
-
     <div class="recommend-controls">
       <div class="seg-group" aria-label="Time window">
         {% for w_days, w_label in [(0, 'All dates'), (30, 'Last 30d'), (90, 'Last 90d'), (180, 'Last 180d')] %}

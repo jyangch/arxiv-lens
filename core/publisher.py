@@ -17,6 +17,7 @@ _ROOT_ALLOWED_FILES = frozenset(
         'index.html',
         'latest.html',
         'starred.html',
+        'style.css',
         'favicon.svg',
         '.nojekyll',
         'search_index.json',

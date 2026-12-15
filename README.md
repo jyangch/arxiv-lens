@@ -1,6 +1,6 @@
-# arXiv High-Energy Astrophysics Daily Digest
+# arXiv Lens
 
-Automatically fetches new papers from arXiv `astro-ph.HE` (High Energy Astrophysical Phenomena), synthesizes structured **bilingual (Chinese + English)** digests using a large language model, indexes every paper into a persistent local corpus for cross-day search and personalized recommendations, and serves an interactive **FastAPI + HTMX** web workspace alongside CLI tools and a privacy-safe static site exporter.
+A high-energy astrophysics (`astro-ph.HE`) literature workbench built on arXiv: automatically ingests daily submissions, synthesizes structured **bilingual (Chinese + English)** digests, indexes papers into a persistent local corpus for cross-day search, similarity discovery, and ML personalized recommendations, tracks Week / Month / Year trends, syncs notes to Obsidian, and exports a privacy-safe static site.
 
 ## Features
 
@@ -13,7 +13,7 @@ Automatically fetches new papers from arXiv `astro-ph.HE` (High Energy Astrophys
   - `Day / Week / Month / Year` dimension switcher, interactive calendar popover, and `+ Generate` popover with live SSE progress and existing-report overwrite guard.
   - Global search input (`/` keyboard shortcut), `Recommend`, `Starred`, and bilingual `中 / EN` toggle.
 - **Cross-Day Corpus, Similarity & Recommendations**: Stores bilingual digests in SQLite (`./reports/.data/papers.db`) with cached TF-IDF + metadata features (`features.pkl`) powering `/search`, `/similar/{arxiv_id}`, and `LinearSVC` personalized ranking (`/recommend`) over `Starred` papers and local Obsidian notes (`7d / 14d / 30d / 90d / All` windows and source filters).
-- **Citations & Period Rollups**: Queries NASA SciX / ADS (`SCIX_API_TOKEN`) with automatic zero-token INSPIRE-HEP fallback (`citations.py`), adds `Cited N` / `SciX` badges and `Most cited` sorting, and renders Week / Month / Year rollups (`/summary`) with Topic × Time heatmaps and top highlights.
+- **Citations & Period Rollups**: Queries NASA SciX / ADS (`SCIX_API_TOKEN`) with automatic zero-token INSPIRE-HEP fallback (`citations.py`), adds `SciX | N` badges and `Most cited` sorting, and renders Week / Month / Year rollups (`/summary`) with segmented `Overview | Period Highlights | Top Cited` tabs and Topic-Time heatmaps.
 - **Obsidian Integration & Zero-LLM Re-rendering**: Per-paper `Save to Obsidian` writes clean Markdown notes into your local vault without overwriting existing bodies or deleting files on unmark, persists state server-side in `reports/paper_state.json`, and keeps HTML fragments decoupled under `reports/fragments/` for zero-LLM full-history layout re-rendering.
 - **LAN Group Sharing & Static Export**: Supports read-only LAN visitors with per-browser `localStorage` stars/recommendations and owner `/unlock` (`ALLOWED_NETS`, `UI_TOKEN`), or exporting a privacy-safe static SPA (`build_site.py`) ready for GitHub Pages, Cloudflare Pages, or Nginx.
 
@@ -40,7 +40,7 @@ Automatically fetches new papers from arXiv `astro-ph.HE` (High Energy Astrophys
 │   ├── providers.py       Gemini (`agy`/API), Claude (CLI/API), OpenAI (Codex/API) dispatcher
 │   ├── pub_status.py      Accepted / Published / Submitted status classifier
 │   ├── render.py          Standalone HTML digest + Starred page renderer & historical re-renderer
-│   ├── rollups.py         Week / Month / Year rollup statistics and Topic × Time matrices
+│   ├── rollups.py         Week / Month / Year rollup statistics and Topic-Time matrices
 │   ├── sanity.py          Cross-day search, similarity engine, and LinearSVC recommender
 │   ├── site_builder.py    Static HTML exporter + client-side `search_index.json` SPA builder
 │   └── topics.py          16-topic canonical ontology + light/dark chip palette
@@ -85,7 +85,7 @@ All settings are configured via environment variables (or a gitignored `.env` fi
 | `SCIX_API_TOKEN` | Optional NASA SciX / ADS bearer token (INSPIRE-HEP fallback when unset) | `—` |
 | `SCIX_API_URL` | NASA SciX / ADS query endpoint | `https://api.adsabs.harvard.edu/v1/search/query` |
 | `SITE_OUTPUT_DIR` | Output directory for static site exports (`build_site.py`) | `./dist/site` |
-| `SITE_TITLE` | Title displayed on exported static site pages | `Daily Digest` |
+| `SITE_TITLE` | Title displayed on exported static site pages | `arXiv Lens` |
 
 ## Usage
 

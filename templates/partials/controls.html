@@ -9,7 +9,7 @@
 {% elif cooldown_remaining > 0 %}
   {% set mins = (cooldown_remaining + 59) // 60 %}
   <div class="subbar-controls">
-    <span class="cooldown-pill" title="arXiv API rate-limited; retry shortly">Rate-limited · ~{{ mins }} min</span>
+    <span class="cooldown-pill" title="arXiv API rate-limited; retry shortly"><span>Rate-limited</span><span class="ui-sep" aria-hidden="true"></span><span>~{{ mins }} min</span></span>
   </div>
 {% else %}
   <div class="subbar-controls">

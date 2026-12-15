@@ -1,44 +1,52 @@
 {% if rec %}
-  <div class="recommend-meta-bar">
-    <span>
-      Model: <strong>{{ rec.mode|upper }}</strong> <span class="ledger-sep" aria-hidden="true">·</span>
-      {{ rec.matched_positives }} / {{ rec.total_positives }} positive papers matched <span class="ledger-sep" aria-hidden="true">·</span>
-      {{ rec.elapsed_ms }} ms
-    </span>
-  </div>
-
-  {% if rec.top_positive_features or rec.top_negative_features %}
-    <details class="profile-box">
-      <summary>Interest Profile (Top Positive / Negative Features)</summary>
+  {% set pos_signals = rec.profile_positive_signals if rec.profile_positive_signals is defined else [] %}
+  {% set neg_signals = rec.profile_negative_signals if rec.profile_negative_signals is defined else [] %}
+  {% if pos_signals or neg_signals %}
+    <section id="profile-drawer" class="profile-box profile-drawer" data-matched="{{ rec.matched_positives }}" hidden aria-label="Interest Profile">
       <div class="profile-cols">
-        <div>
-          <h4>Positive signals (+)</h4>
-          <div class="profile-chips">
-            {% for f in rec.top_positive_features %}
-              <span class="profile-chip pos">{{ f.term }} <small>{{ '%+.2f'|format(f.weight) }}</small></span>
-            {% endfor %}
-          </div>
-        </div>
-        {% if rec.top_negative_features %}
-          <div>
-            <h4>Down-weighted (-)</h4>
+        {% if pos_signals %}
+          <div class="profile-col">
+            <h4>Preferred topics &amp; terms</h4>
             <div class="profile-chips">
-              {% for f in rec.top_negative_features %}
-                <span class="profile-chip neg">{{ f.term }} <small>{{ '%+.2f'|format(f.weight) }}</small></span>
+              {% for s in pos_signals %}
+                {% if s.kind == 'topic' and s.slug %}
+                  <a class="profile-chip is-pos card-topic-pill" data-topic="{{ s.slug }}" href="/search?topic={{ s.slug }}">{{ s.label }}</a>
+                {% else %}
+                  <a class="profile-chip is-pos" href="/search?q={{ s.label | urlencode }}">{{ s.label }}</a>
+                {% endif %}
+              {% endfor %}
+            </div>
+          </div>
+        {% endif %}
+        {% if neg_signals %}
+          <div class="profile-col">
+            <h4>Deprioritized</h4>
+            <div class="profile-chips">
+              {% for s in neg_signals %}
+                {% if s.kind == 'topic' and s.slug %}
+                  <span class="profile-chip is-neg card-topic-pill" data-topic="{{ s.slug }}">{{ s.label }}</span>
+                {% else %}
+                  <span class="profile-chip is-neg">{{ s.label }}</span>
+                {% endif %}
               {% endfor %}
             </div>
           </div>
         {% endif %}
       </div>
-    </details>
+    </section>
   {% endif %}
 
   {% if rec.matched_positives == 0 %}
     <div class="corpus-empty">
       <p>No positive papers available yet. Star a few papers in daily digests or search results{% if not visitor_mode %} (or save them to Obsidian){% endif %}, then return here for personalized recommendations.</p>
     </div>
+  {% elif not rec['items'] %}
+    <div class="corpus-empty">
+      <p>No strongly relevant unseen papers in this time window. Try a wider window (e.g., 30d or 90d).</p>
+    </div>
   {% else %}
     {% set items = rec['items'] %}
+    {% set card_mode = 'recommend' %}
     {% include 'partials/paper_card_list.html' %}
   {% endif %}
 {% endif %}

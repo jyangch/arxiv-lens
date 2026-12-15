@@ -20,40 +20,32 @@
         'statusLabel': p.status_label,
         'reportDate': p.report_date,
         'reportHref': p.report_href,
-        'number': p.number
+        'number': p.number,
+        'topics': p.topic_slugs,
+        'objects': p.objects,
+        'scixUrl': p.scix_url,
+        'citationCount': p.citation_count or 0,
+        'citeSource': p.cite_source or 'scix'
       } %}
       <article class="corpus-card" data-paper='{{ snapshot | tojson | e }}'>
         <header class="corpus-card-head">
           <div class="corpus-card-ledger">
-            {% if p.score is defined %}
-              <span class="sim-badge" title="Similarity / ranking score">{{ '%.2f'|format(p.score) }}</span>
+            <span class="rank-badge">#{{ loop.index }}</span>
+            {% if card_mode is defined and card_mode == 'similar' and p.score is defined %}
+              <span class="sim-badge" title="Text similarity to seed paper">{{ (p.score * 100)|round|int }}% match</span>
             {% endif %}
             {% if p.report_href %}
-              <a class="ledger-link" href="{{ p.report_href }}">{{ p.report_date }} · [{{ p.number }}]</a>
-              <span class="ledger-sep" aria-hidden="true">·</span>
+              <a class="ledger-link" href="{{ p.report_href }}">{{ p.report_date }} #{{ p.number }}</a>
+              <span class="ui-sep" aria-hidden="true"></span>
             {% elif p.report_date %}
               <span class="ledger-text">{{ p.report_date }}</span>
-              <span class="ledger-sep" aria-hidden="true">·</span>
+              <span class="ui-sep" aria-hidden="true"></span>
             {% endif %}
             <a class="ledger-arxiv" href="{{ p.url }}" target="_blank" rel="noopener noreferrer">{{ p.arxiv_id }}</a>
-            <span class="ledger-sep" aria-hidden="true">·</span>
-            <a class="ledger-link-muted" href="{{ p.pdf_url }}" target="_blank" rel="noopener noreferrer">PDF</a>
-            {% if p.scix_url %}
-              <span class="ledger-sep" aria-hidden="true">·</span>
-              {% if p.citation_count is not none and p.citation_count > 0 %}
-                <a class="cite-badge is-cited" href="{{ p.scix_url }}" target="_blank" rel="noopener noreferrer" title="Cited {{ p.citation_count }} times ({{ (p.cite_source or 'SciX')|upper }}) · Open in NASA SciX">Cited {{ p.citation_count }}</a>
-              {% else %}
-                <a class="ledger-link-muted scix-link" href="{{ p.scix_url }}" target="_blank" rel="noopener noreferrer" title="Open in NASA SciX / ADS">SciX</a>
-              {% endif %}
-            {% endif %}
-            {% if p.method_tag %}
-              <span class="ledger-sep" aria-hidden="true">·</span>
-              <span class="ledger-method">[{{ p.method_tag }}]</span>
-            {% endif %}
             {% if p.status_label and p.pub_status != 'submitted' %}
               <span class="ledger-status status-{{ p.pub_status }}">{{ p.status_label }}</span>
             {% endif %}
-            {% if p.is_highlight %}
+            {% if p.is_highlight and not (hide_highlight_badge is defined and hide_highlight_badge) %}
               <span class="ledger-highlight">★ Highlight</span>
             {% endif %}
           </div>
@@ -74,21 +66,6 @@
           </div>
         </header>
 
-        {% if p.matched_terms or p.nearest_positive %}
-          <div class="rec-reason">
-            {% if p.matched_terms %}
-              <span><strong>Matched terms:</strong> {% for term in p.matched_terms %}{% if not loop.first %} <span class="ledger-sep" aria-hidden="true">·</span> {% endif %}{{ term }}{% endfor %}</span>
-            {% endif %}
-            {% if p.nearest_positive %}
-              <span><strong>Similar to saved:</strong> <a href="/similar/{{ p.nearest_positive.pid }}">[{{ p.nearest_positive.pid }}]</a> {% if p.nearest_positive.title_zh %}<span class="corpus-lang-zh{% if p.nearest_positive.title %} has-en-pair{% endif %}">{{ p.nearest_positive.title_zh }}</span>{% endif %}{% if p.nearest_positive.title %}<span class="corpus-lang-en{% if p.nearest_positive.title_zh %} has-zh-pair{% endif %}">{{ p.nearest_positive.title }}</span>{% endif %} ({{ '%.2f'|format(p.nearest_positive.similarity) }})</span>
-            {% endif %}
-          </div>
-        {% elif p.shared_terms %}
-          <div class="rec-reason">
-            <span><strong>Shared features:</strong> {% for term in p.shared_terms %}{% if not loop.first %} <span class="ledger-sep" aria-hidden="true">·</span> {% endif %}{{ term }}{% endfor %}</span>
-          </div>
-        {% endif %}
-
         {% if p.title_zh %}
           <h3 class="corpus-title-zh corpus-lang-zh{% if p.title %} has-en-pair{% endif %}">{{ p.title_zh }}</h3>
         {% endif %}
@@ -99,59 +76,80 @@
           <p class="corpus-authors">{{ p.authors }}</p>
         {% endif %}
 
-        {% if p.result_zh or p.result_en %}
-          {% if p.result_zh %}
-            {% set has_res_en = p.result_en or p.summary %}
-            <p class="corpus-summary corpus-lang-zh{% if has_res_en %} has-en-pair{% endif %}"><strong>研究结果：</strong>{{ p.result_zh }}</p>
-          {% endif %}
-          {% if p.result_en %}
-            <p class="corpus-summary corpus-lang-en{% if p.result_zh %} has-zh-pair{% endif %}"><strong>Results:</strong> {{ p.result_en }}</p>
-          {% elif p.result_zh and p.summary %}
-            <p class="corpus-summary corpus-lang-en has-zh-pair"><strong>Abstract:</strong> {{ p.summary[:340] }}{% if p.summary|length > 340 %}...{% endif %}</p>
-          {% endif %}
-        {% elif p.summary %}
-          <p class="corpus-summary">{{ p.summary[:340] }}{% if p.summary|length > 340 %}...{% endif %}</p>
-        {% endif %}
-
-        {% if p.question_zh or p.question_en or p.method_zh or p.method_en or p.caveat_zh or p.caveat_en or p.highlight_zh or p.highlight_en or p.summary %}
-          <details class="corpus-details">
-            <summary>Full Question / Method / Limitations &amp; Abstract</summary>
+        {% set has_digest = p.question_zh or p.question_en or p.method_zh or p.method_en or p.result_zh or p.result_en or p.caveat_zh or p.caveat_en %}
+        {% set has_en_digest = p.question_en or p.method_en or p.result_en or p.caveat_en %}
+        {% set use_en_abstract_fallback = has_digest and not has_en_digest and p.summary %}
+        {% if has_digest %}
+          <div class="corpus-fields">
             {% if p.question_zh %}
-              <p class="corpus-lang-zh{% if p.question_en %} has-en-pair{% endif %}"><strong data-en-label="Research Question">研究问题：</strong>{{ p.question_zh }}</p>
+              <p class="corpus-field corpus-lang-zh{% if p.question_en or use_en_abstract_fallback %} has-en-pair{% endif %}"><strong data-en-label="Research Question">研究问题：</strong>{{ p.question_zh }}</p>
             {% endif %}
             {% if p.question_en %}
-              <p class="corpus-lang-en{% if p.question_zh %} has-zh-pair{% endif %}"><strong>Research Question:</strong> {{ p.question_en }}</p>
+              <p class="corpus-field corpus-lang-en{% if p.question_zh %} has-zh-pair{% endif %}"><strong>Research Question:</strong> {{ p.question_en }}</p>
             {% endif %}
             {% if p.method_zh %}
-              <p class="corpus-lang-zh{% if p.method_en %} has-en-pair{% endif %}"><strong data-en-label="Method">研究方法：</strong>{% if p.method_tag %}<span class="ledger-method">[{{ p.method_tag }}]</span> {% endif %}{{ p.method_zh }}</p>
+              <p class="corpus-field corpus-lang-zh{% if p.method_en or use_en_abstract_fallback %} has-en-pair{% endif %}"><strong data-en-label="Method">研究方法：</strong>{% if p.method_tag %}<span class="ledger-method">[{{ p.method_tag }}]</span>{% endif %}{{ p.method_zh }}</p>
             {% endif %}
             {% if p.method_en %}
-              <p class="corpus-lang-en{% if p.method_zh %} has-zh-pair{% endif %}"><strong>Method:</strong> {% if p.method_tag %}<span class="ledger-method">[{{ p.method_tag }}]</span> {% endif %}{{ p.method_en }}</p>
+              <p class="corpus-field corpus-lang-en{% if p.method_zh %} has-zh-pair{% endif %}"><strong>Method:</strong> {% if p.method_tag %}<span class="ledger-method">[{{ p.method_tag }}]</span>{% endif %}{{ p.method_en }}</p>
+            {% endif %}
+            {% if p.result_zh %}
+              <p class="corpus-field corpus-lang-zh{% if p.result_en or use_en_abstract_fallback %} has-en-pair{% endif %}"><strong data-en-label="Results">研究结果：</strong>{{ p.result_zh }}</p>
+            {% endif %}
+            {% if p.result_en %}
+              <p class="corpus-field corpus-lang-en{% if p.result_zh %} has-zh-pair{% endif %}"><strong>Results:</strong> {{ p.result_en }}</p>
             {% endif %}
             {% if p.caveat_zh %}
-              <p class="corpus-lang-zh{% if p.caveat_en %} has-en-pair{% endif %}"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>{{ p.caveat_zh }}</p>
+              <p class="corpus-field corpus-lang-zh{% if p.caveat_en or use_en_abstract_fallback %} has-en-pair{% endif %}"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>{{ p.caveat_zh }}</p>
             {% endif %}
             {% if p.caveat_en %}
-              <p class="corpus-lang-en{% if p.caveat_zh %} has-zh-pair{% endif %}"><strong>Limitations &amp; Next Steps:</strong> {{ p.caveat_en }}</p>
+              <p class="corpus-field corpus-lang-en{% if p.caveat_zh %} has-zh-pair{% endif %}"><strong>Limitations &amp; Next Steps:</strong> {{ p.caveat_en }}</p>
             {% endif %}
-            {% if p.highlight_zh %}
-              <p class="corpus-lang-zh{% if p.highlight_en %} has-en-pair{% endif %}"><strong data-en-label="Highlight">亮点评述：</strong>{{ p.highlight_zh }}</p>
+            {% if use_en_abstract_fallback %}
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> {{ p.summary }}</p>
             {% endif %}
-            {% if p.highlight_en %}
-              <p class="corpus-lang-en{% if p.highlight_zh %} has-zh-pair{% endif %}"><strong>Highlight:</strong> {{ p.highlight_en }}</p>
-            {% endif %}
-            {% if p.summary %}<p class="corpus-abstract-en"><strong>Abstract:</strong> {{ p.summary }}</p>{% endif %}
-          </details>
+          </div>
+        {% elif p.summary %}
+          <div class="corpus-fields">
+            <p class="corpus-field"><strong>Abstract:</strong> {{ p.summary }}</p>
+          </div>
         {% endif %}
 
-        {% if p.topic_chips or p.objects %}
+        {% if p.nearest_positive %}
+          <div class="rec-reason">
+            <span class="rec-reason-kicker">Similar to</span>
+            <a class="rec-reason-link" href="/similar/{{ p.nearest_positive.pid }}">
+              {%- if p.nearest_positive.title_zh %}<span class="corpus-lang-zh{% if p.nearest_positive.title %} has-en-pair{% endif %}">{{ p.nearest_positive.title_zh }}</span>{% endif -%}
+              {%- if p.nearest_positive.title %}<span class="corpus-lang-en{% if p.nearest_positive.title_zh %} has-zh-pair{% endif %}">{{ p.nearest_positive.title }}</span>{% endif -%}
+            </a>
+          </div>
+        {% elif p.shared_labels is defined and p.shared_labels %}
+          <div class="rec-reason">
+            <span class="rec-reason-kicker">Shared</span>
+            <span class="rec-reason-text">{% for term in p.shared_labels %}{% if not loop.first %}<span class="ui-sep" aria-hidden="true"></span>{% endif %}<span>{{ term }}</span>{% endfor %}</span>
+          </div>
+        {% elif p.shared_terms %}
+          <div class="rec-reason">
+            <span class="rec-reason-kicker">Shared</span>
+            <span class="rec-reason-text">{% for term in p.shared_terms %}{% if not loop.first %}<span class="ui-sep" aria-hidden="true"></span>{% endif %}<span>{{ term }}</span>{% endfor %}</span>
+          </div>
+        {% endif %}
+
+        {% if p.topic_chips or p.objects or p.scix_url %}
           <div class="corpus-tags">
             {% for tc in p.topic_chips %}
               <a class="card-topic-pill" data-topic="{{ tc.slug }}" href="/search?topic={{ tc.slug }}">{{ tc.short }}</a>
             {% endfor %}
             {% for obj in p.objects %}
-              <a class="obj-tag" href="/search?q={{ obj | urlencode }}">⌖ {{ obj }}</a>
+              <a class="obj-tag" href="/search?q={{ obj | urlencode }}">{{ obj }}</a>
             {% endfor %}
+            {% if p.scix_url %}
+              {% if p.citation_count is not none and p.citation_count > 0 %}
+                <a class="scix-tag is-cited" href="{{ p.scix_url }}" target="_blank" rel="noopener noreferrer" title="Cited {{ p.citation_count }} times ({{ (p.cite_source or 'SciX')|upper }}) · Open in NASA SciX"><span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>{{ p.citation_count }}</span></a>
+              {% else %}
+                <a class="scix-tag" href="{{ p.scix_url }}" target="_blank" rel="noopener noreferrer" title="Open in NASA SciX / ADS">SciX</a>
+              {% endif %}
+            {% endif %}
           </div>
         {% endif %}
       </article>
@@ -159,6 +157,6 @@
   </div>
 {% else %}
   <div class="corpus-empty">
-    <p>No matching papers found.</p>
+    <p>{{ empty_message | default('No matching papers found.') }}</p>
   </div>
 {% endif %}

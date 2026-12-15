@@ -18,9 +18,89 @@ from core.features import get_feature_index
 from core.fragments import bare_arxiv_id
 from core.objects import canonical_object_token, extract_objects
 from core.pub_status import normalize_status_label
-from core.topics import TOPIC_BY_SLUG, resolve_topic
+from core.topics import TOPIC_BY_SLUG, TOPICS, resolve_topic
 
 _QUOTED_RE = re.compile(r'"([^"]+)"')
+_TOPIC_BY_SHORT = {t.short.lower(): t for t in TOPICS}
+_MIN_CORPUS_FOR_CUTOFF = 20
+_DEFAULT_SVM_MIN_SCORE = -0.05
+_DEFAULT_CENTROID_MIN_SCORE = 0.08
+
+
+def format_profile_signals(features: list[dict], max_items: int = 10) -> list[dict]:
+    """Convert raw vectorizer/SVM feature entries into clean human-readable chips.
+
+    Strips internal prefixes (``Topic:``, ``Cat:``, ``Author:``, ``Method:``),
+    filters broken short/LaTeX fragments (e.g. ``t_``), and deduplicates raw
+    tokens already represented by a topic label.
+
+    Args:
+        features: Ordered list of ``{'term': str, ...}`` dicts.
+        max_items: Maximum number of cleaned signal dicts to return.
+
+    Returns:
+        List of dicts with ``label``, ``kind`` (``topic``/``author``/``method``/
+        ``cat``/``term``), and ``slug`` (non-empty only for recognized topics).
+    """
+    topic_tokens: set[str] = set()
+    for feat in features:
+        raw = str(feat.get('term') or '').strip()
+        if not raw.startswith('Topic: '):
+            continue
+        short = raw[7:].strip()
+        spec = _TOPIC_BY_SHORT.get(short.lower()) or resolve_topic(short)
+        lbl = spec.short if spec else short
+        topic_tokens.add(lbl.lower())
+        for part in re.split(r'[/\s]+', lbl):
+            part_l = part.strip().lower()
+            if len(part_l) >= 2:
+                topic_tokens.add(part_l)
+
+    out: list[dict] = []
+    seen: set[str] = set()
+    for feat in features:
+        raw = str(feat.get('term') or '').strip()
+        if not raw:
+            continue
+        slug = ''
+        if raw.startswith('Topic: '):
+            short = raw[7:].strip()
+            spec = _TOPIC_BY_SHORT.get(short.lower()) or resolve_topic(short)
+            label = spec.short if spec else short
+            slug = spec.slug if spec else ''
+            kind = 'topic'
+        elif raw.startswith('Author: '):
+            label = raw[8:].strip()
+            kind = 'author'
+        elif raw.startswith('Method: '):
+            label = raw[8:].strip()
+            kind = 'method'
+        elif raw.startswith('Cat: '):
+            label = raw[5:].strip()
+            kind = 'cat'
+        else:
+            low = raw.lower()
+            if (
+                len(raw) <= 2
+                or raw.endswith('_')
+                or raw.startswith('_')
+                or raw.isdigit()
+                or low in topic_tokens
+                or (low.endswith('s') and low[:-1] in topic_tokens)
+            ):
+                continue
+            label = raw
+            kind = 'term'
+
+        dedup_key = label.lower()
+        if not label or dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+        out.append({'label': label, 'kind': kind, 'slug': slug})
+        if len(out) >= max_items:
+            break
+
+    return out
 
 
 def _parse_json_list(raw: str | None) -> list[str]:
@@ -489,6 +569,13 @@ def similar_papers(
                 card['shared_terms'] = [feature_names[int(prod.indices[k])] for k in top_order]
             else:
                 card['shared_terms'] = []
+            card['shared_labels'] = [
+                sig['label']
+                for sig in format_profile_signals(
+                    [{'term': t} for t in card['shared_terms']],
+                    max_items=4,
+                )
+            ]
             items.append(card)
 
     to_enrich = ([seed_card] if seed_card else []) + items
@@ -569,15 +656,16 @@ def recommend_papers(
     days: int = 30,
     exclude_positives: bool = True,
     c_value: float = 0.05,
-    limit: int = 60,
+    limit: int = 30,
+    min_score: float | None = None,
     db_path: str | None = None,
     cache_path: str | None = None,
 ) -> dict:
     """Rank papers by personalized interest using LinearSVC over positive examples.
 
     Falls back cleanly to cosine centroid scoring when only 1 positive paper
-    matches the corpus. Attaches per-paper explainability: matched SVM/centroid
-    features and the closest positive paper.
+    matches the corpus. Applies a relevance score cutoff before capping at
+    ``limit`` so short windows do not pad results with unrelated papers.
 
     Args:
         positive_pids: Explicit collection of arXiv IDs to treat as positives;
@@ -587,13 +675,15 @@ def recommend_papers(
         exclude_positives: Whether to omit already-starred/saved papers from results.
         c_value: LinearSVC regularization strength ``C``.
         limit: Maximum number of recommended items to return.
+        min_score: Minimum relevance score cutoff; defaults to ``-0.05`` in SVM
+            mode and ``0.08`` in cosine centroid mode.
         db_path: Optional SQLite corpus override.
         cache_path: Optional ``features.pkl`` override.
 
     Returns:
         Dict containing ``mode``, ``matched_positives``, ``total_positives``,
-        ``top_positive_features``, ``top_negative_features``, ``elapsed_ms``,
-        and ranked ``items``.
+        ``min_score``, ``top_positive_features``, ``top_negative_features``,
+        ``elapsed_ms``, and ranked ``items``.
     """
     t0 = time.perf_counter()
     if positive_pids is None:
@@ -618,6 +708,8 @@ def recommend_papers(
             'matched_positives': 0,
             'top_positive_features': [],
             'top_negative_features': [],
+            'profile_positive_signals': [],
+            'profile_negative_signals': [],
             'elapsed_ms': round((time.perf_counter() - t0) * 1000, 1),
             'items': [],
         }
@@ -664,10 +756,18 @@ def recommend_papers(
         if weights[k] < 0
     ]
 
+    if min_score is not None:
+        score_cutoff: float | None = float(min_score)
+    elif n_docs >= _MIN_CORPUS_FOR_CUTOFF:
+        score_cutoff = _DEFAULT_SVM_MIN_SCORE if mode == 'svm' else _DEFAULT_CENTROID_MIN_SCORE
+    else:
+        score_cutoff = None
     ranked_idxs = np.argsort(-scores)
     selected_idxs: list[int] = []
     for idx in ranked_idxs:
         idx_i = int(idx)
+        if score_cutoff is not None and float(scores[idx_i]) < score_cutoff:
+            break
         if exclude_positives and idx_i in pos_idx_set:
             continue
         cand_pid = pids[idx_i]
@@ -732,8 +832,11 @@ def recommend_papers(
         'mode': mode,
         'total_positives': len(pos_list),
         'matched_positives': len(pos_indices),
+        'min_score': score_cutoff,
         'top_positive_features': top_positive_features,
         'top_negative_features': top_negative_features,
+        'profile_positive_signals': format_profile_signals(top_positive_features, max_items=10),
+        'profile_negative_signals': format_profile_signals(top_negative_features, max_items=8),
         'elapsed_ms': elapsed_ms,
         'items': items,
     }

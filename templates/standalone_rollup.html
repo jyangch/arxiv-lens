@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>{{ page_title }} · arXiv Lens</title>
+  <script>
+    (function() {
+      try {
+        var lang = localStorage.getItem('arxiv-report:lang');
+        document.documentElement.dataset.lang = lang === 'en' ? 'en' : 'zh';
+      } catch (_e) {
+        document.documentElement.dataset.lang = 'zh';
+      }
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      try {
+        var t = localStorage.getItem('arxiv-report:theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.dataset.theme = t;
+          if (meta) meta.setAttribute('content', t);
+          return;
+        }
+      } catch (_e) {}
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.dataset.theme = 'dark';
+      } else {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Outfit:wght@400..600&display=swap" />
+  <link rel="stylesheet" href="/static/style.css?v=74" />
+  <script>
+    window.__ARXIV_CAN_WRITE__ = {{ 'true' if can_write is not defined or can_write else 'false' }};
+    window.__ARXIV_NAV__ = {};
+  </script>
+  <script src="/static/paper_state.js?v={{ paper_state_v|default('1') }}"></script>
+  <script src="/static/ui_shell.js?v={{ ui_shell_v|default('1') }}" defer></script>
+</head>
+<body class="standalone-rollup-body">
+  {% include 'partials/summary_panel.html' %}
+</body>
+</html>

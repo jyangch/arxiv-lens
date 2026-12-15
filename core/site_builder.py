@@ -25,6 +25,16 @@ from core.render import (
 )
 from core.sanity import _parse_json_list
 from core.topics import TOPICS, topic_chip_css
+from core.ui_tokens import (
+    FAVICON_SVG,
+    FONT_DISPLAY,
+    FONT_MONO,
+    FONT_SANS,
+    FONT_SERIF,
+    GOOGLE_FONTS_HREF,
+    brand_icon_svg,
+    shared_polish_css,
+)
 
 _REPORT_FILE_RE = re.compile(r'arXiv_astro_ph_HE_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
 _HEAD_TAG_RE = re.compile(r'<head[^>]*>', re.IGNORECASE)
@@ -136,18 +146,26 @@ def _render_static_rollup_cards(items: list[dict]) -> str:
     if not items:
         return '<p class="muted">No entries.</p>'
     blocks: list[str] = []
-    for p in items:
+    for idx, p in enumerate(items, 1):
         pid = p['pid']
         title_zh = _html_escape(p.get('title_zh') or '')
         title_en = _html_escape(p.get('title') or '')
         authors = _html_escape(p.get('authors') or '')
         c_cnt = p.get('citation_count') or 0
+        scix_url = p.get('scix_url') or ''
         cite_html = ''
-        if c_cnt > 0:
-            cite_html = (
-                f'<a class="scix-tag is-cited" href="{_html_escape(p["scix_url"])}" '
-                f'target="_blank" rel="noopener noreferrer">SciX · {c_cnt}</a>'
-            )
+        if scix_url:
+            if c_cnt > 0:
+                cite_html = (
+                    f'<a class="scix-tag is-cited" href="{_html_escape(scix_url)}" '
+                    f'target="_blank" rel="noopener noreferrer">'
+                    f'<span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>{c_cnt}</span></a>'
+                )
+            else:
+                cite_html = (
+                    f'<a class="scix-tag" href="{_html_escape(scix_url)}" '
+                    f'target="_blank" rel="noopener noreferrer">SciX</a>'
+                )
         day_href = (
             f'../index.html#day/{_html_escape(p["report_date"])}'
             + (f'/p{p["number"]}' if p.get('number') else '')
@@ -155,42 +173,65 @@ def _render_static_rollup_cards(items: list[dict]) -> str:
             else _html_escape(p.get('url') or '#')
         )
         sim_href = f'../index.html#similar/{quote(pid, safe="")}'
-        summary_raw = str(p.get('summary') or '').strip()
-        summary = p.get('result_zh') or p.get('result_en') or summary_raw[:260]
-        if p.get('result_zh'):
-            summary_en = (p.get('result_en') or '').strip() or (
-                summary_raw[:260] + ('...' if len(summary_raw) > 260 else '')
-            )
-        else:
-            summary_en = ''
         has_title_pair = bool(title_zh and title_en)
-        has_sum_pair = bool(summary and summary_en and summary_en != summary)
+        m_tag = _html_escape(p.get('method_tag') or '')
+        m_pill = f'<span class="method-tag">[{m_tag}]</span> ' if m_tag else ''
+        field_parts: list[str] = []
+        for zh_key, en_key, zh_lbl, en_lbl, prefix in (
+            ('question_zh', 'question_en', '研究问题：', 'Research Question:', ''),
+            ('method_zh', 'method_en', '研究方法：', 'Method:', m_pill),
+            ('result_zh', 'result_en', '研究结果：', 'Results:', ''),
+            ('caveat_zh', 'caveat_en', '潜在不足与延伸方向：', 'Limitations & Next Steps:', ''),
+        ):
+            zh_v = (p.get(zh_key) or '').strip()
+            en_v = (p.get(en_key) or '').strip()
+            if zh_v:
+                cls = 'summary r-lang-zh has-en-pair' if en_v else 'summary'
+                field_parts.append(
+                    f'<p class="{cls}"><strong>{zh_lbl}</strong>{prefix}{_html_escape(zh_v)}</p>'
+                )
+            if en_v:
+                cls = 'summary r-lang-en has-zh-pair' if zh_v else 'summary'
+                field_parts.append(
+                    f'<p class="{cls}"><strong>{en_lbl}</strong> {prefix}{_html_escape(en_v)}</p>'
+                )
+        if not field_parts:
+            summary_raw = str(p.get('summary') or '').strip()
+            if summary_raw:
+                field_parts.append(
+                    f'<p class="summary"><strong>Abstract:</strong> {_html_escape(summary_raw)}</p>'
+                )
+        fields_html = '\n              '.join(field_parts)
         chips = ''.join(
             f'<span class="card-topic-pill" data-topic="{_html_escape(tc["slug"])}">{_html_escape(tc["short"])}</span>'
             for tc in p.get('topic_chips') or []
         )
         objs = ''.join(
             f'<a class="obj-tag" href="../index.html#search/{quote(o, safe="")}" target="_top">'
-            f'⌖ {_html_escape(o)}</a>'
+            f'{_html_escape(o)}</a>'
             for o in (p.get('objects') or [])[:6]
         )
         title_zh_cls = 'r-lang-zh has-en-pair' if has_title_pair else 'r-lang-zh'
         title_en_cls = 'en-title r-lang-en has-zh-pair' if has_title_pair else 'en-title r-lang-en'
-        sum_zh_cls = 'summary r-lang-zh has-en-pair' if has_sum_pair else 'summary'
+        rep_date = _html_escape(p.get('report_date') or 'corpus')
+        rep_num = f' #{p["number"]}' if p.get('number') else ''
+        arxiv_disp = _html_escape(p.get('arxiv_id') or pid)
+        arxiv_href = _html_escape(p.get('url') or f'https://arxiv.org/abs/{arxiv_disp}')
         blocks.append(
             f"""
             <article class="card">
               <div class="card-head">
-                <a class="meta-pill" href="{day_href}" target="_top">{_html_escape(p.get('report_date') or 'corpus')} · arXiv:{_html_escape(p.get('arxiv_id') or pid)}</a>
-                <a class="meta-pill" href="{sim_href}" target="_top">☍ Similar</a>
-                {cite_html}
+                <span class="rank-badge">#{idx}</span>
+                <a class="meta-pill" href="{day_href}" target="_top">{rep_date}{rep_num}</a>
+                <span class="ui-sep" aria-hidden="true"></span>
+                <a class="meta-pill" href="{arxiv_href}" target="_blank" rel="noopener noreferrer">{arxiv_disp}</a>
+                <a class="meta-pill" style="margin-left:auto" href="{sim_href}" target="_top">☍ Similar</a>
               </div>
               {f'<h4 class="{title_zh_cls}">{title_zh}</h4>' if title_zh else ''}
               {f'<p class="{title_en_cls}">{title_en}</p>' if title_en else ''}
               {f'<p class="authors">{authors}</p>' if authors else ''}
-              {f'<p class="{sum_zh_cls}">{_html_escape(summary)}</p>' if summary else ''}
-              {f'<p class="summary r-lang-en has-zh-pair">{_html_escape(summary_en)}</p>' if has_sum_pair else ''}
-              {f'<div class="paper-tags">{chips}{objs}</div>' if (chips or objs) else ''}
+              {fields_html}
+              {f'<div class="paper-tags">{chips}{objs}{cite_html}</div>' if (chips or objs or cite_html) else ''}
             </article>
             """
         )
@@ -227,8 +268,8 @@ def _render_static_rollup_html(data: dict, title: str) -> str:
         )
 
     methods_html = ''.join(
-        f'<a class="obj-tag" href="../index.html#search/{quote("method:" + m["method"], safe="")}" target="_top">'
-        f'{_html_escape(m["method"])} · {m["count"]} ({m["pct"]}%)</a>'
+        f'<a class="obj-tag is-plain" href="../index.html#search/{quote("method:" + m["method"], safe="")}" target="_top">'
+        f'<span>{_html_escape(m["method"])}</span><span class="ui-sep" aria-hidden="true"></span><span>{m["count"]} ({m["pct"]}%)</span></a>'
         for m in (data.get('method_breakdown') or [])
     )
     methods_section = (
@@ -238,7 +279,7 @@ def _render_static_rollup_html(data: dict, title: str) -> str:
     )
     objs_html = ''.join(
         f'<a class="obj-tag" href="../index.html#search/{quote(o["name"], safe="")}" target="_top">'
-        f'⌖ {_html_escape(o["name"])} ({o["count"]})</a>'
+        f'{_html_escape(o["name"])} ({o["count"]})</a>'
         for o in data['top_objects']
     )
     prev_link = (
@@ -251,10 +292,19 @@ def _render_static_rollup_html(data: dict, title: str) -> str:
         if data['next_key']
         else ''
     )
-    top_cited_html = (
-        _render_static_rollup_cards(data['top_cited'])
+    cited_tab_btn = (
+        '<button type="button" id="rollup-tab-cited" class="seg-item" role="tab" '
+        'aria-selected="false" aria-controls="rollup-panel-cited" '
+        'data-rollup-tab="cited" tabindex="-1">Top Cited</button>'
         if data['top_cited']
-        else '<p class="muted">No citation records in this period yet.</p>'
+        else ''
+    )
+    top_cited_panel = (
+        '<div id="rollup-panel-cited" class="rollup-tabpanel" role="tabpanel" '
+        'aria-labelledby="rollup-tab-cited" data-rollup-panel="cited" hidden>'
+        f'{_render_static_rollup_cards(data["top_cited"])}</div>'
+        if data['top_cited']
+        else ''
     )
     highlights_html = _render_static_rollup_cards(data['highlights'])
 
@@ -297,8 +347,8 @@ def _render_static_rollup_html(data: dict, title: str) -> str:
             )
         matrix_html = (
             '<section class="panel matrix-card">'
-            '<h3>Topic × Period Activity Matrix</h3>'
-            '<div class="matrix-scroll"><table class="matrix-table">'
+            '<h3>Topic-Time Matrix</h3>'
+            '<div class="matrix-scroll" tabindex="0" role="region" aria-label="Topic by period matrix"><table class="matrix-table">'
             f'<thead><tr><th scope="col">Topic</th>{th_cells}<th scope="col">Total</th></tr></thead>'
             f'<tbody>{"".join(body_rows_parts)}</tbody>'
             '</table></div></section>'
@@ -306,133 +356,134 @@ def _render_static_rollup_html(data: dict, title: str) -> str:
     else:
         matrix_html = ''
 
-    raw_label = data['label'] or ''
-    if ' (' in raw_label:
-        lead, rest = raw_label.split(' (', 1)
-        heading_html = (
-            f'{_html_escape(lead)} '
-            f'<span class="rollup-title-sub">({_html_escape(rest.replace(" - ", " – "))}</span>'
-        )
-    elif ' · ' in raw_label:
-        lead, rest = raw_label.split(' · ', 1)
-        heading_html = (
-            f'{_html_escape(lead)} <span class="rollup-title-sub">· {_html_escape(rest)}</span>'
-        )
-    else:
-        heading_html = _html_escape(raw_label or 'No data')
+    heading_html = _html_escape(data['label'] or 'No data')
 
+    rollup_shared_css = shared_polish_css(include_scroll_fade=True)
     return f"""\
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="light dark" />
 <title>{_html_escape(data['label'] or title)} · {_html_escape(title)}</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400&family=Outfit:wght@300..700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
+<link rel="stylesheet" href="{GOOGLE_FONTS_HREF}" />
 <style>
 :root {{
   color-scheme: light dark;
-  --bg: #f8f8f6; --surface: #ffffff; --surface-alt: #f1f2ee;
-  --text: #181a1f; --text-muted: #5a606c; --primary: #1858a8;
-  --primary-soft: #e6effa; --border: #e4e5e0;
+  --bg: #f5f5f7; --surface: #ffffff; --surface-alt: #f0f1f4;
+  --text: #22262e; --text-bright: #111318; --text-muted: #525965; --text-dim: #606874;
+  --primary: #1858a8; --primary-soft: rgba(24, 88, 168, 0.09);
+  --border: rgba(15, 23, 42, 0.08); --border-strong: rgba(15, 23, 42, 0.15);
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.03);
+  --card-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.055);
   --heat-1: #e6effa; --heat-2: #bfd6f6; --heat-3: #6ca3e6; --heat-4: #1858a8;
+  --scrollbar-thumb: #7b8391; --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --dur-press: 140ms;
 }}
+:root[data-theme="light"] {{ color-scheme: light; }}
 :root[data-theme="dark"] {{
   color-scheme: dark;
-  --bg: #0d1014; --surface: #14181f; --surface-alt: #1b2029;
-  --text: #e2e6ed; --text-muted: #8c96a5; --primary: #68a6f8;
-  --primary-soft: rgba(104,166,248,0.14); --border: #252c37;
+  --bg: #0b0d11; --surface: #14171f; --surface-alt: #1c202b;
+  --text: #dde2ea; --text-bright: #f4f6fa; --text-muted: #9aa4b4; --text-dim: #8893a5;
+  --primary: #68a6f8; --primary-soft: rgba(104,166,248,0.14);
+  --border: rgba(255, 255, 255, 0.08); --border-strong: rgba(255, 255, 255, 0.16);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
+  --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
   --heat-1: rgba(104,166,248,0.14); --heat-2: rgba(104,166,248,0.28);
   --heat-3: rgba(104,166,248,0.50); --heat-4: #68a6f8;
+  --scrollbar-thumb: #6f798a;
 }}
 @media (prefers-color-scheme: dark) {{
   :root:not([data-theme="light"]) {{
-    --bg: #0d1014; --surface: #14181f; --surface-alt: #1b2029;
-    --text: #e2e6ed; --text-muted: #8c96a5; --primary: #68a6f8;
-    --primary-soft: rgba(104,166,248,0.14); --border: #252c37;
+    color-scheme: dark;
+    --bg: #0b0d11; --surface: #14171f; --surface-alt: #1c202b;
+    --text: #dde2ea; --text-bright: #f4f6fa; --text-muted: #9aa4b4; --text-dim: #8893a5;
+    --primary: #68a6f8; --primary-soft: rgba(104,166,248,0.14);
+    --border: rgba(255, 255, 255, 0.08); --border-strong: rgba(255, 255, 255, 0.16);
+    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
+    --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
     --heat-1: rgba(104,166,248,0.14); --heat-2: rgba(104,166,248,0.28);
     --heat-3: rgba(104,166,248,0.50); --heat-4: #68a6f8;
+    --scrollbar-thumb: #6f798a;
   }}
 }}
 * {{ box-sizing: border-box; }}
-body {{ margin: 0; background: var(--bg); color: var(--text); font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 14.5px; line-height: 1.58; -webkit-font-smoothing: antialiased; }}
-.wrap {{ max-width: 1000px; margin: 0 auto; padding: 20px 22px 60px; }}
-.head {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 2px solid var(--border); }}
-.kicker {{ margin: 0; font-family: "JetBrains Mono", monospace; font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); font-weight: 700; }}
-h1 {{ margin: 4px 0 0; font-family: "Outfit", "Avenir Next", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif; font-size: 1.5rem; font-weight: 580; letter-spacing: -0.022em; line-height: 1.15; font-variant-numeric: lining-nums proportional-nums; }}
-.rollup-title-sub {{ font-weight: 400; font-size: 0.93em; letter-spacing: -0.014em; color: var(--text-muted); }}
+html {{ overflow-y: scroll; scrollbar-gutter: stable; }}
+body {{ margin: 0; background: var(--bg); color: var(--text); font-family: {FONT_SANS}; font-size: 14.5px; line-height: 1.62; -webkit-font-smoothing: antialiased; }}
+.wrap {{ max-width: 1076px; margin: 0 auto; padding: 24px 28px 64px; }}
+.head {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }}
+.kicker {{ margin: 0; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); font-weight: 600; }}
+h1 {{ margin: 4px 0 0; font-family: {FONT_DISPLAY}; font-size: 1.56rem; font-weight: 600; letter-spacing: -0.024em; line-height: 1.15; color: var(--text-bright); font-variant-numeric: lining-nums proportional-nums; }}
+h2 {{ margin: 28px 0 12px; font-family: {FONT_DISPLAY}; font-size: 1.18rem; font-weight: 600; letter-spacing: -0.018em; color: var(--text-bright); }}
+.rollup-title-sub {{ font-weight: 400; font-size: 0.92em; letter-spacing: -0.014em; color: var(--text-muted); }}
 .nav-row {{ display: flex; gap: 8px; flex-wrap: wrap; }}
-.nav-btn, .meta-pill {{ display: inline-flex; align-items: center; padding: 4px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-muted); font-family: "JetBrains Mono", monospace; font-size: 0.78rem; font-weight: 600; text-decoration: none; font-variant-numeric: tabular-nums; }}
-.nav-btn:hover, .meta-pill:hover {{ border-color: var(--primary); color: var(--primary); }}
-.kpis {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }}
-.kpi {{ background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 13px 15px; }}
-.kpi p {{ margin: 0; }}
-.kpi-val {{ font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; font-size: 1.55rem; font-weight: 800; margin: 4px 0 !important; }}
-.kpi-sub {{ font-size: 0.75rem; color: var(--text-muted); }}
-.grid {{ display: grid; grid-template-columns: 1fr 1.15fr; gap: 14px; margin-bottom: 18px; }}
-.panel, .card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }}
-.card {{ margin-bottom: 12px; }}
+.nav-btn {{ display: inline-flex; align-items: center; padding: 5px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-muted); font-size: 0.78rem; font-weight: 600; text-decoration: none; font-variant-numeric: tabular-nums; transition: border-color 140ms var(--ease-out), color 140ms var(--ease-out), background-color 140ms var(--ease-out); }}
+.nav-btn:hover {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
+.meta-pill {{ display: inline-flex; align-items: center; gap: 7px; padding: 0; border: 0; background: transparent; color: var(--text-dim); font-size: 0.76rem; font-weight: 500; text-decoration: none; font-variant-numeric: tabular-nums; transition: color 140ms var(--ease-out); }}
+.meta-pill:hover {{ color: var(--primary); text-decoration: underline; }}
+.rank-badge {{ display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-alt); color: var(--text-muted); font-size: 0.72rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }}
+.rollup-tab-bar {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }}
+.seg-group {{ display: inline-flex; align-items: center; height: 34px; gap: 2px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); }}
+.seg-item {{ display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text-muted); font-family: inherit; font-size: 0.78rem; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), box-shadow 140ms var(--ease-out), transform var(--dur-press) var(--ease-out); }}
+.seg-item:hover {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
+.seg-item.is-active {{ background: var(--surface); border-color: var(--primary); color: var(--primary); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }}
+.rollup-tabpanel[hidden] {{ display: none; }}
+@media (prefers-reduced-motion: no-preference) {{ .rollup-tabpanel:not([hidden]) {{ animation: rollup-panel-in 160ms var(--ease-out); }} @keyframes rollup-panel-in {{ from {{ opacity: 0; transform: translateY(3px); }} to {{ opacity: 1; transform: translateY(0); }} }} }}
+.stats-pill {{ display: inline-flex; align-items: center; gap: 7px; height: 28px; margin: 0; padding: 0 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-muted); font-size: 0.76rem; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }}
+.grid {{ display: grid; grid-template-columns: 1fr 1.15fr; gap: 16px; margin-bottom: 22px; }}
+.panel, .card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px 24px; box-shadow: var(--card-shadow); }}
+.card {{ margin-bottom: 14px; transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out); }}
+.card:hover {{ border-color: var(--border-strong); box-shadow: var(--card-shadow-hover); }}
 .matrix-card {{ margin-bottom: 18px; }}
 .matrix-scroll {{ overflow-x: auto; }}
-.matrix-table {{ width: 100%; border-collapse: collapse; font-size: 0.76rem; }}
-.matrix-table th, .matrix-table td {{ padding: 4px 6px; border: 1px solid var(--border); text-align: center; white-space: nowrap; }}
-.matrix-table thead th {{ background: var(--surface-alt); color: var(--text-muted); font-family: "JetBrains Mono", monospace; font-size: 0.72rem; font-weight: 600; }}
+.matrix-table {{ width: 100%; border-collapse: separate; border-spacing: 3px; font-size: 0.76rem; }}
+.matrix-table th, .matrix-table td {{ padding: 5px 7px; border: 0; border-radius: 6px; text-align: center; white-space: nowrap; }}
+.matrix-table thead th {{ background: transparent; color: var(--text-dim); font-size: 0.72rem; font-weight: 600; font-variant-numeric: tabular-nums; }}
 .matrix-table thead th a {{ color: inherit; text-decoration: none; }}
 .matrix-table thead th a:hover {{ color: var(--primary); }}
-.matrix-table tbody th {{ text-align: left; background: var(--surface); position: sticky; left: 0; z-index: 1; }}
-.matrix-cell {{ font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; font-weight: 600; }}
+.matrix-table tbody th {{ text-align: left; background: var(--surface); position: sticky; left: 0; z-index: 1; padding-left: 0; }}
+.matrix-cell {{ font-variant-numeric: tabular-nums; font-weight: 600; }}
 .matrix-cell a {{ display: block; color: inherit; text-decoration: none; }}
-.matrix-cell.heat-0 {{ color: var(--text-muted); opacity: 0.45; }}
-.matrix-cell.heat-1 {{ background: var(--heat-1); }}
-.matrix-cell.heat-2 {{ background: var(--heat-2); }}
+.matrix-cell.heat-0 {{ color: var(--text-dim); opacity: 0.35; }}
+.matrix-cell.heat-1 {{ background: var(--heat-1); color: var(--text-bright); }}
+.matrix-cell.heat-2 {{ background: var(--heat-2); color: var(--text-bright); }}
 .matrix-cell.heat-3 {{ background: var(--heat-3); color: #ffffff; }}
 .matrix-cell.heat-4 {{ background: var(--heat-4); color: #ffffff; }}
-:root[data-theme="dark"] .matrix-cell.heat-3, :root[data-theme="dark"] .matrix-cell.heat-4 {{ color: #0d1014; }}
-@media (prefers-color-scheme: dark) {{ :root:not([data-theme="light"]) .matrix-cell.heat-3, :root:not([data-theme="light"]) .matrix-cell.heat-4 {{ color: #0d1014; }} }}
-.matrix-total {{ font-family: "JetBrains Mono", monospace; font-weight: 700; color: var(--text); background: var(--surface-alt); }}
-.panel h3 {{ margin: 0 0 12px; font-size: 0.96rem; }}
-.topic-bar-row {{ display: grid; grid-template-columns: 80px 1fr 36px; align-items: center; gap: 8px; margin-bottom: 7px; text-decoration: none; color: inherit; }}
-.topic-bar-row .card-topic-pill {{ justify-content: center; }}
-.bar-track {{ height: 8px; border-radius: 999px; background: var(--surface-alt); overflow: hidden; }}
-.bar-fill {{ display: block; height: 100%; background: var(--primary); border-radius: 999px; }}
-.bar-fill[data-topic="grb"] {{ background: #d97706; }}
-.bar-fill[data-topic="efxt"] {{ background: #ea580c; }}
-.bar-fill[data-topic="frb"] {{ background: #db2777; }}
-.bar-fill[data-topic="sne_kn"] {{ background: #dc2626; }}
-.bar-fill[data-topic="tde_qpe"] {{ background: #e11d48; }}
-.bar-fill[data-topic="ns_psr"] {{ background: #0d9488; }}
-.bar-fill[data-topic="xrb_wd"] {{ background: #0284c7; }}
-.bar-fill[data-topic="gw"] {{ background: #7c3aed; }}
-.bar-fill[data-topic="bh_gr"] {{ background: #2563eb; }}
-.bar-fill[data-topic="agn"] {{ background: #4f46e5; }}
-.bar-fill[data-topic="snr_icm"] {{ background: #65a30d; }}
-.bar-fill[data-topic="vhe"] {{ background: #059669; }}
-.bar-fill[data-topic="cr_nu"] {{ background: #16a34a; }}
-.bar-fill[data-topic="dm_alp"] {{ background: #9333ea; }}
-.bar-fill[data-topic="plasma"] {{ background: #0891b2; }}
-.bar-fill[data-topic="inst_ml"] {{ background: #64748b; }}
-.bar-val {{ text-align: right; font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; font-size: 0.76rem; color: var(--text-muted); font-weight: 600; }}
+:root[data-theme="dark"] .matrix-cell.heat-3, :root[data-theme="dark"] .matrix-cell.heat-4 {{ color: #0b0d11; }}
+@media (prefers-color-scheme: dark) {{ :root:not([data-theme="light"]) .matrix-cell.heat-3, :root:not([data-theme="light"]) .matrix-cell.heat-4 {{ color: #0b0d11; }} }}
+.matrix-total {{ font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text-muted); background: var(--surface-alt); }}
+.panel h3 {{ margin: 0 0 14px; font-family: {FONT_DISPLAY}; font-size: 0.98rem; font-weight: 600; letter-spacing: -0.015em; color: var(--text-bright); }}
+.topic-bar-row {{ display: grid; grid-template-columns: 88px 1fr 36px; align-items: center; gap: 10px; margin-bottom: 8px; text-decoration: none; color: inherit; }}
+.topic-bar-row .card-topic-pill {{ justify-content: flex-start; }}
+.bar-track {{ height: 7px; border-radius: 999px; background: var(--surface-alt); overflow: hidden; }}
+.bar-fill {{ display: block; height: 100%; background: var(--primary); opacity: 0.78; border-radius: 999px; }}
+.topic-bar-row:hover .bar-fill {{ opacity: 1; }}
+.bar-val {{ text-align: right; font-variant-numeric: tabular-nums; font-size: 0.76rem; color: var(--text-dim); font-weight: 500; }}
 .t-bars {{ display: flex; align-items: flex-end; gap: 6px; overflow-x: auto; padding-bottom: 4px; }}
 .t-col {{ flex: 1 0 38px; min-width: 38px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: inherit; }}
-.t-num {{ font-family: "JetBrains Mono", monospace; font-size: 0.68rem; color: var(--text-muted); }}
-.t-track {{ width: 100%; height: 74px; border-radius: 6px; background: var(--surface-alt); display: flex; align-items: flex-end; padding: 2px; }}
-.t-fill {{ width: 100%; background: var(--primary); border-radius: 4px; }}
-.t-lbl {{ font-family: "JetBrains Mono", monospace; font-size: 0.66rem; color: var(--text-muted); white-space: nowrap; }}
+.t-num {{ font-variant-numeric: tabular-nums; font-size: 0.7rem; color: var(--text-dim); }}
+.t-track {{ width: 100%; height: 74px; border-radius: 7px; background: var(--surface-alt); display: flex; align-items: flex-end; padding: 2px; }}
+.t-fill {{ width: 100%; background: var(--primary); opacity: 0.82; border-radius: 5px; }}
+.t-col:hover .t-fill {{ opacity: 1; }}
+.t-lbl {{ font-variant-numeric: tabular-nums; font-size: 0.68rem; color: var(--text-dim); white-space: nowrap; }}
 .tags-wrap {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }}
-.card-head {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }}
-.card h4 {{ margin: 2px 0 4px; font-size: 1.14rem; font-weight: 800; letter-spacing: -0.01em; line-height: 1.4; }}
-.en-title {{ margin: 0 0 6px; font-family: "Newsreader", Georgia, serif; font-size: 1.06rem; font-weight: 600; color: color-mix(in srgb, var(--text) 82%, var(--text-muted)); line-height: 1.4; }}
+.card-head {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }}
+.card h4 {{ margin: 0 0 5px; font-size: 1.12rem; font-weight: 700; letter-spacing: -0.015em; line-height: 1.44; color: var(--text-bright); }}
+.en-title {{ margin: 0 0 7px; font-family: {FONT_SERIF}; font-size: 1.06rem; font-weight: 500; color: color-mix(in srgb, var(--text) 82%, var(--text-muted)); line-height: 1.42; }}
 :root:not([data-lang="en"]) .r-lang-en.has-zh-pair {{ display: none; }}
 :root[data-lang="en"] .r-lang-zh.has-en-pair {{ display: none; }}
-:root[data-lang="en"] .en-title {{ margin: 2px 0 6px; font-size: 1.12rem; font-weight: 700; color: var(--text); }}
-.authors {{ margin: 0 0 6px; color: var(--text-muted); font-size: 0.82rem; }}
-.summary {{ margin: 0; font-size: 0.88rem; }}
+:root[data-lang="en"] .en-title {{ margin: 0 0 7px; font-size: 1.14rem; font-weight: 600; color: var(--text-bright); }}
+.authors {{ margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); color: var(--text-muted); font-size: 0.8rem; }}
+.summary {{ margin: 5px 0; font-size: 0.88rem; line-height: 1.65; color: var(--text); }}
+.summary > strong {{ color: var(--text-muted); font-weight: 600; }}
+.method-tag {{ display: inline-block; background: var(--surface-alt); color: var(--text-muted); border: 1px solid var(--border); padding: 1px 8px; border-radius: 999px; font-size: 0.8em; font-weight: 500; margin-right: 4px; }}
 .muted {{ color: var(--text-muted); font-size: 0.86rem; }}
 {topic_chip_css()}
+{rollup_shared_css}
 @media (max-width: 780px) {{
-  .kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
   .grid {{ grid-template-columns: 1fr; }}
 }}
 </style>
@@ -441,24 +492,29 @@ h1 {{ margin: 4px 0 0; font-family: "Outfit", "Avenir Next", "Plus Jakarta Sans"
 <div class="wrap">
   <header class="head">
     <div>
-      <p class="kicker">Period Rollup · {_html_escape(data['kind'].upper())}</p>
+      <p class="kicker">Period Rollup | {_html_escape(data['kind'].upper())}</p>
       <h1>{heading_html}</h1>
     </div>
-    <div class="nav-row">{prev_link}{next_link}</div>
+    <div class="nav-row"><span class="stats-pill"><span>{kpis['total_papers']} papers</span><span class="ui-sep" aria-hidden="true"></span><span>{kpis['report_days']} digest {'day' if kpis['report_days'] == 1 else 'days'}</span></span>{prev_link}{next_link}</div>
   </header>
-  <section class="kpis">
-    <div class="kpi"><p class="kpi-sub">Papers Indexed</p><p class="kpi-val">{kpis['total_papers']}</p><p class="kpi-sub">{kpis['accepted_or_published']} accepted / published</p></div>
-    <div class="kpi"><p class="kpi-sub">Digested Papers</p><p class="kpi-val">{kpis['digest_papers']}</p><p class="kpi-sub">{kpis['report_days']} digest days</p></div>
-    <div class="kpi"><p class="kpi-sub">★ Today's Highlights</p><p class="kpi-val">{kpis['highlight_count']}</p><p class="kpi-sub">Curated standout papers</p></div>
-    <div class="kpi"><p class="kpi-sub">Citations Tracked</p><p class="kpi-val">{kpis['total_citations']}</p><p class="kpi-sub">{kpis['cited_papers']} cited papers</p></div>
-  </section>
-  {matrix_html}
-  <section class="grid">
-    <div class="panel"><h3>Topic Breakdown</h3>{topic_rows or '<p class="muted">No data</p>'}</div>
-    <div class="panel"><h3>Publishing Timeline</h3><div class="t-bars">{timeline_html}</div>{methods_section}<h3 style="margin-top:16px">Top Astrophysical Objects</h3><div class="tags-wrap">{objs_html or '<p class="muted">No data</p>'}</div></div>
-  </section>
-  <section><h2>Top Cited Papers</h2>{top_cited_html}</section>
-  <section><h2>★ Period Highlights ({data['highlights_total']})</h2>{highlights_html}</section>
+  <div class="rollup-tab-bar" data-rollup-tabs>
+    <div class="seg-group" role="tablist" aria-label="Rollup sections">
+      <button type="button" id="rollup-tab-overview" class="seg-item is-active" role="tab" aria-selected="true" aria-controls="rollup-panel-overview" data-rollup-tab="overview">Overview</button>
+      <button type="button" id="rollup-tab-highlights" class="seg-item" role="tab" aria-selected="false" aria-controls="rollup-panel-highlights" data-rollup-tab="highlights" tabindex="-1">Period Highlights</button>
+      {cited_tab_btn}
+    </div>
+  </div>
+  <div id="rollup-panel-overview" class="rollup-tabpanel" role="tabpanel" aria-labelledby="rollup-tab-overview" data-rollup-panel="overview">
+    {matrix_html}
+    <section class="grid">
+      <div class="panel"><h3>Topic Breakdown</h3>{topic_rows or '<p class="muted">No data</p>'}</div>
+      <div class="panel"><h3>Publishing Timeline</h3><div class="t-bars">{timeline_html}</div>{methods_section}<h3 style="margin-top:16px">Top Astrophysical Objects</h3><div class="tags-wrap">{objs_html or '<p class="muted">No data</p>'}</div></div>
+    </section>
+  </div>
+  <div id="rollup-panel-highlights" class="rollup-tabpanel" role="tabpanel" aria-labelledby="rollup-tab-highlights" data-rollup-panel="highlights" hidden>
+    {highlights_html}
+  </div>
+  {top_cited_panel}
 </div>
 <script>
 (function() {{
@@ -470,6 +526,43 @@ h1 {{ margin: 4px 0 0; font-family: "Outfit", "Avenir Next", "Plus Jakarta Sans"
     var saved = localStorage.getItem('arxiv-report:theme');
     if (saved === 'light' || saved === 'dark') document.documentElement.setAttribute('data-theme', saved);
   }} catch (e) {{}}
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-rollup-tab]'));
+  var panels = Array.prototype.slice.call(document.querySelectorAll('[data-rollup-panel]'));
+  function activateTab(key, updateHash, focusTab) {{
+    if (!tabs.length || !panels.length) return;
+    var resolved = key;
+    if (!tabs.some(function(t) {{ return t.dataset.rollupTab === resolved; }})) resolved = tabs[0].dataset.rollupTab;
+    tabs.forEach(function(t) {{
+      var on = t.dataset.rollupTab === resolved;
+      t.classList.toggle('is-active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.setAttribute('tabindex', on ? '0' : '-1');
+      if (on && focusTab && typeof t.focus === 'function') t.focus();
+    }});
+    panels.forEach(function(p) {{ p.hidden = p.dataset.rollupPanel !== resolved; }});
+    if (updateHash && window.history && typeof window.history.replaceState === 'function') {{
+      var base = (location.pathname || '') + (location.search || '');
+      try {{ history.replaceState(null, '', resolved === 'overview' ? base : base + '#' + resolved); }} catch (_e) {{}}
+    }}
+  }}
+  tabs.forEach(function(tab, idx) {{
+    tab.addEventListener('click', function() {{ activateTab(tab.dataset.rollupTab, true, false); }});
+    tab.addEventListener('keydown', function(e) {{
+      var nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      if (nextIdx !== -1) {{ e.preventDefault(); activateTab(tabs[nextIdx].dataset.rollupTab, true, true); }}
+    }});
+  }});
+  function syncTabHash() {{
+    var h = String(location.hash || '').replace(/^#/, '').toLowerCase();
+    if (h === 'top-cited') h = 'cited';
+    activateTab(h || 'overview', false, false);
+  }}
+  syncTabHash();
+  window.addEventListener('hashchange', syncTabHash);
   window.addEventListener('message', function(e) {{
     var msg = e && e.data;
     if (!msg) return;
@@ -480,6 +573,17 @@ h1 {{ margin: 4px 0 0; font-family: "Outfit", "Avenir Next", "Plus Jakarta Sans"
     if (msg.type !== 'arxiv-theme-change') return;
     if (msg.theme === 'light' || msg.theme === 'dark') document.documentElement.setAttribute('data-theme', msg.theme);
     else document.documentElement.removeAttribute('data-theme');
+  }});
+  document.addEventListener('keydown', function(e) {{
+    if (!e || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (e.key !== '/' && e.code !== 'Slash') return;
+    var act = document.activeElement;
+    var tag = act ? act.tagName : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (act && act.isContentEditable)) return;
+    if (window.self !== window.top && window.parent && window.parent.postMessage) {{
+      e.preventDefault();
+      window.parent.postMessage({{type: 'arxiv-focus-search'}}, '*');
+    }}
   }});
 }})();
 </script>
@@ -613,25 +717,27 @@ def _render_static_index_html(
         f'<option value="{_html_escape(t.slug)}">{_html_escape(t.short)}</option>' for t in TOPICS
     )
     topic_map_css = '\n'.join(
-        f'.topic-pill[data-topic="{t.slug}"] {{ background: {t.light_bg}; color: {t.light_fg}; }}'
-        for t in TOPICS
+        f'.topic-pill[data-topic="{t.slug}"] {{ --chip-fg: {t.light_fg}; }}' for t in TOPICS
     )
     dark_topic_css = '\n'.join(
-        f':root[data-theme="dark"] .topic-pill[data-topic="{t.slug}"] {{ background: {t.dark_bg}; color: {t.dark_fg}; }}'
+        f':root[data-theme="dark"] .topic-pill[data-topic="{t.slug}"] {{ --chip-fg: {t.dark_fg}; }}'
         for t in TOPICS
     )
     media_dark_topic_css = '\n'.join(
-        f'  :root:not([data-theme="light"]) .topic-pill[data-topic="{t.slug}"] {{ background: {t.dark_bg}; color: {t.dark_fg}; }}'
+        f'  :root:not([data-theme="light"]) .topic-pill[data-topic="{t.slug}"] {{ --chip-fg: {t.dark_fg}; }}'
         for t in TOPICS
     )
 
+    index_shared_css = shared_polish_css(include_scroll_fade=True)
     return f"""\
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="light dark" />
 <title>{_html_escape(site_title)}</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
 <script>
   (function() {{
     try {{
@@ -640,10 +746,12 @@ def _render_static_index_html(
     }} catch (_e) {{
       document.documentElement.dataset.lang = 'zh';
     }}
+    var meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
     try {{
       var t = localStorage.getItem('arxiv-report:theme');
       if (t === 'light' || t === 'dark') {{
         document.documentElement.dataset.theme = t;
+        if (meta) meta.setAttribute('content', t);
         return;
       }}
     }} catch (_e) {{}}
@@ -656,72 +764,79 @@ def _render_static_index_html(
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400&family=Outfit:wght@300..700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
+<link rel="stylesheet" href="{GOOGLE_FONTS_HREF}" />
 <style>
 :root {{
   color-scheme: light dark;
-  --bg: #f8f8f6; --surface: #ffffff; --surface-alt: #f1f2ee;
-  --border: #e4e5e0; --border-strong: #d1d3cb;
-  --text: #181a1f; --muted: #5a606c;
-  --primary: #1858a8; --primary-soft: #e6effa;
-  --highlight: #92400e; --highlight-pill: #fde68a; --highlight-border: #f3d27a;
+  --bg: #f5f5f7; --surface: #ffffff; --surface-alt: #f0f1f4;
+  --border: rgba(15, 23, 42, 0.08); --border-strong: rgba(15, 23, 42, 0.15);
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.03);
+  --card-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.055);
+  --text: #22262e; --text-bright: #111318; --muted: #525965; --text-dim: #606874;
+  --primary: #1858a8; --primary-soft: rgba(24, 88, 168, 0.09); --primary-border: rgba(24, 88, 168, 0.25);
+  --highlight: #92400e; --highlight-bg: #fef7e3; --highlight-pill: rgba(217, 119, 6, 0.13); --highlight-border: rgba(180, 83, 9, 0.22);
+  --scrollbar-thumb: #7b8391;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --dur-press: 140ms; --dur-popover: 170ms;
 }}
+:root[data-theme="light"] {{ color-scheme: light; }}
 :root[data-theme="dark"] {{
   color-scheme: dark;
-  --bg: #0d1014; --surface: #14181f; --surface-alt: #1b2029;
-  --border: #252c37; --border-strong: #323c4a;
-  --text: #e2e6ed; --muted: #8c96a5;
-  --primary: #68a6f8; --primary-soft: rgba(104, 166, 248, 0.14);
-  --highlight: #fbbf24; --highlight-pill: rgba(251, 191, 36, 0.20); --highlight-border: rgba(251, 191, 36, 0.35);
+  --bg: #0b0d11; --surface: #14171f; --surface-alt: #1c202b;
+  --border: rgba(255, 255, 255, 0.08); --border-strong: rgba(255, 255, 255, 0.16);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
+  --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
+  --text: #dde2ea; --text-bright: #f4f6fa; --muted: #9aa4b4; --text-dim: #8893a5;
+  --primary: #68a6f8; --primary-soft: rgba(104, 166, 248, 0.14); --primary-border: rgba(104, 166, 248, 0.34);
+  --highlight: #fbbf24; --highlight-bg: rgba(251, 191, 36, 0.14); --highlight-pill: rgba(251, 191, 36, 0.18); --highlight-border: rgba(251, 191, 36, 0.3);
+  --scrollbar-thumb: #6f798a;
 }}
-:root[data-theme="dark"] .brand-icon .logo-mark {{ fill: #818cf8; }}
-:root[data-theme="dark"] .brand-icon .logo-sparkle {{ fill: #fbbf24; }}
 :root[data-theme="dark"] .brand-accent {{ color: #93c5fd; }}
 @media (prefers-color-scheme: dark) {{
   :root:not([data-theme="light"]) {{
-    --bg: #0d1014; --surface: #14181f; --surface-alt: #1b2029;
-    --border: #252c37; --border-strong: #323c4a;
-    --text: #e2e6ed; --muted: #8c96a5;
-    --primary: #68a6f8; --primary-soft: rgba(104, 166, 248, 0.14);
-    --highlight: #fbbf24; --highlight-pill: rgba(251, 191, 36, 0.20); --highlight-border: rgba(251, 191, 36, 0.35);
+    color-scheme: dark;
+    --bg: #0b0d11; --surface: #14171f; --surface-alt: #1c202b;
+    --border: rgba(255, 255, 255, 0.08); --border-strong: rgba(255, 255, 255, 0.16);
+    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
+    --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
+    --text: #dde2ea; --text-bright: #f4f6fa; --muted: #9aa4b4; --text-dim: #8893a5;
+    --primary: #68a6f8; --primary-soft: rgba(104, 166, 248, 0.14); --primary-border: rgba(104, 166, 248, 0.34);
+    --highlight: #fbbf24; --highlight-bg: rgba(251, 191, 36, 0.14); --highlight-pill: rgba(251, 191, 36, 0.18); --highlight-border: rgba(251, 191, 36, 0.3);
+    --scrollbar-thumb: #6f798a;
   }}
-  :root:not([data-theme="light"]) .brand-icon .logo-mark {{ fill: #818cf8; }}
-  :root:not([data-theme="light"]) .brand-icon .logo-sparkle {{ fill: #fbbf24; }}
   :root:not([data-theme="light"]) .brand-accent {{ color: #93c5fd; }}
 }}
 * {{ box-sizing: border-box; }}
-html, body {{ height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }}
+html, body {{ height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: {FONT_SANS}; font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }}
 body {{ display: flex; flex-direction: column; overflow: hidden; }}
-.site-topbar {{ background: var(--surface); border-bottom: 1px solid var(--border); flex: 0 0 auto; z-index: 40; }}
-.topbar-inner {{ max-width: 1360px; margin: 0 auto; padding: 8px 22px; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }}
-.topbar-left, .topbar-right {{ display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }}
-.brand-link {{ display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }}
-.brand-icon {{ width: 30px; height: 30px; flex-shrink: 0; display: block; }}
-.brand-icon .logo-mark {{ fill: #3f4fe0; }}
-.brand-icon .logo-sparkle {{ fill: #f59e0b; }}
-.brand-text {{ display: inline-flex; flex-direction: column; width: max-content; line-height: 1.05; }}
-.brand-kicker {{ display: flex; justify-content: space-between; width: 100%; font-family: "JetBrains Mono", monospace; font-size: 0.58rem; font-weight: 700; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }}
-.brand-title {{ font-family: "Outfit", "Avenir Next", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif; font-size: 1.18rem; font-weight: 560; letter-spacing: -0.024em; line-height: 1.06; color: var(--text); white-space: nowrap; }}
-.brand-lead {{ font-weight: 600; color: var(--text); }}
-.brand-accent {{ font-weight: 400; letter-spacing: -0.014em; color: #1858a8; }}
-.dim-tabs {{ display: inline-flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt); }}
-.dim-tab {{ display: inline-flex; align-items: baseline; gap: 6px; padding: 5px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }}
-.dim-tab:hover {{ color: var(--text); }}
-.dim-tab.is-active {{ background: var(--surface); color: var(--primary); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }}
-.dim-sub {{ font-family: "JetBrains Mono", monospace; font-size: 0.7rem; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }}
-.topbar-search {{ display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-alt); min-width: 210px; }}
+.site-topbar {{ background: color-mix(in srgb, var(--surface) 78%, transparent); backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); border-bottom: 1px solid var(--border); flex: 0 0 auto; z-index: 40; }}
+.topbar-inner {{ max-width: 1320px; margin: 0 auto; padding: 8px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: nowrap; }}
+.topbar-left, .topbar-right {{ display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; min-width: 0; }}
+.brand-link {{ display: inline-flex; align-items: center; gap: 9px; text-decoration: none; color: inherit; flex-shrink: 0; }}
+.brand-icon {{ width: 28px; height: 28px; flex-shrink: 0; display: block; }}
+.brand-text {{ display: inline-flex; align-items: center; line-height: 1; }}
+.brand-title {{ font-family: {FONT_DISPLAY}; font-size: 1.08rem; font-weight: 560; letter-spacing: -0.024em; line-height: 1.06; color: var(--text-bright); white-space: nowrap; }}
+.brand-lead {{ font-weight: 600; color: var(--text-bright); }}
+.brand-accent {{ font-weight: 400; letter-spacing: -0.014em; color: var(--primary); }}
+.dim-tabs {{ display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--surface-alt) 85%, transparent); flex-shrink: 0; }}
+.dim-tab {{ display: inline-flex; align-items: baseline; gap: 5px; padding: 4px 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out); }}
+.dim-tab:hover {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
+.dim-tab.is-active {{ background: var(--surface); border-color: var(--primary); color: var(--primary); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }}
+.dim-sub {{ display: none; }}
+.topbar-search {{ display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border: 1px solid transparent; border-radius: 9px; background: color-mix(in srgb, var(--surface-alt) 90%, transparent); width: 206px; transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out); }}
+.topbar-search:hover {{ border-color: var(--primary); background: var(--surface); }}
 .topbar-search.is-active {{ border-color: var(--primary); background: var(--surface); }}
 .topbar-search:focus-within {{ border-color: var(--primary); background: var(--surface); box-shadow: 0 0 0 3px var(--primary-soft); }}
-.topbar-search .search-ico-btn {{ display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; flex-shrink: 0; }}
+.topbar-search .search-ico-btn {{ display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-dim); cursor: pointer; flex-shrink: 0; }}
 .topbar-search .search-ico-btn:hover, .topbar-search.is-active .search-ico-btn {{ color: var(--primary); background: var(--primary-soft); }}
-.topbar-search input {{ flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 0.82rem; }}
-.search-kbd {{ font-family: "JetBrains Mono", monospace; font-size: 0.68rem; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; background: var(--surface); }}
-.topbar-links {{ display: inline-flex; align-items: center; gap: 6px; }}
-.topbar-pill {{ display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text); font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; text-decoration: none; }}
+.topbar-search input {{ flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text-bright); font: inherit; font-size: 0.82rem; }}
+.search-kbd {{ font-family: {FONT_MONO}; font-size: 0.68rem; color: var(--text-dim); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; background: var(--surface); }}
+.topbar-links {{ display: inline-flex; align-items: center; gap: 4px; }}
+.topbar-pill {{ display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; text-decoration: none; }}
 .topbar-pill .pill-ico {{ width: 15px; height: 15px; flex: 0 0 auto; display: block; }}
-.topbar-pill:hover, .topbar-pill.is-active {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
-.theme-toggle-btn {{ display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-alt); color: var(--text); cursor: pointer; padding: 0; }}
-.theme-toggle-btn:hover {{ border-color: var(--primary); color: var(--primary); }}
+.topbar-pill:hover {{ background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }}
+.topbar-pill.is-active {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
+.theme-toggle-btn {{ display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); cursor: pointer; padding: 0; }}
+.theme-toggle-btn:hover {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
 .theme-toggle-btn svg {{ width: 16px; height: 16px; }}
 .theme-toggle-btn .ico-sun {{ display: none; }}
 .theme-toggle-btn .ico-moon {{ display: block; }}
@@ -731,55 +846,60 @@ body {{ display: flex; flex-direction: column; overflow: hidden; }}
   :root:not([data-theme="light"]) .theme-toggle-btn .ico-sun {{ display: block; }}
   :root:not([data-theme="light"]) .theme-toggle-btn .ico-moon {{ display: none; }}
 }}
-.lang-toggle-btn {{ display: inline-flex; align-items: center; height: 32px; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-alt); color: var(--muted); cursor: pointer; font: inherit; font-size: 0.74rem; font-weight: 600; line-height: 1; }}
+.lang-toggle-btn {{ display: inline-flex; align-items: center; height: 32px; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); cursor: pointer; font: inherit; font-size: 0.74rem; font-weight: 600; line-height: 1; }}
 .lang-toggle-btn:hover {{ border-color: var(--primary); }}
-.lang-toggle-btn .lang-opt {{ display: inline-flex; align-items: center; justify-content: center; height: 26px; padding: 0 7px; border-radius: 999px; color: var(--muted); }}
+.lang-toggle-btn .lang-opt {{ display: inline-flex; align-items: center; justify-content: center; height: 26px; padding: 0 7px; border-radius: 6px; color: var(--muted); }}
 :root:not([data-lang="en"]) .lang-toggle-btn .lang-opt[data-lang-opt="zh"],
 :root[data-lang="en"] .lang-toggle-btn .lang-opt[data-lang-opt="en"] {{ background: var(--primary-soft); color: var(--primary); font-weight: 700; }}
-.site-subbar {{ background: var(--surface-alt); border-bottom: 1px solid var(--border); flex: 0 0 auto; z-index: 35; }}
-.subbar-inner {{ max-width: 1360px; margin: 0 auto; padding: 7px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }}
+.site-subbar {{ background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); flex: 0 0 auto; z-index: 35; }}
+.subbar-inner {{ max-width: 1320px; margin: 0 auto; padding: 5px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }}
 .period-nav {{ display: flex; align-items: center; gap: 6px; }}
-.nav-step {{ display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 1rem; font-weight: 700; line-height: 1; cursor: pointer; }}
+.nav-step {{ display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 1rem; font-weight: 700; line-height: 1; cursor: pointer; }}
 .nav-step svg, .cal-step svg {{ display: block; flex: 0 0 auto; }}
 .nav-step:hover:not(:disabled) {{ border-color: var(--primary); color: var(--primary); }}
 .nav-step:disabled {{ opacity: 0.38; cursor: default; }}
 .cal-wrap {{ position: relative; }}
-.cal-trigger {{ display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-family: "JetBrains Mono", monospace; font-size: 0.78rem; font-weight: 600; cursor: pointer; }}
+.cal-trigger {{ display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text-bright); font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }}
 .cal-trigger:hover {{ border-color: var(--primary); color: var(--primary); }}
-.cal-trigger svg {{ width: 15px; height: 15px; color: var(--primary); flex: 0 0 auto; }}
-.cal-trigger svg.cal-caret-ico {{ width: 12px; height: 12px; color: var(--muted); }}
+.cal-trigger svg {{ width: 15px; height: 15px; color: var(--muted); flex: 0 0 auto; }}
+.cal-trigger svg.cal-caret-ico {{ width: 12px; height: 12px; color: var(--text-dim); }}
 #cal-trigger-label {{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-.nav-latest-btn {{ padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); font: inherit; font-size: 0.76rem; font-weight: 700; cursor: pointer; text-decoration: none; }}
+.nav-latest-btn {{ display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--muted); font: inherit; font-size: 0.76rem; font-weight: 600; cursor: pointer; text-decoration: none; }}
 .nav-latest-btn:hover {{ border-color: var(--primary); color: var(--primary); }}
-.subbar-meta {{ font-family: "JetBrains Mono", monospace; font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }}
-.cal-popover {{ position: absolute; top: calc(100% + 8px); left: 0; width: 320px; padding: 12px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.16); z-index: 60; }}
-.cal-tabs {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-alt); margin-bottom: 10px; }}
-.cal-tab {{ border: 0; border-radius: 6px; padding: 4px 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.74rem; font-weight: 700; cursor: pointer; }}
-.cal-tab.is-active {{ background: var(--surface); color: var(--primary); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }}
+.subbar-meta {{ display: inline-flex; align-items: center; gap: 7px; font-size: 0.76rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }}
+.cal-popover {{ position: absolute; top: calc(100% + 6px); left: 0; min-width: 296px; padding: 10px 12px 12px; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16); z-index: 60; transform-origin: var(--pop-origin, top left); opacity: 1; transform: scale(1); transition: opacity var(--dur-popover) var(--ease-out), transform var(--dur-popover) var(--ease-out); @starting-style {{ opacity: 0; transform: scale(0.96); }} }}
+.cal-tabs {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-alt); margin-bottom: 10px; }}
+.cal-tab {{ border: 1px solid transparent; border-radius: 6px; padding: 3px 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.74rem; font-weight: 600; cursor: pointer; transition: border-color 140ms var(--ease-out), color 140ms var(--ease-out), background-color 140ms var(--ease-out); }}
+.cal-tab:hover {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
+.cal-tab.is-active {{ background: var(--surface); border-color: var(--primary); color: var(--primary); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }}
 .cal-head {{ display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }}
 .cal-head-title {{ font-weight: 700; font-size: 0.84rem; }}
-.cal-step {{ display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-alt); color: var(--text); line-height: 1; cursor: pointer; font-weight: 700; }}
+.cal-step {{ display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); line-height: 1; cursor: pointer; font-weight: 700; transition: border-color 140ms var(--ease-out), color 140ms var(--ease-out), background-color 140ms var(--ease-out); }}
+.cal-step:hover:not(:disabled) {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
 .cal-step:disabled {{ opacity: 0.35; cursor: default; }}
-.cal-grid {{ display: grid; grid-template-columns: 32px repeat(7, 1fr); gap: 3px; text-align: center; align-items: center; }}
-.cal-wd {{ font-family: "JetBrains Mono", monospace; font-size: 0.68rem; font-weight: 700; color: var(--muted); padding: 2px 0; }}
-.cal-wk, .cal-day {{ height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; border: 1px solid transparent; font-family: "JetBrains Mono", monospace; font-size: 0.72rem; font-variant-numeric: tabular-nums; }}
-.cal-wk {{ color: var(--muted); background: transparent; font-size: 0.66rem; }}
-.cal-wk.has-data {{ cursor: pointer; color: var(--primary); font-weight: 700; }}
-.cal-wk.has-data:hover, .cal-wk.is-sel {{ background: var(--primary); color: #ffffff; }}
-.cal-day {{ background: transparent; color: var(--muted); }}
+.cal-grid {{ display: grid; grid-template-columns: 36px repeat(7, 32px); gap: 3px; text-align: center; align-items: center; font-variant-numeric: tabular-nums; }}
+.cal-wd {{ font-size: 0.68rem; font-weight: 600; color: var(--text-dim); padding: 2px 0; }}
+.cal-wk, .cal-day {{ height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; border: 1px solid transparent; font-size: 0.74rem; font-variant-numeric: tabular-nums; }}
+.cal-wk {{ color: var(--text-dim); background: transparent; font-size: 0.66rem; }}
+.cal-wk.has-data {{ cursor: pointer; background: var(--surface-alt); color: var(--primary); font-weight: 700; }}
+.cal-wk.has-data:hover {{ border-color: var(--primary); }}
+.cal-wk.is-sel {{ background: var(--primary); color: #ffffff; }}
+.cal-day {{ background: transparent; color: var(--text-dim); }}
 .cal-day.is-out {{ opacity: 0.35; }}
-.cal-day.is-empty {{ opacity: 0.42; }}
-.cal-day.has-report {{ cursor: pointer; background: var(--primary-soft); color: var(--primary); font-weight: 700; }}
-.cal-day.has-report:hover {{ border-color: var(--primary); }}
-.cal-day.is-week-hi {{ box-shadow: inset 0 -2px 0 var(--primary); }}
-.cal-day.is-sel {{ background: var(--primary); color: #ffffff; }}
+.cal-day.is-empty {{ opacity: 0.5; }}
+.cal-day.has-report {{ position: relative; cursor: pointer; background: var(--surface-alt); border-color: var(--border); color: var(--text-bright); font-weight: 700; }}
+.cal-day.has-report::after {{ content: ''; position: absolute; bottom: 2px; width: 4px; height: 4px; border-radius: 50%; background: var(--primary); }}
+.cal-day.has-report:hover {{ border-color: var(--primary); color: var(--primary); }}
+.cal-day.is-week-hi {{ background: var(--primary-soft); }}
+.cal-day.is-sel {{ background: var(--primary); border-color: var(--primary); color: #ffffff; }}
+.cal-day.is-sel::after {{ background: #ffffff; }}
 .cal-months-grid, .cal-years-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }}
-.cal-period-cell {{ display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-alt); color: var(--text); cursor: pointer; font: inherit; }}
+.cal-period-cell {{ display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-alt); color: var(--text-bright); cursor: pointer; font: inherit; }}
 .cal-period-cell:hover:not(.is-disabled) {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
 .cal-period-cell.is-sel {{ background: var(--primary); color: #ffffff; border-color: var(--primary); }}
 .cal-period-cell.is-disabled {{ opacity: 0.38; cursor: default; }}
 .cal-p-lbl {{ font-weight: 700; font-size: 0.8rem; }}
-.cal-p-cnt {{ font-family: "JetBrains Mono", monospace; font-size: 0.68rem; opacity: 0.78; }}
+.cal-p-cnt {{ font-size: 0.7rem; font-variant-numeric: tabular-nums; opacity: 0.78; }}
 main {{ position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }}
 iframe#viewer {{ width: 100%; height: 100%; border: 0; display: block; background: var(--bg); }}
 #corpus-view {{ display: none; height: 100%; overflow-y: auto; padding: 26px 28px 64px; }}
@@ -791,49 +911,65 @@ iframe#viewer {{ width: 100%; height: 100%; border: 0; display: block; backgroun
 .page-head-icon {{ display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--primary); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }}
 .page-head-icon svg {{ width: 17px; height: 17px; display: block; }}
 .page-head-titles {{ display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }}
-.corpus-header h2 {{ margin: 0; font-family: "Outfit", "Avenir Next", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif; font-size: 1.5rem; font-weight: 580; letter-spacing: -0.022em; line-height: 1.15; color: var(--text); font-variant-numeric: lining-nums proportional-nums; }}
+.corpus-header h2 {{ margin: 0; font-family: {FONT_DISPLAY}; font-size: 1.5rem; font-weight: 580; letter-spacing: -0.022em; line-height: 1.15; color: var(--text-bright); font-variant-numeric: lining-nums proportional-nums; }}
 .page-head-sep {{ width: 1.5px; height: 18px; border-radius: 1px; background: var(--border-strong); align-self: center; flex-shrink: 0; }}
-.page-head-sub {{ margin: 0; font-family: "Outfit", "Avenir Next", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif; font-size: 1.4rem; font-weight: 400; letter-spacing: -0.016em; line-height: 1.15; color: var(--muted); font-variant-numeric: lining-nums proportional-nums; }}
-.corpus-stats-line {{ display: inline-flex; align-items: center; height: 28px; max-width: 420px; overflow: hidden; text-overflow: ellipsis; margin: 0; padding: 0 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-family: "JetBrains Mono", monospace; font-size: 0.74rem; font-weight: 500; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }}
+.ui-sep {{ display: inline-block; width: 1px; height: 11px; border-radius: 1px; background: var(--border-strong); vertical-align: middle; align-self: center; flex-shrink: 0; }}
+.pill.cited .ui-sep {{ background: color-mix(in srgb, currentColor 35%, transparent); }}
+.page-head-sub {{ margin: 0; font-family: {FONT_DISPLAY}; font-size: 1.4rem; font-weight: 400; letter-spacing: -0.016em; line-height: 1.15; color: var(--muted); font-variant-numeric: lining-nums proportional-nums; }}
+.corpus-stats-line {{ display: inline-flex; align-items: center; height: 28px; max-width: 420px; overflow: hidden; text-overflow: ellipsis; margin: 0; padding: 0 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 0.76rem; font-weight: 500; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }}
 .filter-row {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }}
-.filter-row input, .filter-row select {{ padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }}
+.filter-row input, .filter-row select {{ padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background-color: var(--surface); color: var(--text-bright); font: inherit; transition: border-color 140ms var(--ease-out); }}
+.filter-row select {{ width: 136px; flex: 0 0 136px; padding-right: 30px; }}
+.filter-row input:hover, .filter-row select:hover {{ border-color: var(--primary); }}
 .filter-row input {{ flex: 2 1 240px; }}
-.s-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 15px 18px; margin-bottom: 12px; transition: border-color 0.15s; }}
-.s-card:hover {{ border-color: var(--border-strong); }}
-.s-ledger {{ display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }}
-.s-meta {{ display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }}
-.s-actions {{ display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }}
-.card-action-btn {{ display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-alt); color: var(--muted); cursor: pointer; text-decoration: none; }}
+.s-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px 24px; margin-bottom: 14px; box-shadow: var(--card-shadow); transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out); }}
+.s-card:hover {{ border-color: var(--border-strong); box-shadow: var(--card-shadow-hover); }}
+.s-ledger {{ display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }}
+.s-meta {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }}
+.s-actions {{ display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }}
+.card-action-btn {{ display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-dim); cursor: pointer; text-decoration: none; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), transform var(--dur-press) var(--ease-out); }}
 .card-action-btn:hover {{ border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }}
-.card-action-btn.star-toggle-btn.is-active {{ background: var(--highlight-pill); color: var(--highlight); border-color: var(--highlight-border); }}
-.card-action-btn svg {{ width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }}
+.card-action-btn.star-toggle-btn.is-active {{ background: var(--highlight-pill); border-color: var(--highlight-border); color: var(--highlight); }}
+.card-action-btn svg {{ width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }}
 .card-action-btn svg.is-filled {{ fill: currentColor; }}
-.pill {{ display: inline-flex; align-items: center; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; font-family: "JetBrains Mono", monospace; font-size: 0.72rem; font-weight: 600; color: var(--muted); text-decoration: none; cursor: pointer; background: transparent; }}
-.pill:hover {{ border-color: var(--primary); color: var(--primary); }}
-.pill.cited {{ background: #dbeafe; color: #1858a8; border-color: #bfdbfe; }}
-.s-card h3 {{ margin: 2px 0 4px; font-size: 1.16rem; font-weight: 800; letter-spacing: -0.01em; line-height: 1.4; }}
-.s-en {{ margin: 0 0 7px; font-family: "Newsreader", Georgia, serif; font-size: 1.08rem; font-weight: 600; color: color-mix(in srgb, var(--text) 82%, var(--muted)); line-height: 1.4; }}
-.s-auth {{ margin: 0 0 6px; font-size: 0.8rem; color: var(--muted); }}
-.s-snip {{ margin: 0; font-size: 0.87rem; }}
+.pill {{ display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; font-size: 0.76rem; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-dim); text-decoration: none; cursor: pointer; background: transparent; transition: color 140ms var(--ease-out); }}
+.rank-badge {{ display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-alt); color: var(--muted); font-size: 0.72rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }}
+.pill:hover {{ color: var(--primary); text-decoration: underline; }}
+.pill.cited {{ padding: 2px 8px; border: 1px solid var(--highlight-border); border-radius: 999px; background: var(--highlight-bg); color: var(--highlight); font-weight: 600; }}
+.pill.cited:hover {{ text-decoration: none; }}
+.s-card h3 {{ margin: 0 0 5px; font-size: 1.14rem; font-weight: 700; letter-spacing: -0.015em; line-height: 1.44; color: var(--text-bright); }}
+.s-en {{ margin: 0 0 7px; font-family: {FONT_SERIF}; font-size: 1.06rem; font-weight: 500; color: color-mix(in srgb, var(--text-bright) 82%, var(--muted)); line-height: 1.42; }}
+.s-auth {{ margin: 0 0 10px; font-size: 0.82rem; color: var(--muted); }}
+.s-snip {{ margin: 0; font-size: 0.9rem; line-height: 1.66; }}
 :root:not([data-lang="en"]) .s-lang-en.has-zh-pair {{ display: none; }}
 :root[data-lang="en"] .s-lang-zh.has-en-pair {{ display: none; }}
-:root[data-lang="en"] .s-en {{ margin: 2px 0 6px; font-size: 1.14rem; font-weight: 700; color: var(--text); }}
-.s-tags {{ display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; padding-top: 8px; border-top: 1px dashed var(--border); }}
-.topic-pill {{ padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; border: 0; cursor: pointer; }}
+:root[data-lang="en"] .s-en {{ margin: 0 0 7px; font-size: 1.14rem; font-weight: 600; color: var(--text-bright); }}
+.s-tags {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }}
+.topic-pill {{ --chip-fg: var(--muted); display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 0.75rem; font-weight: 500; line-height: 1; cursor: pointer; transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out); }}
+.topic-pill::before {{ content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--chip-fg); flex-shrink: 0; }}
+.topic-pill:hover {{ border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }}
+.obj-tag {{ display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 0.75rem; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; text-decoration: none; transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out); }}
+.obj-tag::before {{ content: ''; width: 11px; height: 11px; flex-shrink: 0; background: currentColor; opacity: 0.72; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='4'/%3E%3Cpath d='M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='4'/%3E%3Cpath d='M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2'/%3E%3C/svg%3E") center / contain no-repeat; }}
+.obj-tag:hover {{ border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }}
+.obj-tag:hover::before {{ opacity: 1; }}
 {topic_map_css}
-:root[data-theme="dark"] .pill.cited {{ background: rgba(104, 166, 248, 0.16); color: #93c5fd; border-color: rgba(104, 166, 248, 0.35); }}
 {dark_topic_css}
 @media (prefers-color-scheme: dark) {{
-  :root:not([data-theme="light"]) .pill.cited {{ background: rgba(104, 166, 248, 0.16); color: #93c5fd; border-color: rgba(104, 166, 248, 0.35); }}
 {media_dark_topic_css}
 }}
+{index_shared_css}
+@media (prefers-reduced-transparency: reduce) {{
+  .site-topbar, .cal-popover {{ background: var(--surface) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }}
+  .site-subbar {{ background: var(--bg) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }}
+}}
 @media (max-width: 820px) {{
-  .topbar-inner, .subbar-inner {{ padding: 8px 12px; }}
+  .topbar-inner, .topbar-left, .topbar-right {{ flex-wrap: wrap; }}
+  .topbar-inner, .subbar-inner {{ padding: 6px 12px; gap: 8px; }}
   .period-nav {{ min-width: 0; max-width: 100%; }}
   .cal-wrap {{ min-width: 0; flex: 0 1 auto; }}
   .cal-trigger {{ max-width: calc(100vw - 108px); min-width: 0; }}
   .dim-sub {{ display: none; }}
-  .topbar-search {{ min-width: 140px; flex: 1; }}
+  .topbar-search {{ width: auto; min-width: 140px; flex: 1; }}
   #corpus-view {{ padding: 18px 14px 48px; }}
   .corpus-header h2 {{ font-size: 1.34rem; }}
   .page-head-sub {{ font-size: 1.12rem; }}
@@ -845,23 +981,9 @@ iframe#viewer {{ width: 100%; height: 100%; border: 0; display: block; backgroun
 <header class="site-topbar">
   <div class="topbar-inner">
     <div class="topbar-left">
-      <a class="brand-link" href="#latest" id="brand-home">
-        <svg class="brand-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-          <svg x="1" y="0" width="44" height="59" viewBox="0 0 74.492 100.25">
-            <g class="logo-mark">
-              <path d="M586.72,255.616a3.377,3.377,0,0,1,.448.031,5.917,5.917,0,0,1,3.581,2.79c.454,1.116.314,2.023-1.315,4.141L563.168,293.6l-8.558-10.047,29.348-26.616a4.406,4.406,0,0,1,2.762-1.321m0-1.5a5.766,5.766,0,0,0-3.69,1.643l-.041.032-.038.035L553.6,282.442l-1.077.977.943,1.107,8.558,10.047,1.145,1.344,1.141-1.348,26.267-31.022.022-.027.022-.028c1.574-2.046,2.327-3.622,1.516-5.619a7.309,7.309,0,0,0-4.779-3.714,5.083,5.083,0,0,0-.64-.043Z" transform="translate(-526.086 -245.559)"/>
-              <path d="M553.423,284.593l8.977,10.558L597.911,337.9c.873,1.093,1.419,2.186,1.047,3.418a4.092,4.092,0,0,1-2.721,2.837,3.557,3.557,0,0,1-1.045.159,4,4,0,0,1-2.687-1.124L548.01,300.808c-3.5-3.5-2.971-8.151.436-11.558l4.977-4.657m.124-2.17L552.4,283.5l-4.976,4.656c-4.192,4.191-4.372,9.816-.473,13.714l44.521,42.4a5.485,5.485,0,0,0,3.722,1.538,5.1,5.1,0,0,0,1.483-.224,5.59,5.59,0,0,0,3.719-3.838,5.176,5.176,0,0,0-1.31-4.788l-35.53-42.767-8.988-10.571-1.019-1.2Z" transform="translate(-526.086 -245.559)"/>
-              <path d="M562.4,295.151l9.556,11.5,5.761-5.356a7.926,7.926,0,0,0,.041-11.743l-43.7-41.923s-1.671-2.029-3.437-2.071a4.49,4.49,0,0,0-4.23,2.718c-.688,1.651-.194,2.809,1.315,4.97l29.306,35.565Z" transform="translate(-526.086 -245.559)"/>
-              <path d="M553.7,306.223l-17.116,21.024c-1.255,1.337-2.032,3.683-1.331,5.367a4.587,4.587,0,0,0,4.287,2.841,4.087,4.087,0,0,0,3.082-1.523l20.328-18.9Z" transform="translate(-526.086 -245.559)"/>
-            </g>
-          </svg>
-          <g class="logo-sparkle">
-            <path d="M50,6 C50,14 52,16 60,16 C52,16 50,18 50,26 C50,18 48,16 40,16 C48,16 50,14 50,6 Z" />
-            <path d="M39,27 C39,30.5 40,31.5 43.5,31.5 C40,31.5 39,32.5 39,36 C39,32.5 38,31.5 34.5,31.5 C38,31.5 39,30.5 39,27 Z" />
-          </g>
-        </svg>
+      <a class="brand-link" href="#latest" id="brand-home" aria-label="astro-ph.HE {_html_escape(site_title)}">
+        {brand_icon_svg()}
         <span class="brand-text">
-          <span class="brand-kicker" aria-label="ASTRO-PH.HE"><span>A</span><span>S</span><span>T</span><span>R</span><span>O</span><span>-</span><span>P</span><span>H</span><span>.</span><span>H</span><span>E</span></span>
           {_brand_title_html(site_title)}
         </span>
       </a>
@@ -873,14 +995,14 @@ iframe#viewer {{ width: 100%; height: 100%; border: 0; display: block; backgroun
       </nav>
     </div>
     <div class="topbar-right">
-      <form class="topbar-search" id="sb-search-form" role="search">
-        <button type="submit" class="search-ico-btn" title="Open corpus search" aria-label="Open corpus search"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.7" /><path d="M12.8 12.8L17 17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg></button>
-        <input type="search" id="sb-q" placeholder="Search corpus, EP, GRB..." aria-label="Search corpus" autocomplete="off" />
-        <kbd class="search-kbd" title="Press / to search">/</kbd>
-      </form>
       <nav class="topbar-links" aria-label="Views">
         <button type="button" class="topbar-pill" data-view="starred"><svg class="pill-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.9-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.9z"/></svg><span>Starred</span></button>
       </nav>
+      <form class="topbar-search" id="sb-search-form" role="search">
+        <button type="submit" class="search-ico-btn" title="Open corpus search" aria-label="Open corpus search"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.7" /><path d="M12.8 12.8L17 17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg></button>
+        <input type="search" id="sb-q" placeholder="Search corpus..." aria-label="Search corpus" autocomplete="off" />
+        <kbd class="search-kbd" title="Press / to search">/</kbd>
+      </form>
       <button id="lang-toggle" type="button" class="lang-toggle-btn" title="Switch content language (中文 / EN)" aria-label="Switch content language">
         <span class="lang-opt" data-lang-opt="zh">中</span><span class="lang-opt" data-lang-opt="en">EN</span>
       </button>
@@ -914,7 +1036,7 @@ iframe#viewer {{ width: 100%; height: 100%; border: 0; display: block; backgroun
       <button type="button" class="nav-step" id="cal-next-btn" title="Newer period" aria-label="Newer period"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
       <a class="nav-latest-btn" id="nav-latest-link" href="#day/{_html_escape(dates[0]) if dates else ''}">Latest</a>
     </div>
-    <span class="subbar-meta">{len(dates)} report days · {paper_count} indexed papers</span>
+    <span class="subbar-meta"><span>{len(dates)} report days</span><span class="ui-sep" aria-hidden="true"></span><span>{paper_count} indexed papers</span></span>
   </div>
 </div>
 <main>
@@ -1002,12 +1124,24 @@ window.__SITE_DATA__ = {boot_data};
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }}
 
-  function curTheme() {{
+  function storedTheme() {{
     try {{
       var s = localStorage.getItem(THEME_KEY);
       if (s === 'light' || s === 'dark') return s;
     }} catch (_e) {{}}
+    return '';
+  }}
+
+  function curTheme() {{
+    var s = storedTheme();
+    if (s) return s;
     return (document.documentElement && document.documentElement.dataset && document.documentElement.dataset.theme) || sysTheme();
+  }}
+
+  function syncColorSchemeMeta(mode) {{
+    if (!document.querySelector) return;
+    var meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) meta.setAttribute('content', mode === 'light' || mode === 'dark' ? mode : 'light dark');
   }}
 
   function broadcastTheme(t) {{
@@ -1051,15 +1185,24 @@ window.__SITE_DATA__ = {boot_data};
   }}
 
   function applyTheme(t, save) {{
-    if (document.documentElement) document.documentElement.dataset.theme = t;
+    var norm = t === 'dark' ? 'dark' : 'light';
+    if (document.documentElement) document.documentElement.dataset.theme = norm;
     if (save) {{
-      try {{ localStorage.setItem(THEME_KEY, t); }} catch (_e) {{}}
+      try {{
+        if (norm === sysTheme()) {{
+          if (typeof localStorage.removeItem === 'function') localStorage.removeItem(THEME_KEY);
+          else localStorage.setItem(THEME_KEY, norm);
+        }} else {{
+          localStorage.setItem(THEME_KEY, norm);
+        }}
+      }} catch (_e) {{}}
     }}
+    syncColorSchemeMeta(storedTheme() || 'light dark');
     if (themeBtn) {{
-      themeBtn.classList.toggle('is-dark', t === 'dark');
-      themeBtn.setAttribute('aria-pressed', t === 'dark' ? 'true' : 'false');
+      themeBtn.classList.toggle('is-dark', norm === 'dark');
+      themeBtn.setAttribute('aria-pressed', norm === 'dark' ? 'true' : 'false');
     }}
-    broadcastTheme(t);
+    broadcastTheme(norm);
   }}
 
   function pad2(n) {{ return n < 10 ? '0' + n : String(n); }}
@@ -1328,12 +1471,13 @@ window.__SITE_DATA__ = {boot_data};
     }} catch (_e) {{ return false; }}
   }}
 
-  function cardHtml(item, badge) {{
+  function cardHtml(item, badge, rankIdx) {{
     var dayHash = '#day/' + esc(item.date) + (item.number ? '/p' + item.number : '');
     var simHash = '#similar/' + encodeURIComponent(item.pid);
     var cite = item.citation_count > 0
-      ? '<a class="pill cited" href="' + esc(item.scix_url) + '" target="_blank" rel="noopener noreferrer">SciX · ' + item.citation_count + '</a>'
+      ? '<a class="pill cited" href="' + esc(item.scix_url) + '" target="_blank" rel="noopener noreferrer"><span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>' + item.citation_count + '</span></a>'
       : '<a class="pill" href="' + esc(item.scix_url) + '" target="_blank" rel="noopener noreferrer">SciX</a>';
+    var rankHtml = rankIdx ? '<span class="rank-badge">#' + rankIdx + '</span>' : '';
     var badgeHtml = badge ? '<span class="pill">' + esc(badge) + '</span>' : '';
     var topicMeta = {{}};
     (DATA.topics || []).forEach(function(t) {{ topicMeta[t.slug] = t.short; }});
@@ -1341,7 +1485,7 @@ window.__SITE_DATA__ = {boot_data};
       return '<button type="button" class="topic-pill" data-topic="' + esc(s) + '">' + esc(topicMeta[s] || s) + '</button>';
     }}).join('');
     var oHtml = (item.objects || []).slice(0, 6).map(function(o) {{
-      return '<a class="pill" href="#search/' + encodeURIComponent(o) + '">⌖ ' + esc(o) + '</a>';
+      return '<a class="obj-tag" href="#search/' + encodeURIComponent(o) + '">' + esc(o) + '</a>';
     }}).join('');
     var starred = isLocalStarred(item);
     var starSvg = '<svg' + (starred ? ' class="is-filled"' : '') + ' viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>';
@@ -1352,14 +1496,20 @@ window.__SITE_DATA__ = {boot_data};
       authors: item.authors || '', question: item.snippet || '',
       method: item.method || '', result: '', resultEn: item.snippet_en || '', caveat: '',
       status: item.status || 'submitted', statusLabel: item.status_label || 'Submitted',
-      reportDate: item.date || '', number: String(item.number || '')
+      reportDate: item.date || '', number: String(item.number || ''),
+      topics: Array.isArray(item.topics) ? item.topics : [],
+      objects: Array.isArray(item.objects) ? item.objects : [],
+      scixUrl: item.scix_url || '',
+      citationCount: Number(item.citation_count || 0),
+      citeSource: 'scix'
     }}));
     var hasTitlePair = Boolean(item.title_zh && item.title);
     var hasSnipPair = Boolean(item.snippet && item.snippet_en && item.snippet_en !== item.snippet);
     return '<article class="s-card" data-paper="' + payload + '">'
       + '<div class="s-ledger">'
       + '<div class="s-meta">'
-      + '<a class="pill" href="' + dayHash + '">' + esc(item.date || 'corpus') + (item.number ? ' · #' + item.number : '') + '</a>'
+      + rankHtml
+      + '<a class="pill" href="' + dayHash + '">' + esc(item.date || 'corpus') + (item.number ? ' #' + item.number : '') + '</a>'
       + '<a class="pill" href="' + esc(item.url) + '" target="_blank" rel="noopener noreferrer">arXiv:' + esc(item.arxiv_id) + '</a>'
       + cite + badgeHtml
       + '</div>'
@@ -1408,7 +1558,7 @@ window.__SITE_DATA__ = {boot_data};
       cvTitle.textContent = 'Search Corpus';
       if (cvDesc) cvDesc.textContent = 'Cross-day bilingual archive';
       cvSub.textContent = out.length + ' matches';
-      cvResults.innerHTML = out.slice(0, 80).map(function(p) {{ return cardHtml(p.item); }}).join('') || '<p>No matches.</p>';
+      cvResults.innerHTML = out.slice(0, 80).map(function(p, idx) {{ return cardHtml(p.item, '', idx + 1); }}).join('') || '<p>No matches.</p>';
     }});
   }}
 
@@ -1444,7 +1594,7 @@ window.__SITE_DATA__ = {boot_data};
       cvTitle.textContent = 'Similar to ' + seed.arxiv_id;
       if (cvDesc) cvDesc.textContent = 'arXiv:' + seed.arxiv_id;
       cvSub.textContent = curLang() === 'en' ? (seed.title || seed.title_zh) : (seed.title_zh || seed.title);
-      cvResults.innerHTML = scored.slice(0, 35).map(function(x) {{ return cardHtml(x.item, 'sim ' + x.score); }}).join('') || '<p>No similar papers found.</p>';
+      cvResults.innerHTML = scored.slice(0, 35).map(function(x, idx) {{ return cardHtml(x.item, 'sim ' + x.score, idx + 1); }}).join('') || '<p>No similar papers found.</p>';
     }});
   }}
 
@@ -1524,6 +1674,14 @@ window.__SITE_DATA__ = {boot_data};
       applyTheme(curTheme() === 'dark' ? 'light' : 'dark', true);
     }});
   }}
+  if (window.matchMedia) {{
+    var mql = window.matchMedia('(prefers-color-scheme: dark)');
+    if (mql && typeof mql.addEventListener === 'function') {{
+      mql.addEventListener('change', function(ev) {{
+        if (!storedTheme()) applyTheme(ev.matches ? 'dark' : 'light', false);
+      }});
+    }}
+  }}
   viewer.addEventListener('load', function() {{
     broadcastTheme(curTheme());
     broadcastLang(curLang());
@@ -1555,11 +1713,25 @@ window.__SITE_DATA__ = {boot_data};
   }});
   if (calPrev) calPrev.addEventListener('click', function() {{ stepPeriod(1); }});
   if (calNext) calNext.addEventListener('click', function() {{ stepPeriod(-1); }});
+  function alignCalPop() {{
+    if (!calTrig || typeof calTrig.getBoundingClientRect !== 'function' || !calPop.style) return;
+    var r = calTrig.getBoundingClientRect();
+    var vw = window.innerWidth || 1024;
+    if (r.left + 310 > vw - 12 && r.right > 310) {{
+      calPop.style.left = 'auto';
+      calPop.style.right = '0';
+      if (calPop.style.setProperty) calPop.style.setProperty('--pop-origin', 'top right');
+    }} else {{
+      calPop.style.left = '0';
+      calPop.style.right = 'auto';
+      if (calPop.style.setProperty) calPop.style.setProperty('--pop-origin', 'top left');
+    }}
+  }}
   if (calTrig) {{
     calTrig.addEventListener('click', function(e) {{
       e.stopPropagation();
       var open = calPop.hidden;
-      if (open) {{ renderPopover(); calPop.hidden = false; calTrig.setAttribute('aria-expanded', 'true'); }}
+      if (open) {{ renderPopover(); alignCalPop(); calPop.hidden = false; calTrig.setAttribute('aria-expanded', 'true'); }}
       else {{ calPop.hidden = true; calTrig.setAttribute('aria-expanded', 'false'); }}
     }});
   }}
@@ -1573,14 +1745,25 @@ window.__SITE_DATA__ = {boot_data};
   document.addEventListener('keydown', function(e) {{
     if (e.key === 'Escape' && calPop && !calPop.hidden) {{
       calPop.hidden = true;
-      if (calTrig) calTrig.setAttribute('aria-expanded', 'false');
+      if (calTrig) {{
+        calTrig.setAttribute('aria-expanded', 'false');
+        if (typeof calTrig.focus === 'function') calTrig.focus();
+      }}
       return;
     }}
-    if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {{
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === '/' || e.code === 'Slash')) {{
       var act = document.activeElement;
       var tag = act ? act.tagName : '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (act && act.isContentEditable)) return;
-      if (sbQ) {{ e.preventDefault(); sbQ.focus(); sbQ.select(); }}
+      if (sbQ) {{ e.preventDefault(); if (typeof window.focus === 'function') window.focus(); sbQ.focus(); sbQ.select(); }}
+    }}
+  }});
+  window.addEventListener('message', function(e) {{
+    var msg = e && e.data;
+    if (msg && msg.type === 'arxiv-focus-search' && sbQ) {{
+      if (typeof window.focus === 'function') window.focus();
+      sbQ.focus();
+      sbQ.select();
     }}
   }});
   [cvQ, cvTopic, cvMethod, cvSort].forEach(function(el) {{
@@ -1666,6 +1849,7 @@ def build_static_site(
         paper_count=paper_count,
     )
     _write_atomic(os.path.join(target_out, 'index.html'), index_html, encoding='utf-8')
+    _write_atomic(os.path.join(target_out, 'favicon.svg'), FAVICON_SVG, encoding='utf-8')
 
     latest_target = f'arXiv_astro_ph_HE_daily_report_{dates[0]}.html' if dates else 'index.html'
     latest_html = (

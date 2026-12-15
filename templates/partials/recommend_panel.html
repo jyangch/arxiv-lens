@@ -12,34 +12,38 @@
     </div>
     {% if visitor_mode %}
       <p class="corpus-stats-line">Browser local stars</p>
-    {% else %}
-      <p class="corpus-stats-line">
-        Starred ({{ pos_info.starred_count }}) + Obsidian ({{ pos_info.obsidian_count }}) &rarr; {{ pos_info.combined_count }} unique
-      </p>
+    {% elif rec %}
+      <p class="corpus-stats-line">{{ rec['items']|length }} recommended</p>
     {% endif %}
   </header>
 
   <div class="recommend-controls">
-    <div class="pill-tabs" aria-label="Time window">
+    <div class="seg-group" aria-label="Time window">
       {% for w_days, w_label in [(7, '7d'), (14, '14d'), (30, '30d'), (90, '90d'), (0, 'All')] %}
-        <a class="pill-tab{% if days == w_days %} is-active{% endif %}"
-           href="/recommend?source={{ source }}&days={{ w_days }}&exclude={{ 1 if exclude else 0 }}">{{ w_label }}</a>
+        <a class="seg-item{% if days == w_days %} is-active{% endif %}"
+           href="/recommend?days={{ w_days }}">{{ w_label }}</a>
       {% endfor %}
     </div>
-
-    {% if can_write %}
-      <div class="pill-tabs" aria-label="Positive training source">
-        {% for s_val, s_lbl in [('all', 'Starred + Obsidian'), ('starred', 'Starred only'), ('obsidian', 'Obsidian only'), ('browser', 'This Browser')] %}
-          <a class="pill-tab{% if source == s_val %} is-active{% endif %}"
-             href="/recommend?source={{ s_val }}&days={{ days }}&exclude={{ 1 if exclude else 0 }}">{{ s_lbl }}</a>
-        {% endfor %}
-      </div>
-    {% endif %}
-
-    <a class="pill-tab{% if not exclude %} is-active{% endif %}"
-       href="/recommend?source={{ source }}&days={{ days }}&exclude={{ 0 if exclude else 1 }}">
-      {% if exclude %}Hiding already starred{% else %}Including already starred{% endif %}
-    </a>
+    {% set has_profile = rec and ((rec.profile_positive_signals if rec.profile_positive_signals is defined else []) or (rec.profile_negative_signals if rec.profile_negative_signals is defined else [])) %}
+    <button
+      type="button"
+      id="profile-toggle-btn"
+      class="profile-toggle-btn"
+      aria-expanded="false"
+      aria-controls="profile-drawer"
+      {% if not visitor_mode and pos_info is defined %}title="Starred: {{ pos_info.starred_count }} · Obsidian: {{ pos_info.obsidian_count }}"{% endif %}
+      {% if visitor_mode or not has_profile %}hidden{% endif %}
+    >
+      <span class="profile-toggle-label">Interest Profile</span>
+      {% if rec and rec.matched_positives %}
+        <span class="ui-sep" aria-hidden="true"></span>
+        <span class="profile-toggle-meta">learned from {{ rec.matched_positives }} papers</span>
+      {% else %}
+        <span class="ui-sep" aria-hidden="true" hidden></span>
+        <span class="profile-toggle-meta" hidden></span>
+      {% endif %}
+      <svg class="profile-toggle-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.2L8 9.7l3.5-3.5"/></svg>
+    </button>
   </div>
 
   <div id="recommend-results">
@@ -51,9 +55,38 @@
   </div>
 </div>
 
-{% if visitor_mode %}
 <script>
 (function() {
+  var btn = document.getElementById('profile-toggle-btn');
+  function syncProfileBtn() {
+    if (!btn) return;
+    var drawer = document.getElementById('profile-drawer');
+    if (!drawer) {
+      btn.hidden = true;
+      return;
+    }
+    btn.hidden = false;
+    var matched = Number(drawer.getAttribute('data-matched') || '0');
+    var sep = btn.querySelector('.ui-sep');
+    var meta = btn.querySelector('.profile-toggle-meta');
+    if (meta && matched > 0) {
+      meta.textContent = 'learned from ' + matched + ' papers';
+      meta.hidden = false;
+      if (sep) sep.hidden = false;
+    }
+  }
+  if (btn) {
+    btn.addEventListener('click', function() {
+      var drawer = document.getElementById('profile-drawer');
+      if (!drawer) return;
+      var nextOpen = drawer.hidden;
+      drawer.hidden = !nextOpen;
+      btn.classList.toggle('is-active', nextOpen);
+      btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    });
+  }
+  syncProfileBtn();
+  {% if visitor_mode %}
   var pids = window.collectBrowserStarredPids ? window.collectBrowserStarredPids() : [];
   fetch('/api/recommend/cards', {
     method: 'POST',
@@ -61,8 +94,8 @@
     body: JSON.stringify({
       pids: pids,
       days: {{ days }},
-      exclude_positives: {{ 'true' if exclude else 'false' }},
-      limit: 60
+      exclude_positives: true,
+      limit: 30
     })
   }).then(function(r) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -71,12 +104,13 @@
     var box = document.getElementById('recommend-results');
     if (box) {
       box.innerHTML = html;
+      syncProfileBtn();
       if (window.syncCorpusCards) window.syncCorpusCards();
     }
   }).catch(function(err) {
     var box = document.getElementById('recommend-results');
     if (box) box.innerHTML = '<div class="corpus-empty"><p>Failed to compute recommendations: ' + err.message + '</p></div>';
   });
+  {% endif %}
 })();
 </script>
-{% endif %}

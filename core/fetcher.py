@@ -47,7 +47,11 @@ _FULL_FEDERAL_HOLIDAYS_FROM = datetime.date(2026, 10, 1)
 # Abs-page metadata extraction patterns (see arxiv.org/abs/<id> markup).
 _ARXIV_ID_RE = re.compile(r'/abs/([^/?#]+?)(?:v\d+)?/?(?:[?#]|$)')
 _ABS_COMMENTS_RE = re.compile(r'<td class="tablecell comments[^"]*">([^<]+)</td>', re.IGNORECASE)
-_ABS_JREF_RE = re.compile(r'<td class="tablecell jref">([^<]+)</td>', re.IGNORECASE)
+_ABS_JREF_RE = re.compile(
+    r'<td class="tablecell label">\s*Journal(?:&nbsp;|\s)+reference:\s*</td>\s*'
+    r'<td class="tablecell jref">([^<]+)</td>',
+    re.IGNORECASE,
+)
 _ABS_DOI_RE = re.compile(
     r'<td class="tablecell doi">.*?data-doi="([^"]+)"', re.IGNORECASE | re.DOTALL
 )
@@ -294,7 +298,7 @@ def _fetch_html(url: str, timeout: float = 20.0, max_retries: int = 2) -> str:
     ``max_retries`` times with a 1-second backoff; 4xx HTTP responses are
     raised immediately because they do not improve on retry.
     """
-    req = urllib.request.Request(url, headers={'User-Agent': 'arxiv-report/1.0'})
+    req = urllib.request.Request(url, headers={'User-Agent': 'arxiv-lens/1.0'})
     for attempt in range(max_retries + 1):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:

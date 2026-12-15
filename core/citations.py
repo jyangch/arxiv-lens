@@ -64,7 +64,7 @@ def _http_get_json(
     headers: dict[str, str] | None = None,
     provider_label: str = 'SciX',
 ) -> tuple[dict, dict[str, str]]:
-    req_headers = {'User-Agent': 'arxiv-report/1.0'}
+    req_headers = {'User-Agent': 'arxiv-lens/1.0'}
     if headers:
         req_headers.update(headers)
     req = urllib.request.Request(url, headers=req_headers)

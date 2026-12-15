@@ -20,7 +20,7 @@ from core.fragments import (
     save_fragment,
 )
 from core.objects import extract_objects
-from core.pub_status import classify_pub_status, normalize_status_label
+from core.pub_status import classify_pub_status, is_report_number, normalize_status_label
 
 _LISTING_CACHE_RE = re.compile(r'^arxiv_listing_(\d{8})\.json$')
 _WINDOW_CACHE_RE = re.compile(r'^arxiv_\d{8}T\d{4}_(\d{8})T\d{4}\.json$')
@@ -169,14 +169,16 @@ def _upsert_raw_with_conn(
             else str(raw_cats).strip()
         )
         comment = str(paper.get('comment') or '').strip()
-        journal_ref = str(paper.get('journal_ref') or '').strip()
+        raw_jref = str(paper.get('journal_ref') or '').strip()
+        journal_ref = '' if is_report_number(raw_jref) else raw_jref
         doi = str(paper.get('doi') or '').strip()
         raw_status, status_label = classify_pub_status(comment, journal_ref, doi)
         pub_status = 'submitted' if raw_status == 'preprint' else raw_status
         pdf_url = str(paper.get('pdf_url') or '').strip() or f'https://arxiv.org/pdf/{disp_id}'
 
         existing = conn.execute(
-            'SELECT pid, objects_json, title_zh, question_zh, result_zh, has_report, report_date '
+            'SELECT pid, objects_json, title_zh, question_zh, result_zh, '
+            'has_report, report_date, journal_ref '
             'FROM papers WHERE pid = ?',
             (pid,),
         ).fetchone()
@@ -195,6 +197,10 @@ def _upsert_raw_with_conn(
                 if existing['has_report'] or not listing_date
                 else listing_date
             )
+            existing_jref = str(existing['journal_ref'] or '').strip()
+            effective_jref = journal_ref or (
+                '' if is_report_number(existing_jref) else existing_jref
+            )
             conn.execute(
                 """
                 UPDATE papers SET
@@ -204,7 +210,7 @@ def _upsert_raw_with_conn(
                     summary = CASE WHEN ? != '' THEN ? ELSE summary END,
                     categories = CASE WHEN ? != '' THEN ? ELSE categories END,
                     comment = CASE WHEN ? != '' THEN ? ELSE comment END,
-                    journal_ref = CASE WHEN ? != '' THEN ? ELSE journal_ref END,
+                    journal_ref = ?,
                     doi = CASE WHEN ? != '' THEN ? ELSE doi END,
                     pub_status = ?, status_label = ?,
                     url = CASE WHEN ? != '' THEN ? ELSE url END,
@@ -227,8 +233,7 @@ def _upsert_raw_with_conn(
                     categories,
                     comment,
                     comment,
-                    journal_ref,
-                    journal_ref,
+                    effective_jref,
                     doi,
                     doi,
                     pub_status,
@@ -290,7 +295,8 @@ def _apply_digest_with_conn(
         if not pid:
             continue
         existing = conn.execute(
-            'SELECT pid, title, summary, authors, pub_status, status_label, url '
+            'SELECT pid, title, summary, authors, comment, journal_ref, doi, '
+            'pub_status, status_label, url '
             'FROM papers WHERE pid = ?',
             (pid,),
         ).fetchone()
@@ -304,11 +310,27 @@ def _apply_digest_with_conn(
         disp_id = item['arxiv_id'] or pid
         version = _parse_version(disp_id)
 
-        pub_status = item['status']
-        status_label = normalize_status_label(item['status_label'])
-        if existing and not status_label and existing['status_label']:
-            pub_status = existing['pub_status']
-            status_label = normalize_status_label(existing['status_label'])
+        has_arxiv_meta = bool(
+            existing
+            and (
+                (existing['comment'] or '').strip()
+                or (existing['journal_ref'] or '').strip()
+                or (existing['doi'] or '').strip()
+            )
+        )
+        if has_arxiv_meta:
+            raw_st, status_label = classify_pub_status(
+                existing['comment'] or '',
+                existing['journal_ref'] or '',
+                existing['doi'] or '',
+            )
+            pub_status = 'submitted' if raw_st == 'preprint' else raw_st
+        else:
+            pub_status = item['status']
+            status_label = normalize_status_label(item['status_label'])
+            if existing and not status_label and existing['status_label']:
+                pub_status = existing['pub_status']
+                status_label = normalize_status_label(existing['status_label'])
 
         question_en = item.get('question_en', '')
         method_en = item.get('method_en', '')
@@ -357,8 +379,8 @@ def _apply_digest_with_conn(
                     topics_json = ?,
                     topic_slugs_json = ?,
                     objects_json = ?,
-                    pub_status = CASE WHEN ? != '' THEN ? ELSE pub_status END,
-                    status_label = CASE WHEN ? != '' THEN ? ELSE status_label END,
+                    pub_status = ?,
+                    status_label = ?,
                     is_highlight = ?,
                     highlight_zh = ?,
                     highlight_en = ?,
@@ -389,9 +411,7 @@ def _apply_digest_with_conn(
                     topics_json,
                     slugs_json,
                     objects_json,
-                    status_label,
                     pub_status,
-                    status_label,
                     status_label,
                     item['is_highlight'],
                     item['highlight_zh'],
@@ -632,6 +652,85 @@ def corpus_stats(db_path: str | None = None) -> dict:
         'topic_counts': dict(sorted(topic_counts.items(), key=lambda kv: kv[1], reverse=True)),
         'method_counts': {r['method_tag']: int(r['c']) for r in method_rows},
     }
+
+
+def get_status_map(
+    pids: list[str],
+    db_path: str | None = None,
+) -> dict[str, tuple[str, str]]:
+    """Return ``{pid: (pub_status, status_label)}`` for requested arXiv IDs."""
+    clean_pids = [p for p in dict.fromkeys(pids) if p]
+    if not clean_pids:
+        return {}
+    path = db_path or default_db_path()
+    if not os.path.exists(path):
+        return {}
+    placeholders = ','.join('?' for _ in clean_pids)
+    with closing(connect(path)) as conn:
+        rows = conn.execute(
+            f'SELECT pid, pub_status, status_label FROM papers WHERE pid IN ({placeholders})',
+            clean_pids,
+        ).fetchall()
+    return {
+        str(r['pid']): (
+            str(r['pub_status'] or 'submitted'),
+            normalize_status_label(str(r['status_label'] or '')),
+        )
+        for r in rows
+    }
+
+
+def refresh_pub_statuses(db_path: str | None = None) -> dict[str, int]:
+    """Recompute canonical publication status for all rows in SQLite.
+
+    Strips mis-scraped institutional report numbers from ``journal_ref``,
+    reclassifies every paper with arXiv metadata via ``classify_pub_status``,
+    and normalizes legacy cacheless labels.
+
+    Args:
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        Dict with ``total``, ``updated``, and ``report_refs_cleared`` counts.
+    """
+    path = db_path or default_db_path()
+    updated = 0
+    cleared = 0
+    with closing(connect(path)) as conn:
+        rows = conn.execute(
+            'SELECT pid, comment, journal_ref, doi, pub_status, status_label FROM papers'
+        ).fetchall()
+        now_ts = time.time()
+        with conn:
+            for r in rows:
+                cmt = str(r['comment'] or '').strip()
+                raw_jref = str(r['journal_ref'] or '').strip()
+                doi_s = str(r['doi'] or '').strip()
+                if raw_jref and is_report_number(raw_jref):
+                    clean_jref = ''
+                    cleared += 1
+                else:
+                    clean_jref = raw_jref
+
+                if cmt or clean_jref or doi_s or raw_jref:
+                    raw_st, new_label = classify_pub_status(cmt, clean_jref, doi_s)
+                    new_status = 'submitted' if raw_st == 'preprint' else raw_st
+                else:
+                    new_status = str(r['pub_status'] or 'submitted')
+                    new_label = normalize_status_label(str(r['status_label'] or ''))
+
+                if (
+                    clean_jref != raw_jref
+                    or new_status != (r['pub_status'] or '')
+                    or new_label != (r['status_label'] or '')
+                ):
+                    conn.execute(
+                        'UPDATE papers SET journal_ref = ?, pub_status = ?, '
+                        'status_label = ?, updated_ts = ? WHERE pid = ?',
+                        (clean_jref, new_status, new_label, now_ts, r['pid']),
+                    )
+                    updated += 1
+    return {'total': len(rows), 'updated': updated, 'report_refs_cleared': cleared}
 
 
 def migrate_all_fragments(

@@ -1,4 +1,4 @@
-"""FastAPI web UI for the arxiv_report daily report generator."""
+"""FastAPI web UI for arXiv Lens."""
 
 import asyncio
 from contextlib import closing, suppress
@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import re
+import sqlite3
 import threading
 import time
 import uuid
@@ -27,6 +28,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from core import citations, corpus, obsidian, paper_state, rollups, sanity
+from core.citations import scix_abs_url
 from core.config import (
     ALLOWED_NETS,
     CLAUDE_BACKEND,
@@ -45,9 +47,12 @@ from core.fetcher import (
     describe_empty_window,
     fetch_arxiv_papers,
 )
+from core.fragments import bare_arxiv_id
+from core.objects import extract_objects
 from core.providers import generate_report
+from core.pub_status import normalize_status_label
 from core.render import REPORTS_DIR, STARRED_REPORT, save_html
-from core.topics import TOPICS
+from core.topics import TOPICS, reclassify_paper_topics
 
 _DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 _REPORT_FILENAME_RE = re.compile(r'arXiv_astro_ph_HE_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
@@ -113,7 +118,7 @@ _NO_STORE_HEADERS = {
 _PAPER_STATE_JS = os.path.join('static', 'paper_state.js')
 
 
-def _raw_html_response(path: str, can_write: bool = True) -> HTMLResponse:
+def _raw_html_response(path: str, can_write: bool = True, extra_head: str = '') -> HTMLResponse:
     """Serve generated HTML without browser caching stale iframe content.
 
     The paper-state sync script is injected at the top of ``<head>`` so it
@@ -124,12 +129,124 @@ def _raw_html_response(path: str, can_write: bool = True) -> HTMLResponse:
         html = f.read()
     guard = f'<script>window.__ARXIV_CAN_WRITE__ = {"true" if can_write else "false"};</script>'
     tag = (
-        f'{guard}<script src="/static/paper_state.js?v={_file_version(_PAPER_STATE_JS)}"></script>'
+        f'{guard}{extra_head}'
+        f'<script src="/static/paper_state.js?v={_file_version(_PAPER_STATE_JS)}"></script>'
     )
     html, n = re.subn(r'<head[^>]*>', lambda m: m.group(0) + tag, html, count=1)
     if n == 0:
         html = tag + html
     return HTMLResponse(html, headers=_NO_STORE_HEADERS)
+
+
+def _load_starred_meta_map() -> dict[str, dict]:
+    """Build bare-PID -> tag metadata map for currently flagged papers.
+
+    Backfills historical starred paper snapshots that predate storing topics,
+    celestial objects, and SciX citation links inside ``localStorage``,
+    reading from SQLite first and falling back to rule-based extraction.
+    """
+    state = paper_state.load_state(paper_state.STATE_PATH)
+    snaps_by_pid: dict[str, dict] = {}
+    for key, val in state.items():
+        if val != '1':
+            continue
+        base, sep, kind = key.rpartition(':')
+        if not sep or kind not in paper_state.FLAG_KINDS:
+            continue
+        raw_snap = state.get(f'{base}:paper')
+        if not raw_snap:
+            continue
+        try:
+            snap = json.loads(raw_snap)
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(snap, dict):
+            continue
+        pid = bare_arxiv_id(str(snap.get('arxivId') or ''))
+        if pid:
+            snaps_by_pid[pid] = snap
+
+    if not snaps_by_pid:
+        return {}
+
+    meta_map: dict[str, dict] = {}
+    db_path = corpus.default_db_path()
+    if os.path.exists(db_path):
+        pids = list(snaps_by_pid)
+        placeholders = ','.join('?' for _ in pids)
+        with (
+            suppress(sqlite3.Error, OSError),
+            closing(sqlite3.connect(db_path, timeout=5.0)) as conn,
+        ):
+            rows = conn.execute(
+                f'SELECT p.pid, p.topic_slugs_json, p.objects_json, '
+                f'p.pub_status, p.status_label, '
+                f'c.bibcode, c.citation_count, c.source '
+                f'FROM papers p LEFT JOIN citations c ON c.pid = p.pid '
+                f'WHERE p.pid IN ({placeholders})',
+                pids,
+            ).fetchall()
+            for (
+                pid,
+                raw_slugs,
+                raw_objs,
+                pub_status,
+                status_label,
+                bibcode,
+                cite_count,
+                cite_source,
+            ) in rows:
+                try:
+                    slugs = json.loads(raw_slugs or '[]')
+                except (ValueError, TypeError):
+                    slugs = []
+                try:
+                    objs = json.loads(raw_objs or '[]')
+                except (ValueError, TypeError):
+                    objs = []
+                clean_pid = str(pid)
+                meta_map[clean_pid] = {
+                    'topics': [str(s) for s in slugs if isinstance(s, str)]
+                    if isinstance(slugs, list)
+                    else [],
+                    'objects': [str(o) for o in objs if isinstance(o, str)]
+                    if isinstance(objs, list)
+                    else [],
+                    'status': str(pub_status or 'submitted'),
+                    'status_label': normalize_status_label(str(status_label or '')),
+                    'scix_url': scix_abs_url(clean_pid, str(bibcode or '')),
+                    'citation_count': int(cite_count or 0),
+                    'cite_source': str(cite_source or 'scix'),
+                }
+
+    for pid, snap in snaps_by_pid.items():
+        entry = meta_map.setdefault(
+            pid,
+            {
+                'topics': [],
+                'objects': [],
+                'scix_url': scix_abs_url(pid, ''),
+                'citation_count': 0,
+                'cite_source': 'scix',
+            },
+        )
+        zh_text = ' '.join(
+            str(snap.get(k) or '') for k in ('titleZh', 'question', 'method', 'result')
+        )
+        en_text = ' '.join(
+            str(snap.get(k) or '') for k in ('titleEn', 'questionEn', 'methodEn', 'resultEn')
+        )
+        if not entry['topics']:
+            entry['topics'] = reclassify_paper_topics(
+                [],
+                title=str(snap.get('titleEn') or ''),
+                method_tag=str(snap.get('methodTag') or ''),
+                zh_text=zh_text,
+            )
+        if not entry['objects']:
+            entry['objects'] = extract_objects(f'{en_text} {zh_text}')
+
+    return meta_map
 
 
 def _arxiv_cooldown_remaining() -> int:
@@ -358,6 +475,7 @@ def _build_nav_context(
 
     current_key = ''
     current_label = ''
+    current_label_sub = ''
     current_count = 0
     prev_href = ''
     next_href = ''
@@ -367,11 +485,10 @@ def _build_nav_context(
     if nav_mode == 'day':
         current_key = selected_date.isoformat() if selected_date else latest_day
         if current_key:
-            try:
+            current_label = current_key
+            with suppress(ValueError):
                 dt = datetime.date.fromisoformat(current_key)
-                current_label = f'{current_key} · {dt:%a}'
-            except ValueError:
-                current_label = current_key
+                current_label_sub = f'{dt:%a}'
             dinfo = days_map.get(current_key)
             if dinfo:
                 current_count = int(dinfo.get('count') or dinfo.get('total') or 0)
@@ -403,6 +520,8 @@ def _build_nav_context(
                 next_href = f'/summary/{nav_mode}/{order[idx - 1]}'
         if latest_map[nav_mode] and current_key != latest_map[nav_mode]:
             latest_href = f'/summary/{nav_mode}/{latest_map[nav_mode]}'
+        if current_key:
+            standalone_href = f'/summary/{nav_mode}/{current_key}/raw'
     else:
         tool_titles = {
             'search': 'Search Corpus',
@@ -420,6 +539,7 @@ def _build_nav_context(
         'active_nav': active_nav,
         'current_key': current_key,
         'current_label': current_label,
+        'current_label_sub': current_label_sub,
         'current_count': current_count,
         'prev_href': prev_href,
         'next_href': next_href,
@@ -615,7 +735,14 @@ def starred_raw(request: Request) -> HTMLResponse:
         from core.render import _write_starred_html
 
         _write_starred_html(provider='local')
-    return _raw_html_response(path, can_write=_can_write(request))
+    can_write = _can_write(request)
+    extra_head = ''
+    if can_write:
+        meta_map = _load_starred_meta_map()
+        if meta_map:
+            payload = json.dumps(meta_map, ensure_ascii=False).replace('</', '<\\/')
+            extra_head = f'<script>window.__ARXIV_STARRED_META__ = {payload};</script>'
+    return _raw_html_response(path, can_write=can_write, extra_head=extra_head)
 
 
 @app.get('/api/session')
@@ -748,19 +875,17 @@ class RecommendRequest(BaseModel):
     pids: list[str] = []
     days: int = 30
     exclude_positives: bool = True
-    limit: int = 60
+    limit: int = 30
 
 
 @app.get('/recommend', response_class=HTMLResponse)
 def recommend_page(
     request: Request,
-    source: str = 'all',
     days: int = 30,
-    exclude: int = 1,
 ) -> HTMLResponse:
-    """Personalized LinearSVC recommendation feed."""
+    """Personalized LinearSVC recommendation feed for unseen papers."""
     can_write = _can_write(request)
-    visitor_mode = (not can_write) or source == 'browser'
+    visitor_mode = not can_write
     if visitor_mode:
         pos_info = {
             'source': 'browser',
@@ -770,21 +895,19 @@ def recommend_page(
         }
         rec = None
     else:
-        pos_info = sanity.collect_owner_positives(source=source)
+        pos_info = sanity.collect_owner_positives(source='all')
         rec = sanity.recommend_papers(
             pos_info['selected'],
-            source=pos_info['source'],
+            source='all',
             days=days,
-            exclude_positives=bool(exclude),
-            limit=60,
+            exclude_positives=True,
+            limit=30,
         )
     main = _render_partial(
         'partials/recommend_panel.html',
         visitor_mode=visitor_mode,
         can_write=can_write,
-        source=pos_info['source'],
         days=days,
-        exclude=bool(exclude),
         pos_info=pos_info,
         rec=rec,
     )
@@ -835,6 +958,32 @@ def summary_page(request: Request, kind: str = 'month', key: str = '') -> HTMLRe
         page_title=title,
         rollup_kind=kind,
         rollup_key=data['key'],
+    )
+
+
+@app.get('/summary/{kind}/{key}/raw', response_class=HTMLResponse)
+def summary_raw(request: Request, kind: str, key: str) -> HTMLResponse:
+    """Render a standalone week, month, or year rollup document without app chrome."""
+    if kind not in ('week', 'month', 'year'):
+        raise HTTPException(status_code=400, detail='Invalid rollup period kind')
+    data = rollups.build_rollup(kind=kind, key=key)
+    title = (
+        f'{data["label"]} · {kind.title()} Rollup'
+        if data.get('label')
+        else f'{kind.title()} Rollup'
+    )
+    return templates.TemplateResponse(
+        request=request,
+        name='standalone_rollup.html',
+        context={
+            'rollup': data,
+            'page_title': title,
+            'standalone_rollup': True,
+            'can_write': _can_write(request),
+            'paper_state_v': _file_version(_PAPER_STATE_JS),
+            'ui_shell_v': _file_version(os.path.join('static', 'ui_shell.js')),
+        },
+        headers=_NO_STORE_HEADERS,
     )
 
 

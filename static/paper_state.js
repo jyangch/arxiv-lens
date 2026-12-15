@@ -50,12 +50,14 @@
         });
     }
 
-    function pullJsonSync(url) {
-        var xhr = new XMLHttpRequest();
-        xhr.open('GET', url, false);
-        xhr.send();
-        if (xhr.status !== 200) throw new Error('HTTP ' + xhr.status);
-        return JSON.parse(xhr.responseText);
+    function fetchJson(url) {
+        if (typeof fetch !== 'function') {
+            return Promise.reject(new Error('fetch unavailable'));
+        }
+        return fetch(url, { cache: 'no-store' }).then(function(resp) {
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.json();
+        });
     }
 
     function localKeys() {
@@ -67,46 +69,53 @@
         return keys;
     }
 
-    var server = null;
-    if (CAN_WRITE) {
+    window.__OBSIDIAN_SAVED_IDS__ = [];
+
+    function notifySyncReady() {
         try {
-            server = pullJsonSync(ENDPOINT);
-        } catch (err) {
-            console.warn('paper state pull failed; using browser state only', err);
-        }
+            if (typeof document !== 'undefined' && document.dispatchEvent) {
+                document.dispatchEvent(new CustomEvent('paper-state-change'));
+            }
+        } catch (_err) {}
     }
 
-    var savedObsidianIds = [];
     if (CAN_WRITE) {
-        try {
-            var savedPayload = pullJsonSync(OBSIDIAN_SAVED_ENDPOINT);
+        Promise.all([
+            fetchJson(ENDPOINT).catch(function(err) {
+                console.warn('paper state pull failed; using browser state only', err);
+                return null;
+            }),
+            fetchJson(OBSIDIAN_SAVED_ENDPOINT).catch(function(err) {
+                console.warn('obsidian saved-id pull failed', err);
+                return null;
+            })
+        ]).then(function(results) {
+            var server = results[0];
+            var savedPayload = results[1];
             if (savedPayload && Array.isArray(savedPayload.arxiv_ids)) {
-                savedObsidianIds = savedPayload.arxiv_ids;
+                window.__OBSIDIAN_SAVED_IDS__ = savedPayload.arxiv_ids;
             }
-        } catch (err) {
-            console.warn('obsidian saved-id pull failed', err);
-        }
-    }
-    window.__OBSIDIAN_SAVED_IDS__ = savedObsidianIds;
-
-    if (server) {
-        var migrated = storage.getItem(MIGRATED_KEY) === '1';
-        var upload = {};
-        localKeys().forEach(function(key) {
-            if (!isFlagKey(key) || Object.prototype.hasOwnProperty.call(server, key)) return;
-            if (!migrated && storage.getItem(key) === '1') {
-                upload[key] = '1';
-                var paper = storage.getItem(baseOf(key) + ':paper');
-                if (paper) upload[baseOf(key) + ':paper'] = paper;
-            } else {
-                rawRemoveItem.call(storage, key);
+            if (server) {
+                var migrated = storage.getItem(MIGRATED_KEY) === '1';
+                var upload = {};
+                localKeys().forEach(function(key) {
+                    if (!isFlagKey(key) || Object.prototype.hasOwnProperty.call(server, key)) return;
+                    if (!migrated && storage.getItem(key) === '1') {
+                        upload[key] = '1';
+                        var paper = storage.getItem(baseOf(key) + ':paper');
+                        if (paper) upload[baseOf(key) + ':paper'] = paper;
+                    } else {
+                        rawRemoveItem.call(storage, key);
+                    }
+                });
+                Object.keys(server).forEach(function(key) {
+                    rawSetItem.call(storage, key, server[key]);
+                });
+                if (Object.keys(upload).length) post(upload, []);
+                rawSetItem.call(storage, MIGRATED_KEY, '1');
             }
+            notifySyncReady();
         });
-        Object.keys(server).forEach(function(key) {
-            rawSetItem.call(storage, key, server[key]);
-        });
-        if (Object.keys(upload).length) post(upload, []);
-        rawSetItem.call(storage, MIGRATED_KEY, '1');
     }
 
     proto.setItem = function(key, value) {
@@ -260,11 +269,20 @@
         return lines.join('\n') + '\n';
     }
 
+    var CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
+
+    function notifyUser(msg, kind) {
+        if (window.ArxivUI && typeof window.ArxivUI.toast === 'function') {
+            window.ArxivUI.toast(msg, { kind: kind || 'info' });
+        }
+    }
+
     function copyWithFeedback(text, btn) {
         var finish = function() {
             var old = btn.innerHTML;
-            btn.textContent = '✓';
-            setTimeout(function() { btn.innerHTML = old; }, 1600);
+            btn.innerHTML = CHECK_SVG;
+            notifyUser('Copied Markdown', 'success');
+            setTimeout(function() { btn.innerHTML = old; }, 1500);
         };
         var fallback = function() {
             var area = document.createElement('textarea');
@@ -323,52 +341,67 @@
                     if (id) storage.setItem(UNMARKED_PREFIX + id, '1');
                     syncLegacyCard(item);
                     document.dispatchEvent(new CustomEvent('paper-state-change'));
+                    notifyUser('Removed Obsidian mark', 'info');
                     return;
                 }
-                var note = prompt('Optional personal note:');
-                if (note === null) return;
-                fetch(OBSIDIAN_SAVE_ENDPOINT, {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        arxiv_id: id,
-                        url: data.url,
-                        title_en: data.titleEn,
-                        title_zh: data.titleZh,
-                        authors: data.authors,
-                        question: data.question,
-                        method: data.method,
-                        method_tag: data.methodTag,
-                        result: data.result,
-                        caveat: data.caveat,
-                        paper_status: data.status,
-                        report_date: data.reportDate,
-                        note: note
-                    })
-                }).then(function(resp) {
-                    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                    return resp.json();
-                }).then(function() {
-                    if (id) {
-                        storage.removeItem(UNMARKED_PREFIX + id);
-                        if (Array.isArray(window.__OBSIDIAN_SAVED_IDS__) && window.__OBSIDIAN_SAVED_IDS__.indexOf(id) === -1) {
-                            window.__OBSIDIAN_SAVED_IDS__.push(id);
+                var runLegacySave = function(note) {
+                    fetch(OBSIDIAN_SAVE_ENDPOINT, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            arxiv_id: id,
+                            url: data.url,
+                            title_en: data.titleEn,
+                            title_zh: data.titleZh,
+                            authors: data.authors,
+                            question: data.question,
+                            method: data.method,
+                            method_tag: data.methodTag,
+                            result: data.result,
+                            caveat: data.caveat,
+                            paper_status: data.status,
+                            report_date: data.reportDate,
+                            note: note || ''
+                        })
+                    }).then(function(resp) {
+                        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                        return resp.json();
+                    }).then(function() {
+                        if (id) {
+                            storage.removeItem(UNMARKED_PREFIX + id);
+                            if (Array.isArray(window.__OBSIDIAN_SAVED_IDS__) && window.__OBSIDIAN_SAVED_IDS__.indexOf(id) === -1) {
+                                window.__OBSIDIAN_SAVED_IDS__.push(id);
+                            }
                         }
-                    }
-                    storage.setItem(base + ':obsidian', '1');
-                    syncLegacyCard(item);
-                    document.dispatchEvent(new CustomEvent('paper-state-change'));
-                    var oldHtml = craftBtn.innerHTML;
-                    craftBtn.textContent = '✓';
-                    craftBtn.title = 'Saved to Obsidian';
-                    setTimeout(function() {
-                        craftBtn.innerHTML = oldHtml;
+                        storage.setItem(base + ':obsidian', '1');
                         syncLegacyCard(item);
-                    }, 1600);
-                }).catch(function(err) {
-                    console.error('Failed to save Obsidian note', err);
-                    alert('Failed to save to Obsidian: ' + err.message);
-                });
+                        document.dispatchEvent(new CustomEvent('paper-state-change'));
+                        notifyUser('Saved to Obsidian', 'success');
+                        var oldHtml = craftBtn.innerHTML;
+                        craftBtn.innerHTML = CHECK_SVG;
+                        craftBtn.title = 'Saved to Obsidian';
+                        setTimeout(function() {
+                            craftBtn.innerHTML = oldHtml;
+                            syncLegacyCard(item);
+                        }, 1500);
+                    }).catch(function(err) {
+                        console.error('Failed to save Obsidian note', err);
+                        notifyUser('Failed to save to Obsidian: ' + err.message, 'error');
+                    });
+                };
+                if (window.ArxivUI && typeof window.ArxivUI.openNotePopover === 'function') {
+                    window.ArxivUI.openNotePopover(craftBtn, {
+                        title: 'Save to Obsidian',
+                        submitLabel: 'Save',
+                        secondaryLabel: 'Copy w/ note',
+                        onSubmit: runLegacySave,
+                        onSecondary: function(note) {
+                            copyWithFeedback(formatObsidianMarkdown(data, note), craftBtn);
+                        }
+                    });
+                } else {
+                    runLegacySave('');
+                }
                 return;
             }
 
@@ -378,9 +411,7 @@
                 if (!card || !card.querySelector('.craft-save-btn')) return;
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                var copyNote = prompt('Optional personal note:');
-                if (copyNote === null) return;
-                copyWithFeedback(formatObsidianMarkdown(scrapeCardData(card), copyNote), copyBtn);
+                copyWithFeedback(formatObsidianMarkdown(scrapeCardData(card), ''), copyBtn);
             }
         }, true);
     }

@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{% block title %}{% if page_title %}{{ page_title }} · {% endif %}arXiv astro-ph.HE Digest{% endblock %}</title>
+  <meta name="color-scheme" content="light dark" />
+  <title>{% block title %}{% if page_title %}{{ page_title }} · {% endif %}arXiv Lens{% endblock %}</title>
   <script>
     (function() {
       try {
@@ -12,10 +13,12 @@
       } catch (_e) {
         document.documentElement.dataset.lang = 'zh';
       }
+      var meta = document.querySelector('meta[name="color-scheme"]');
       try {
         var t = localStorage.getItem('arxiv-report:theme');
         if (t === 'light' || t === 'dark') {
           document.documentElement.dataset.theme = t;
+          if (meta) meta.setAttribute('content', t);
           return;
         }
       } catch (_e) {}
@@ -26,12 +29,13 @@
       }
     })();
   </script>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Outfit:wght@300..700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
+        href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Outfit:wght@400..600&display=swap" />
   <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=52" />
+  <link rel="stylesheet" href="/static/style.css?v=74" />
   <script>
     window.__ARXIV_CAN_WRITE__ = {{ 'true' if can_write is not defined or can_write else 'false' }};
     window.__ARXIV_NAV__ = {{ nav_json|safe if nav_json is defined else '{}' }};
@@ -41,29 +45,46 @@
   {% block head %}{% endblock %}
 </head>
 <body class="shell-topbar">
+  <div class="site-chrome">
   <header class="site-topbar">
     <div class="topbar-inner">
       <div class="topbar-left">
-        <a class="brand-link" href="/">
-          <svg class="brand-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-            <svg x="1" y="0" width="44" height="59" viewBox="0 0 74.492 100.25">
-              <g class="logo-mark">
-                <path d="M586.72,255.616a3.377,3.377,0,0,1,.448.031,5.917,5.917,0,0,1,3.581,2.79c.454,1.116.314,2.023-1.315,4.141L563.168,293.6l-8.558-10.047,29.348-26.616a4.406,4.406,0,0,1,2.762-1.321m0-1.5a5.766,5.766,0,0,0-3.69,1.643l-.041.032-.038.035L553.6,282.442l-1.077.977.943,1.107,8.558,10.047,1.145,1.344,1.141-1.348,26.267-31.022.022-.027.022-.028c1.574-2.046,2.327-3.622,1.516-5.619a7.309,7.309,0,0,0-4.779-3.714,5.083,5.083,0,0,0-.64-.043Z" transform="translate(-526.086 -245.559)"/>
-                <path d="M553.423,284.593l8.977,10.558L597.911,337.9c.873,1.093,1.419,2.186,1.047,3.418a4.092,4.092,0,0,1-2.721,2.837,3.557,3.557,0,0,1-1.045.159,4,4,0,0,1-2.687-1.124L548.01,300.808c-3.5-3.5-2.971-8.151.436-11.558l4.977-4.657m.124-2.17L552.4,283.5l-4.976,4.656c-4.192,4.191-4.372,9.816-.473,13.714l44.521,42.4a5.485,5.485,0,0,0,3.722,1.538,5.1,5.1,0,0,0,1.483-.224,5.59,5.59,0,0,0,3.719-3.838,5.176,5.176,0,0,0-1.31-4.788l-35.53-42.767-8.988-10.571-1.019-1.2Z" transform="translate(-526.086 -245.559)"/>
-                <path d="M562.4,295.151l9.556,11.5,5.761-5.356a7.926,7.926,0,0,0,.041-11.743l-43.7-41.923s-1.671-2.029-3.437-2.071a4.49,4.49,0,0,0-4.23,2.718c-.688,1.651-.194,2.809,1.315,4.97l29.306,35.565Z" transform="translate(-526.086 -245.559)"/>
-                <path d="M553.7,306.223l-17.116,21.024c-1.255,1.337-2.032,3.683-1.331,5.367a4.587,4.587,0,0,0,4.287,2.841,4.087,4.087,0,0,0,3.082-1.523l20.328-18.9Z" transform="translate(-526.086 -245.559)"/>
+        <a class="brand-link" href="/" aria-label="arXiv Lens">
+          <svg class="brand-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="jet-bg" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#226cc7" />
+                <stop offset="100%" stop-color="#134585" />
+              </linearGradient>
+              <linearGradient id="jet-up" x1="16" y1="15" x2="16" y2="3.5" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98" />
+                <stop offset="55%" stop-color="#dbeafe" stop-opacity="0.72" />
+                <stop offset="100%" stop-color="#93c5fd" stop-opacity="0.06" />
+              </linearGradient>
+              <linearGradient id="jet-dn" x1="16" y1="17" x2="16" y2="28.5" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.82" />
+                <stop offset="55%" stop-color="#bfdbfe" stop-opacity="0.48" />
+                <stop offset="100%" stop-color="#93c5fd" stop-opacity="0.04" />
+              </linearGradient>
+              <clipPath id="jet-clip">
+                <rect x="1" y="1" width="30" height="30" rx="8.2" />
+              </clipPath>
+            </defs>
+            <rect x="1" y="1" width="30" height="30" rx="8.2" fill="url(#jet-bg)" />
+            <rect x="1.5" y="1.5" width="29" height="29" rx="7.7" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
+            <g class="logo-mark" clip-path="url(#jet-clip)">
+              <g transform="rotate(-36 16 16)">
+                <path d="M5.8 16 A10.2 3.1 0 0 1 26.2 16" stroke="rgba(255,255,255,0.40)" stroke-width="1.55" stroke-linecap="round" />
+                <path d="M15.15 14.7 Q14.4 9.6 11.4 3.8 L20.6 3.8 Q17.6 9.6 16.85 14.7 Z" fill="url(#jet-up)" />
+                <path d="M15.65 14.5 L14.5 5.2 L17.5 5.2 L16.35 14.5 Z" fill="url(#jet-up)" opacity="0.65" />
+                <path d="M15.15 17.3 Q14.4 22.4 11.4 28.2 L20.6 28.2 Q17.6 22.4 16.85 17.3 Z" fill="url(#jet-dn)" />
+                <circle cx="16" cy="16" r="2.35" fill="#ffffff" />
+                <path d="M5.8 16 A10.2 3.1 0 0 0 26.2 16" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" />
               </g>
-            </svg>
-            <g class="logo-sparkle">
-              <path d="M50,6 C50,14 52,16 60,16 C52,16 50,18 50,26 C50,18 48,16 40,16 C48,16 50,14 50,6 Z" />
-              <path d="M39,27 C39,30.5 40,31.5 43.5,31.5 C40,31.5 39,32.5 39,36 C39,32.5 38,31.5 34.5,31.5 C38,31.5 39,30.5 39,27 Z" />
             </g>
           </svg>
           <span class="brand-text">
-            <span class="brand-kicker" aria-label="ASTRO-PH.HE">
-              <span>A</span><span>S</span><span>T</span><span>R</span><span>O</span><span>-</span><span>P</span><span>H</span><span>.</span><span>H</span><span>E</span>
-            </span>
-            <span class="brand-title"><span class="brand-lead">Daily</span> <span class="brand-accent">Digest</span></span>
+            <span class="brand-title"><span class="brand-lead">arXiv</span> <span class="brand-accent">Lens</span></span>
           </span>
         </a>
 
@@ -100,6 +121,17 @@
       </div>
 
       <div class="topbar-right">
+        <nav class="topbar-links" aria-label="Views">
+          <a class="topbar-pill{% if active_nav == 'recommend' %} is-active{% endif %}" href="/recommend">
+            <svg class="pill-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg>
+            <span>Recommend</span>
+          </a>
+          <a class="topbar-pill{% if active_nav == 'starred' %} is-active{% endif %}" href="/starred">
+            <svg class="pill-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.9-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.9z"/></svg>
+            <span>Starred</span>
+          </a>
+        </nav>
+
         <form class="topbar-search{% if active_nav in ('search', 'similar') %} is-active{% endif %}" action="/search" method="get" role="search">
           <button type="submit" class="search-ico-btn" title="Open corpus search" aria-label="Open corpus search">
             <svg class="search-ico" viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -111,22 +143,11 @@
                  type="search"
                  name="q"
                  value="{{ quick_q|default('') }}"
-                 placeholder="Search corpus, EP, GRB..."
+                 placeholder="Search corpus..."
                  aria-label="Search corpus"
                  autocomplete="off" />
           <kbd class="search-kbd" title="Press / to search">/</kbd>
         </form>
-
-        <nav class="topbar-links" aria-label="Views">
-          <a class="topbar-pill{% if active_nav == 'recommend' %} is-active{% endif %}" href="/recommend">
-            <svg class="pill-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg>
-            <span>Recommend</span>
-          </a>
-          <a class="topbar-pill{% if active_nav == 'starred' %} is-active{% endif %}" href="/starred">
-            <svg class="pill-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.9-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.9z"/></svg>
-            <span>Starred</span>
-          </a>
-        </nav>
 
         <button id="lang-toggle" type="button" class="lang-toggle-btn" title="Switch content language (中文 / EN)" aria-label="Switch content language">
           <span class="lang-opt" data-lang-opt="zh">中</span><span class="lang-opt" data-lang-opt="en">EN</span>
@@ -163,10 +184,13 @@
                 <rect x="3" y="4.2" width="14" height="12.8" rx="2.2" stroke="currentColor" stroke-width="1.5" />
                 <path d="M3 8.2h14M6.8 2.5v2.8M13.2 2.5v2.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
               </svg>
-              <span class="cal-trigger-label">{{ nav.current_label }}</span>
-              {% if nav.current_count %}
-                <span class="cal-trigger-count">{{ nav.current_count }}</span>
-              {% endif %}
+              <span class="cal-trigger-label">
+                <span>{{ nav.current_label }}</span>
+                {% if nav.current_label_sub %}
+                  <span class="ui-sep" aria-hidden="true"></span>
+                  <span class="cal-trigger-sub">{{ nav.current_label_sub }}</span>
+                {% endif %}
+              </span>
               <svg class="cal-caret-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
             <div id="cal-popover" class="cal-popover" hidden role="dialog" aria-label="Calendar navigator"></div>
@@ -183,24 +207,40 @@
           {% if nav.latest_href %}
             <a class="nav-latest-btn" href="{{ nav.latest_href }}">Latest</a>
           {% endif %}
-          {% if nav.standalone_href %}
-            <a class="nav-standalone-link" href="{{ nav.standalone_href }}" target="_blank" rel="noopener noreferrer">Standalone ↗</a>
-          {% endif %}
         {% endif %}
       </div>
 
-      <div id="controls"
-           hx-get="/controls?active={{ selected_date.isoformat() if selected_date else '' }}"
-           hx-trigger="every 30s, generate-done from:body"
-           hx-swap="innerHTML">
-        {{ controls_html|safe }}
+      <div class="subbar-right">
+        {% if nav is defined and nav.standalone_href %}
+          <a class="nav-standalone-link" href="{{ nav.standalone_href }}" target="_blank" rel="noopener noreferrer">
+            <svg class="standalone-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
+            <span>Standalone</span>
+          </a>
+        {% endif %}
+
+        <div id="controls"
+             hx-get="/controls?active={{ selected_date.isoformat() if selected_date else '' }}"
+             hx-trigger="every 30s, generate-done from:body"
+             hx-swap="innerHTML">
+          {{ controls_html|safe }}
+        </div>
       </div>
     </div>
+  </div>
   </div>
 
   <main id="main-area">
     {% block main %}{% endblock %}
   </main>
+
+  <dialog id="confirm-dialog" class="ui-confirm-dialog" closedby="any" aria-labelledby="confirm-dialog-title">
+    <h1 id="confirm-dialog-title" class="ui-dialog-title">Confirm action</h1>
+    <p id="confirm-dialog-body" class="ui-dialog-body"></p>
+    <form method="dialog" class="ui-dialog-actions">
+      <button id="confirm-dialog-cancel" type="submit" value="cancel" class="ui-note-btn" autofocus>Cancel</button>
+      <button id="confirm-dialog-ok" type="submit" value="confirm" class="ui-note-btn ui-note-btn-primary">Confirm</button>
+    </form>
+  </dialog>
 
   <script>
   (function() {
@@ -364,44 +404,86 @@
           localStorage.removeItem(oBase + ':obsidian');
           if (oid) localStorage.setItem(UNMARKED_PREFIX + oid, '1');
           window.syncCorpusCards();
+          if (window.ArxivUI) window.ArxivUI.toast('Removed Obsidian mark', { kind: 'info' });
           return;
         }
-        var note = prompt('Optional personal note:');
-        if (note === null) return;
-        fetch('/api/obsidian/save', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            arxiv_id: oid,
-            url: oData.url || '',
-            title_en: oData.titleEn || '',
-            title_zh: oData.titleZh || '',
-            authors: oData.authors || '',
-            question: oData.question || '',
-            method: oData.method || '',
-            method_tag: oData.methodTag || '',
-            result: oData.result || '',
-            caveat: oData.caveat || '',
-            paper_status: oData.status || 'submitted',
-            report_date: oData.reportDate || '',
-            note: note
-          })
-        }).then(function(r) {
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          return r.json();
-        }).then(function() {
-          if (oid) {
-            localStorage.removeItem(UNMARKED_PREFIX + oid);
-            if (Array.isArray(window.__OBSIDIAN_SAVED_IDS__) && window.__OBSIDIAN_SAVED_IDS__.indexOf(oid) === -1) {
-              window.__OBSIDIAN_SAVED_IDS__.push(oid);
-            }
+        var copyTextWithBtn = function(mdText, targetBtn) {
+          var oldHtml = targetBtn.innerHTML;
+          var done = function() {
+            targetBtn.innerHTML = ICONS.check;
+            if (window.ArxivUI) window.ArxivUI.toast('Copied Markdown', { kind: 'success' });
+            setTimeout(function() { targetBtn.innerHTML = oldHtml; window.syncCorpusCards(); }, 1500);
+          };
+          if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(mdText).then(done).catch(function() {
+              var ta = document.createElement('textarea');
+              ta.value = mdText;
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand('copy');
+              ta.remove();
+              done();
+            });
+          } else {
+            var ta2 = document.createElement('textarea');
+            ta2.value = mdText;
+            document.body.appendChild(ta2);
+            ta2.select();
+            document.execCommand('copy');
+            ta2.remove();
+            done();
           }
-          localStorage.setItem(oBase + ':paper', JSON.stringify(snapshotFromData(oData)));
-          localStorage.setItem(oBase + ':obsidian', '1');
-          window.syncCorpusCards();
-        }).catch(function(err) {
-          alert('Failed to save to Obsidian: ' + err.message);
-        });
+        };
+        var saveObsidianNote = function(note) {
+          fetch('/api/obsidian/save', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              arxiv_id: oid,
+              url: oData.url || '',
+              title_en: oData.titleEn || '',
+              title_zh: oData.titleZh || '',
+              authors: oData.authors || '',
+              question: oData.question || '',
+              method: oData.method || '',
+              method_tag: oData.methodTag || '',
+              result: oData.result || '',
+              caveat: oData.caveat || '',
+              paper_status: oData.status || 'submitted',
+              report_date: oData.reportDate || '',
+              note: note || ''
+            })
+          }).then(function(r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+          }).then(function() {
+            if (oid) {
+              localStorage.removeItem(UNMARKED_PREFIX + oid);
+              if (Array.isArray(window.__OBSIDIAN_SAVED_IDS__) && window.__OBSIDIAN_SAVED_IDS__.indexOf(oid) === -1) {
+                window.__OBSIDIAN_SAVED_IDS__.push(oid);
+              }
+            }
+            localStorage.setItem(oBase + ':paper', JSON.stringify(snapshotFromData(oData)));
+            localStorage.setItem(oBase + ':obsidian', '1');
+            window.syncCorpusCards();
+            obsBtn.innerHTML = ICONS.check;
+            if (window.ArxivUI) window.ArxivUI.toast('Saved to Obsidian', { kind: 'success' });
+            setTimeout(function() { window.syncCorpusCards(); }, 1500);
+          }).catch(function(err) {
+            if (window.ArxivUI) window.ArxivUI.toast('Failed to save to Obsidian: ' + err.message, { kind: 'error' });
+          });
+        };
+        if (window.ArxivUI && typeof window.ArxivUI.openNotePopover === 'function') {
+          window.ArxivUI.openNotePopover(obsBtn, {
+            title: 'Save to Obsidian',
+            submitLabel: 'Save',
+            secondaryLabel: 'Copy w/ note',
+            onSubmit: saveObsidianNote,
+            onSecondary: function(note) { copyTextWithBtn(formatMarkdown(oData, note), obsBtn); }
+          });
+        } else {
+          saveObsidianNote('');
+        }
         return;
       }
 
@@ -410,14 +492,22 @@
         var cCard = copyBtn.closest('.corpus-card');
         if (!cCard) return;
         var cData = cardData(cCard);
-        var cNote = prompt('Optional personal note:');
-        if (cNote === null) return;
-        var md = formatMarkdown(cData, cNote);
+        var md = formatMarkdown(cData, '');
         var oldHtml = copyBtn.innerHTML;
+        var finishCopy = function() {
+          copyBtn.innerHTML = ICONS.check;
+          if (window.ArxivUI) window.ArxivUI.toast('Copied Markdown', { kind: 'success' });
+          setTimeout(function() { copyBtn.innerHTML = oldHtml; }, 1500);
+        };
         if (navigator.clipboard && window.isSecureContext) {
-          navigator.clipboard.writeText(md).then(function() {
-            copyBtn.innerHTML = ICONS.check;
-            setTimeout(function() { copyBtn.innerHTML = oldHtml; }, 1400);
+          navigator.clipboard.writeText(md).then(finishCopy).catch(function() {
+            var ta = document.createElement('textarea');
+            ta.value = md;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            finishCopy();
           });
         } else {
           var ta = document.createElement('textarea');
@@ -426,11 +516,12 @@
           ta.select();
           document.execCommand('copy');
           ta.remove();
-          copyBtn.innerHTML = ICONS.check;
-          setTimeout(function() { copyBtn.innerHTML = oldHtml; }, 1400);
+          finishCopy();
         }
       }
     });
+
+    document.addEventListener('paper-state-change', window.syncCorpusCards);
 
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', window.syncCorpusCards);

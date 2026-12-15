@@ -33,14 +33,16 @@ def format_period_label(kind: str, key: str) -> str:
     if kind == 'week':
         try:
             mon, sun = week_date_span(key)
-            return f'{key} ({mon:%b %d} - {sun:%b %d, %Y})'
+            if mon.year != sun.year:
+                return f'{mon:%b} {mon.day}, {mon:%Y} \u2013 {sun:%b} {sun.day}, {sun:%Y}'
+            return f'{mon:%b} {mon.day} \u2013 {sun:%b} {sun.day}, {sun:%Y}'
         except ValueError:
             return key
     if kind == 'month':
         try:
             y_s, m_s = key.split('-')
             d = datetime.date(int(y_s), int(m_s), 1)
-            return f'{key} · {d:%B %Y}'
+            return f'{d:%B %Y}'
         except ValueError:
             return key
     return key

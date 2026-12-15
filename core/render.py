@@ -10,7 +10,7 @@ import re
 from urllib.parse import quote_plus
 
 from core.citations import get_citation_map, scix_abs_url
-from core.corpus import default_db_path
+from core.corpus import default_db_path, get_status_map
 from core.fragments import (
     bare_arxiv_id,
     extract_fragment_from_report_html,
@@ -20,9 +20,21 @@ from core.fragments import (
     parse_fragment,
     save_fragment,
     strip_paper_tags,
+    sync_card_status_badge,
 )
 from core.objects import extract_objects
+from core.pub_status import normalize_status_label
 from core.topics import TOPIC_BY_SLUG, TOPICS, topic_chip_css
+from core.ui_tokens import (
+    FONT_DISPLAY,
+    FONT_MONO,
+    FONT_SANS,
+    FONT_SERIF,
+    GOOGLE_FONTS_HREF,
+    shared_polish_css,
+    ui_overlay_css,
+    ui_overlay_js,
+)
 
 REPORTS_DIR = './reports'
 STARRED_REPORT = 'starred.html'
@@ -33,6 +45,13 @@ _METHOD_TAG_RE = re.compile(
     r'<span class="method-tag">\s*\[?\s*([A-Za-z]+)\s*\]?\s*</span>'
     r'(?:\s*<span class="method-tag">\s*\]\s*</span>|\])?'
 )
+_EXTERNAL_ANCHOR_RE = re.compile(
+    r'<a\b(?P<attrs>[^>]*?\bhref=(?P<q>["\'])(?P<href>https?://[^"\']+)(?P=q)[^>]*)>',
+    re.IGNORECASE,
+)
+_HTTP_ARXIV_RE = re.compile(r'^http://(?:export\.)?arxiv\.org/', re.IGNORECASE)
+_HAS_TARGET_RE = re.compile(r'\btarget\s*=', re.IGNORECASE)
+_HAS_REL_RE = re.compile(r'\brel\s*=', re.IGNORECASE)
 
 
 def normalize_method_tags(html: str) -> str:
@@ -40,110 +59,38 @@ def normalize_method_tags(html: str) -> str:
     return _METHOD_TAG_RE.sub(r'<span class="method-tag">[\1]</span>', html)
 
 
-_GOOGLE_FONTS_HREF = (
-    'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700'
-    '&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600'
-    '&family=Outfit:wght@300..700'
-    '&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap'
-)
+def _normalize_external_links(fragment_html: str) -> str:
+    """Upgrade arXiv HTTP links to HTTPS and ensure external links open in a new tab.
 
-_KICKER_SPARKLE_SVG = (
-    '<svg class="kicker-sparkle" viewBox="0 0 24 24" aria-hidden="true">'
-    '<path d="M12 2C12 9.5 14.5 12 22 12C14.5 12 12 14.5 12 22'
-    'C12 14.5 9.5 12 2 12C9.5 12 12 9.5 12 2Z"/></svg>'
-)
+    Prevents ``arxiv.org`` and other external hosts from navigating inside the
+    embedded report ``<iframe>``, where ``X-Frame-Options`` blocks loading.
+    """
 
+    def _rewrite(match: re.Match[str]) -> str:
+        attrs = match.group('attrs')
+        href = match.group('href')
+        upgraded = _HTTP_ARXIV_RE.sub('https://arxiv.org/', href)
+        if upgraded != href:
+            attrs = attrs.replace(href, upgraded, 1)
+        if not _HAS_TARGET_RE.search(attrs):
+            attrs += ' target="_blank"'
+        if not _HAS_REL_RE.search(attrs):
+            attrs += ' rel="noopener noreferrer"'
+        return f'<a{attrs}>'
 
-def _masthead_title_html(title: str) -> str:
-    """Return the single-line masthead H1 markup with badge and sculpted wordmark."""
-    lead, sep, accent = title.partition(' ')
-    if sep and accent:
-        wordmark = (
-            f'<span class="masthead-wordmark">'
-            f'<span class="masthead-lead">{lead}</span> '
-            f'<span class="masthead-accent">{accent}</span>'
-            f'</span>'
-        )
-    else:
-        wordmark = f'<span class="masthead-wordmark">{title}</span>'
-    return (
-        f'<h1><span class="kicker-inline">{_KICKER_SPARKLE_SVG}ASTRO-PH.HE</span> {wordmark}</h1>'
-    )
+    return _EXTERNAL_ANCHOR_RE.sub(_rewrite, fragment_html)
 
 
-def _masthead_kicker_css(scope: str = '') -> str:
-    """Return light and dark CSS rules for the archive badge and masthead wordmark."""
-    prefix = f'{scope} ' if scope else ''
-    dark_inline = (
-        'background: rgba(104, 166, 248, 0.15);\n'
-        '    border-color: rgba(104, 166, 248, 0.32);\n'
-        '    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), '
-        '0 1px 2px rgba(0, 0, 0, 0.25);\n'
-        '    color: #93c5fd;'
-    )
-    dark_inline_indented = dark_inline.replace('\n    ', '\n        ')
-    return f"""{prefix}.kicker-inline {{
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 10px 5px 8px;
-    border-radius: 7px;
-    background: rgba(24, 88, 168, 0.085);
-    border: 1px solid rgba(24, 88, 168, 0.22);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(15, 23, 42, 0.04);
-    font-family: "JetBrains Mono", "SF Mono", Menlo, monospace;
-    font-size: 11.5px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    line-height: 1;
-    text-transform: uppercase;
-    color: #15498c;
-    white-space: nowrap;
-}}
-{prefix}.kicker-sparkle {{
-    width: 12px;
-    height: 12px;
-    flex-shrink: 0;
-    fill: #1858a8;
-}}
-{prefix}.masthead-wordmark {{
-    display: inline-block;
-    font-family: "Outfit", "Avenir Next", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-    font-weight: 560;
-    letter-spacing: -0.024em;
-    line-height: 1.08;
-}}
-{prefix}.masthead-lead {{
-    font-style: normal;
-    font-weight: 600;
-    color: var(--text);
-}}
-{prefix}.masthead-accent {{
-    font-style: normal;
-    font-weight: 400;
-    letter-spacing: -0.014em;
-    color: #1858a8;
-}}
-:root[data-theme="dark"] {prefix}.kicker-inline {{
-    {dark_inline}
-}}
-:root[data-theme="dark"] {prefix}.kicker-sparkle {{
-    fill: #68a6f8;
-}}
-:root[data-theme="dark"] {prefix}.masthead-accent {{
-    color: #93c5fd;
-}}
-@media (prefers-color-scheme: dark) {{
-    :root:not([data-theme="light"]) {prefix}.kicker-inline {{
-        {dark_inline_indented}
-    }}
-    :root:not([data-theme="light"]) {prefix}.kicker-sparkle {{
-        fill: #68a6f8;
-    }}
-    :root:not([data-theme="light"]) {prefix}.masthead-accent {{
-        color: #93c5fd;
-    }}
-}}"""
+_GOOGLE_FONTS_HREF = GOOGLE_FONTS_HREF
+
+
+def _format_report_date_label(date_str: str) -> str:
+    """Format an ISO ``YYYY-MM-DD`` report date as ``Dec 14, 2026``."""
+    try:
+        dt = datetime.date.fromisoformat(date_str)
+        return f'{dt:%b} {dt.day}, {dt:%Y}'
+    except ValueError:
+        return date_str
 
 
 def _lang_toggle_button_html() -> str:
@@ -155,6 +102,26 @@ def _lang_toggle_button_html() -> str:
         'aria-label="Switch content language">'
         '<span class="lang-opt" data-lang-opt="zh">中</span>'
         '<span class="lang-opt" data-lang-opt="en">EN</span>'
+        '</button>'
+    )
+
+
+def _theme_toggle_button_html() -> str:
+    """Return the standalone light/dark theme toggle button markup."""
+    return (
+        '<button id="standalone-theme-toggle" type="button" '
+        'class="theme-toggle-btn standalone-theme-btn" '
+        'title="Toggle theme" aria-label="Toggle color theme">'
+        '<svg class="ico-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+        '<circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8" />'
+        '<path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6'
+        'M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6" '
+        'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />'
+        '</svg>'
+        '<svg class="ico-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+        '<path d="M20.2 14.5A8.5 8.5 0 0 1 9.5 3.8a8.5 8.5 0 1 0 10.7 10.7z" '
+        'stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />'
+        '</svg>'
         '</button>'
     )
 
@@ -171,16 +138,16 @@ def _bilingual_report_css(*, include_highlights: bool = True) -> str:
         '.standalone-lang-btn {\n'
         '    display: inline-flex;\n'
         '    align-items: center;\n'
-        '    height: 30px;\n'
+        '    height: 32px;\n'
         '    padding: 2px;\n'
         '    gap: 2px;\n'
         '    border: 1px solid var(--border);\n'
-        '    border-radius: 999px;\n'
-        '    background: var(--surface-alt);\n'
+        '    border-radius: 8px;\n'
+        '    background: var(--surface);\n'
         '    color: var(--text-muted);\n'
         '    cursor: pointer;\n'
         '    font-family: inherit;\n'
-        '    font-size: 0.78em;\n'
+        '    font-size: 0.74rem;\n'
         '    font-weight: 600;\n'
         '    line-height: 1;\n'
         '    transition: border-color 0.15s, background 0.15s;\n'
@@ -190,9 +157,9 @@ def _bilingual_report_css(*, include_highlights: bool = True) -> str:
         '    display: inline-flex;\n'
         '    align-items: center;\n'
         '    justify-content: center;\n'
-        '    height: 24px;\n'
-        '    padding: 0 8px;\n'
-        '    border-radius: 999px;\n'
+        '    height: 26px;\n'
+        '    padding: 0 7px;\n'
+        '    border-radius: 6px;\n'
         '    color: var(--text-muted);\n'
         '    transition: background 0.15s, color 0.15s;\n'
         '}\n'
@@ -202,22 +169,51 @@ def _bilingual_report_css(*, include_highlights: bool = True) -> str:
         '    color: var(--primary);\n'
         '    font-weight: 700;\n'
         '}\n'
-        'html.in-frame .standalone-lang-btn { display: none; }\n'
+        '.standalone-theme-btn {\n'
+        '    display: inline-flex;\n'
+        '    align-items: center;\n'
+        '    justify-content: center;\n'
+        '    width: 32px;\n'
+        '    height: 32px;\n'
+        '    padding: 0;\n'
+        '    border: 1px solid var(--border);\n'
+        '    border-radius: 8px;\n'
+        '    background: var(--surface);\n'
+        '    color: var(--text-muted);\n'
+        '    cursor: pointer;\n'
+        '    transition: border-color 0.15s, color 0.15s, background 0.15s;\n'
+        '}\n'
+        '.standalone-theme-btn:hover {\n'
+        '    border-color: var(--primary);\n'
+        '    color: var(--primary);\n'
+        '    background: var(--primary-soft);\n'
+        '}\n'
+        '.standalone-theme-btn svg { width: 16px; height: 16px; display: block; }\n'
+        '.standalone-theme-btn .ico-sun { display: none; }\n'
+        '.standalone-theme-btn .ico-moon { display: block; }\n'
+        ':root[data-theme="dark"] .standalone-theme-btn .ico-sun { display: block; }\n'
+        ':root[data-theme="dark"] .standalone-theme-btn .ico-moon { display: none; }\n'
+        '@media (prefers-color-scheme: dark) {\n'
+        '    :root:not([data-theme="light"]) .standalone-theme-btn .ico-sun { display: block; }\n'
+        '    :root:not([data-theme="light"]) .standalone-theme-btn .ico-moon { display: none; }\n'
+        '}\n'
+        'html.in-frame .standalone-lang-btn, html.in-frame .standalone-theme-btn { display: none; }\n'
+        '@media print { .standalone-lang-btn, .standalone-theme-btn { display: none; } }\n'
         f'{hl_css}'
         ':root:not([data-lang="en"]) .paper-item.has-title-pair p.p-title-en { display: none; }\n'
         ':root[data-lang="en"] .paper-item.has-title-pair p.p-title-zh { display: none; }\n'
         ':root[data-lang="en"] .paper-item p.p-title-en {\n'
         '    margin: 4px 0 8px;\n'
         '    font-size: 1.20em;\n'
-        '    font-weight: 700;\n'
+        '    font-weight: 600;\n'
         '    line-height: 1.38;\n'
-        '    color: var(--text);\n'
+        '    color: var(--text-bright);\n'
         '}\n'
         ':root:not([data-lang="en"]) .paper-item p.p-field-en.has-zh-pair { display: none; }\n'
         ':root[data-lang="en"] .paper-item p.has-en-pair { display: none; }\n'
         '.paper-item .method-tag-en { margin: 0 2px 0 6px; }\n'
         ':root[data-lang="en"] .paper-item p:not(.has-en-pair) > strong[data-en-label]::before {\n'
-        '    content: attr(data-en-label) " · ";\n'
+        '    content: attr(data-en-label) ": ";\n'
         '    font-weight: 700;\n'
         '}'
     )
@@ -270,6 +266,39 @@ function applyReportLang(lang, persist) {
     }
     syncReportLangUi(norm);
 }
+function currentReportTheme() {
+    try {
+        const saved = localStorage.getItem('arxiv-report:theme');
+        if (saved === 'light' || saved === 'dark') return saved;
+    } catch (err) {}
+    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute) {
+        const attr = document.documentElement.getAttribute('data-theme');
+        if (attr === 'light' || attr === 'dark') return attr;
+    }
+    if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        return 'dark';
+    }
+    return 'light';
+}
+function applyReportTheme(theme, persist) {
+    const norm = theme === 'dark' ? 'dark' : 'light';
+    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.setAttribute) {
+        document.documentElement.setAttribute('data-theme', norm);
+    }
+    const meta = (typeof document !== 'undefined' && document.querySelector)
+        ? document.querySelector('meta[name="color-scheme"]')
+        : null;
+    if (meta && meta.setAttribute) meta.setAttribute('content', norm);
+    if (persist) {
+        try { localStorage.setItem('arxiv-report:theme', norm); } catch (err) {}
+    }
+    const tbtn = (typeof document !== 'undefined' && document.getElementById)
+        ? document.getElementById('standalone-theme-toggle')
+        : null;
+    if (tbtn && tbtn.setAttribute) {
+        tbtn.setAttribute('aria-pressed', norm === 'dark' ? 'true' : 'false');
+    }
+}
 function initStandaloneLangUi() {
     applyReportLang(currentReportLang(), false);
     const btn = (typeof document !== 'undefined' && document.getElementById)
@@ -281,14 +310,196 @@ function initStandaloneLangUi() {
             applyReportLang(currentReportLang() === 'en' ? 'zh' : 'en', true);
         });
     }
+    const tbtn = (typeof document !== 'undefined' && document.getElementById)
+        ? document.getElementById('standalone-theme-toggle')
+        : null;
+    if (tbtn && tbtn.addEventListener && !(tbtn.dataset && tbtn.dataset.themeBound === '1')) {
+        if (tbtn.dataset) tbtn.dataset.themeBound = '1';
+        if (tbtn.setAttribute) tbtn.setAttribute('aria-pressed', currentReportTheme() === 'dark' ? 'true' : 'false');
+        tbtn.addEventListener('click', function() {
+            applyReportTheme(currentReportTheme() === 'dark' ? 'light' : 'dark', true);
+        });
+    }
     if (typeof window !== 'undefined' && window.addEventListener && !window.__arxivLangStorageBound) {
         window.__arxivLangStorageBound = true;
         window.addEventListener('storage', function(e) {
             if (e && e.key === 'arxiv-report:lang' && (e.newValue === 'zh' || e.newValue === 'en')) {
                 applyReportLang(e.newValue, false);
             }
+            if (e && e.key === 'arxiv-report:theme' && (e.newValue === 'light' || e.newValue === 'dark')) {
+                applyReportTheme(e.newValue, false);
+            }
         });
     }
+}"""
+
+
+def _search_highlight_css() -> str:
+    """Return light and dark highlight styles for in-page search matches."""
+    return (
+        '::highlight(report-search) {\n'
+        '    background-color: rgba(250, 204, 21, 0.42);\n'
+        '    color: inherit;\n'
+        '}\n'
+        ':root[data-theme="dark"] ::highlight(report-search) {\n'
+        '    background-color: rgba(250, 204, 21, 0.30);\n'
+        '    color: inherit;\n'
+        '}\n'
+        '@media (prefers-color-scheme: dark) {\n'
+        '    :root:not([data-theme="light"]) ::highlight(report-search) {\n'
+        '        background-color: rgba(250, 204, 21, 0.30);\n'
+        '        color: inherit;\n'
+        '    }\n'
+        '}\n'
+        'mark.search-hit {\n'
+        '    background: rgba(250, 204, 21, 0.42);\n'
+        '    color: inherit;\n'
+        '    padding: 0 1px;\n'
+        '    border-radius: 3px;\n'
+        '}\n'
+        ':root[data-theme="dark"] mark.search-hit {\n'
+        '    background: rgba(250, 204, 21, 0.30);\n'
+        '}\n'
+        '@media (prefers-color-scheme: dark) {\n'
+        '    :root:not([data-theme="light"]) mark.search-hit {\n'
+        '        background: rgba(250, 204, 21, 0.30);\n'
+        '    }\n'
+        '}'
+    )
+
+
+def _search_highlight_js() -> str:
+    """Return zero-DOM-mutation search keyword highlighting helper with mark fallback."""
+    return r"""function clearFallbackMarks() {
+    if (typeof document === 'undefined' || !document.querySelectorAll) return;
+    const marks = document.querySelectorAll('mark.search-hit');
+    if (!marks.length) return;
+    const parents = new Set();
+    marks.forEach(function(mark) {
+        const parent = mark.parentNode;
+        if (!parent) return;
+        parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
+        parents.add(parent);
+    });
+    parents.forEach(function(p) {
+        if (p.normalize) p.normalize();
+    });
+}
+function updateSearchHighlights(rawQuery) {
+    const hasCssHighlights = typeof CSS !== 'undefined'
+        && CSS
+        && CSS.highlights
+        && typeof Highlight === 'function';
+    if (hasCssHighlights) {
+        CSS.highlights.delete('report-search');
+    } else {
+        clearFallbackMarks();
+    }
+    if (typeof document === 'undefined' || !document.createTreeWalker) return;
+    const q = String(rawQuery || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!q) return;
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    let rx;
+    try {
+        rx = new RegExp(escaped, 'gi');
+    } catch (_err) {
+        return;
+    }
+    const roots = [];
+    document.querySelectorAll('.highlight-box, .paper-item:not(.is-hidden)').forEach(function(el) {
+        roots.push(el);
+    });
+    const showText = typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4;
+    if (hasCssHighlights && document.createRange) {
+        const ranges = [];
+        roots.forEach(function(root) {
+            const walker = document.createTreeWalker(root, showText);
+            let node;
+            while ((node = walker.nextNode())) {
+                const parent = node.parentElement;
+                if (!parent) continue;
+                if (parent.closest && parent.closest('.paper-actions, .sr-only-label, script, style, svg')) {
+                    continue;
+                }
+                const text = node.nodeValue || '';
+                if (!text.trim()) continue;
+                rx.lastIndex = 0;
+                let m;
+                while ((m = rx.exec(text)) !== null) {
+                    if (!m[0]) break;
+                    const range = document.createRange();
+                    range.setStart(node, m.index);
+                    range.setEnd(node, m.index + m[0].length);
+                    ranges.push(range);
+                }
+            }
+        });
+        if (ranges.length) {
+            CSS.highlights.set('report-search', new Highlight(...ranges));
+        }
+        return;
+    }
+    roots.forEach(function(root) {
+        const walker = document.createTreeWalker(root, showText);
+        const nodes = [];
+        let node;
+        while ((node = walker.nextNode())) {
+            const parent = node.parentElement;
+            if (!parent) continue;
+            if (parent.closest && parent.closest('.paper-actions, .sr-only-label, script, style, svg, mark.search-hit')) {
+                continue;
+            }
+            const text = node.nodeValue || '';
+            rx.lastIndex = 0;
+            if (text.trim() && rx.test(text)) nodes.push(node);
+        }
+        nodes.forEach(function(textNode) {
+            const text = textNode.nodeValue || '';
+            const frag = document.createDocumentFragment();
+            let last = 0;
+            rx.lastIndex = 0;
+            let m;
+            while ((m = rx.exec(text)) !== null) {
+                if (!m[0]) break;
+                if (m.index > last) {
+                    frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+                }
+                const mark = document.createElement('mark');
+                mark.className = 'search-hit';
+                mark.textContent = m[0];
+                frag.appendChild(mark);
+                last = m.index + m[0].length;
+            }
+            if (last < text.length) {
+                frag.appendChild(document.createTextNode(text.slice(last)));
+            }
+            if (textNode.parentNode) {
+                textNode.parentNode.replaceChild(frag, textNode);
+            }
+        });
+    });
+}"""
+
+
+def _frame_shortcuts_js() -> str:
+    """Return iframe keyboard shortcut forwarder for global search focus."""
+    return r"""function initFrameShortcuts() {
+    if (typeof document === 'undefined' || !document.addEventListener) return;
+    if (typeof window !== 'undefined' && window.__arxivFrameShortcutsBound) return;
+    if (typeof window !== 'undefined') window.__arxivFrameShortcutsBound = true;
+    document.addEventListener('keydown', function(e) {
+        if (!e || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+        if (e.key !== '/' && e.code !== 'Slash') return;
+        const active = document.activeElement;
+        const tag = active ? active.tagName : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (active && active.isContentEditable)) {
+            return;
+        }
+        if (typeof window !== 'undefined' && window.self !== window.top && window.parent && window.parent.postMessage) {
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+            window.parent.postMessage({type: 'arxiv-focus-search'}, '*');
+        }
+    });
 }"""
 
 
@@ -296,104 +507,143 @@ def _write_starred_html(provider: str, as_of: datetime.datetime | None = None) -
     """Write the standalone localStorage-backed starred paper list."""
     starred_bilingual_css = _bilingual_report_css(include_highlights=False)
     starred_lang_btn_html = _lang_toggle_button_html()
+    starred_theme_btn_html = _theme_toggle_button_html()
     starred_bilingual_js = _bilingual_report_js()
+    starred_topic_catalog_json = json.dumps(
+        [{'slug': t.slug, 'short': t.short, 'label': t.label_en} for t in TOPICS],
+        ensure_ascii=False,
+    )
+    starred_topic_css = topic_chip_css(include_scroll_fade=False)
+    starred_shared_css = shared_polish_css(include_scroll_fade=False)
+    starred_search_hl_css = _search_highlight_css()
+    starred_search_hl_js = _search_highlight_js()
+    starred_shortcuts_js = _frame_shortcuts_js()
+    starred_overlay_css = ui_overlay_css()
+    starred_overlay_js = ui_overlay_js()
     html = f"""\
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Starred Papers · astro-ph.HE Daily Digest</title>
+<meta name="color-scheme" content="light dark">
+<title>Starred Papers · arXiv Lens</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="{_GOOGLE_FONTS_HREF}">
 <style>
 :root {{
     color-scheme: light dark;
-    --bg: #f8f8f6;
+    --bg: #f5f5f7;
     --surface: #ffffff;
-    --surface-alt: #f1f2ee;
-    --text: #181a1f;
-    --text-muted: #5a606c;
-    --title-en: #2c3542;
+    --surface-alt: #f0f1f4;
+    --text: #22262e;
+    --text-bright: #111318;
+    --text-muted: #525965;
+    --text-dim: #606874;
+    --title-en: #333c4a;
     --primary: #1858a8;
-    --primary-soft: #e6effa;
+    --primary-soft: rgba(24, 88, 168, 0.09);
     --highlight: #92400e;
-    --highlight-bg: #fef7e3;
-    --highlight-pill: #fde68a;
-    --highlight-border: #f3d27a;
-    --obsidian-bg: #f5f3ff;
+    --highlight-bg: #fbf9f3;
+    --highlight-pill: rgba(217, 119, 6, 0.13);
+    --highlight-border: rgba(180, 83, 9, 0.22);
+    --obsidian-bg: #f4f0ff;
     --obsidian-fg: #6d28d9;
-    --obsidian-border: #c4b5fd;
-    --accent: #1f7a4c;
-    --accent-soft: #e6f4ec;
-    --status-published-bg: #d1fae5;
-    --status-published-fg: #065f46;
-    --status-accepted-bg: #dbeafe;
-    --status-accepted-fg: #1e40af;
-    --status-submitted-bg: #f3f4f6;
-    --status-submitted-fg: #4b5563;
-    --border: #e4e5e0;
-    --border-strong: #cfd1c9;
+    --obsidian-border: #d7c7fd;
+    --accent: #166534;
+    --accent-soft: #e7f6ec;
+    --danger: #dc2626;
+    --status-published-bg: rgba(22, 101, 52, 0.10);
+    --status-published-fg: #166534;
+    --status-accepted-bg: rgba(24, 88, 168, 0.10);
+    --status-accepted-fg: #1858a8;
+    --status-submitted-bg: var(--surface-alt);
+    --status-submitted-fg: #525965;
+    --border: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.15);
+    --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.03);
+    --card-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.055);
     --link: #1858a8;
+    --scrollbar-thumb: #7b8391;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --dur-press: 140ms;
+    --dur-popover: 170ms;
+    --dur-popover-out: 120ms;
+}}
+:root[data-theme="light"] {{
+    color-scheme: light;
 }}
 :root[data-theme="dark"] {{
     color-scheme: dark;
-    --bg: #0d1014;
-    --surface: #14181f;
-    --surface-alt: #1b2029;
-    --text: #e2e6ed;
-    --text-muted: #8c96a5;
+    --bg: #0b0d11;
+    --surface: #14171f;
+    --surface-alt: #1c202b;
+    --text: #dde2ea;
+    --text-bright: #f4f6fa;
+    --text-muted: #9aa4b4;
+    --text-dim: #8893a5;
     --title-en: #cbd4e1;
     --primary: #68a6f8;
     --primary-soft: rgba(104, 166, 248, 0.14);
     --highlight: #fbbf24;
-    --highlight-bg: rgba(251, 191, 36, 0.08);
-    --highlight-pill: rgba(251, 191, 36, 0.20);
-    --highlight-border: rgba(251, 191, 36, 0.35);
+    --highlight-bg: rgba(251, 191, 36, 0.06);
+    --highlight-pill: rgba(251, 191, 36, 0.16);
+    --highlight-border: rgba(251, 191, 36, 0.28);
     --obsidian-bg: rgba(139, 92, 246, 0.16);
     --obsidian-fg: #c4b5fd;
     --obsidian-border: rgba(196, 181, 253, 0.35);
     --accent: #6ee7a3;
     --accent-soft: rgba(110, 231, 163, 0.14);
-    --status-published-bg: rgba(110, 231, 163, 0.18);
+    --danger: #f87171;
+    --status-published-bg: rgba(110, 231, 163, 0.15);
     --status-published-fg: #6ee7a3;
-    --status-accepted-bg: rgba(104, 166, 248, 0.18);
+    --status-accepted-bg: rgba(104, 166, 248, 0.16);
     --status-accepted-fg: #68a6f8;
-    --status-submitted-bg: rgba(140, 150, 165, 0.18);
+    --status-submitted-bg: rgba(140, 150, 165, 0.16);
     --status-submitted-fg: #a1a8b0;
-    --border: #252c37;
-    --border-strong: #343d4d;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
+    --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
     --link: #79b8ff;
+    --scrollbar-thumb: #6f798a;
 }}
 @media (prefers-color-scheme: dark) {{
     :root:not([data-theme="light"]) {{
-        --bg: #0d1014;
-        --surface: #14181f;
-        --surface-alt: #1b2029;
-        --text: #e2e6ed;
-        --text-muted: #8c96a5;
+        color-scheme: dark;
+        --bg: #0b0d11;
+        --surface: #14171f;
+        --surface-alt: #1c202b;
+        --text: #dde2ea;
+        --text-bright: #f4f6fa;
+        --text-muted: #9aa4b4;
+        --text-dim: #8893a5;
         --title-en: #cbd4e1;
         --primary: #68a6f8;
         --primary-soft: rgba(104, 166, 248, 0.14);
         --highlight: #fbbf24;
-        --highlight-bg: rgba(251, 191, 36, 0.08);
-        --highlight-pill: rgba(251, 191, 36, 0.20);
-        --highlight-border: rgba(251, 191, 36, 0.35);
+        --highlight-bg: rgba(251, 191, 36, 0.06);
+        --highlight-pill: rgba(251, 191, 36, 0.16);
+        --highlight-border: rgba(251, 191, 36, 0.28);
         --obsidian-bg: rgba(139, 92, 246, 0.16);
         --obsidian-fg: #c4b5fd;
         --obsidian-border: rgba(196, 181, 253, 0.35);
         --accent: #6ee7a3;
         --accent-soft: rgba(110, 231, 163, 0.14);
-        --status-published-bg: rgba(110, 231, 163, 0.18);
+        --danger: #f87171;
+        --status-published-bg: rgba(110, 231, 163, 0.15);
         --status-published-fg: #6ee7a3;
-        --status-accepted-bg: rgba(104, 166, 248, 0.18);
+        --status-accepted-bg: rgba(104, 166, 248, 0.16);
         --status-accepted-fg: #68a6f8;
-        --status-submitted-bg: rgba(140, 150, 165, 0.18);
+        --status-submitted-bg: rgba(140, 150, 165, 0.16);
         --status-submitted-fg: #a1a8b0;
-        --border: #252c37;
-        --border-strong: #343d4d;
+        --border: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.16);
+        --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
+        --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
         --link: #79b8ff;
+        --scrollbar-thumb: #6f798a;
     }}
 }}
 * {{ box-sizing: border-box; }}
@@ -402,16 +652,17 @@ body {{
     margin: 0;
     background: var(--bg);
     color: var(--text);
-    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI",
-                 "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-                 "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+    font-family: {FONT_SANS};
     line-height: 1.65;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-feature-settings: "kern", "liga", "palt";
 }}
-.container {{ max-width: 1076px; margin: 0 auto; padding: 26px 28px 64px; }}
-html.in-frame .container {{ padding-top: 26px; }}
+.container {{ max-width: 1076px; margin: 0 auto; padding: 24px 28px 64px; }}
+html.in-frame .container {{ padding-top: 24px; }}
+html:not(.in-frame) .report-tools {{ display: none; }}
+html:not(.in-frame) .paper-item {{ scroll-margin-top: 24px; }}
+@media print {{ .report-tools {{ display: none; }} }}
 .header {{
     position: relative;
     display: flex;
@@ -419,8 +670,8 @@ html.in-frame .container {{ padding-top: 26px; }}
     justify-content: space-between;
     gap: 14px;
     align-items: center;
-    margin-bottom: 20px;
-    padding: 0 0 16px;
+    margin-bottom: 18px;
+    padding: 0 0 14px;
     border-bottom: 1px solid var(--border);
 }}
 .header::after {{
@@ -467,7 +718,7 @@ html.in-frame .container {{ padding-top: 26px; }}
 }}
 h1 {{
     margin: 0;
-    font-family: "Outfit", "Avenir Next", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: {FONT_DISPLAY};
     font-size: 1.5rem;
     font-weight: 580;
     letter-spacing: -0.022em;
@@ -485,7 +736,7 @@ h1 {{
 }}
 .page-head-sub {{
     margin: 0;
-    font-family: "Outfit", "Avenir Next", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: {FONT_DISPLAY};
     font-size: 1.4rem;
     font-weight: 400;
     letter-spacing: -0.016em;
@@ -503,8 +754,7 @@ h1 {{
     border-radius: 999px;
     background: var(--surface);
     color: var(--text-muted);
-    font-family: "JetBrains Mono", "SF Mono", Menlo, monospace;
-    font-size: 0.74rem;
+    font-size: 0.76rem;
     font-weight: 500;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -519,37 +769,54 @@ h1 {{
 {starred_bilingual_css}
 .report-tools {{
     position: sticky;
-    top: 0;
+    top: 10px;
     z-index: 20;
-    margin: 0 0 18px;
-    padding: 12px 14px;
+    margin: 0 0 20px;
+    padding: 10px 14px;
     border: 1px solid var(--border);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
-    backdrop-filter: blur(12px);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+}}
+@media (prefers-reduced-transparency: reduce) {{
+    .report-tools {{
+        background: var(--surface) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }}
 }}
 .tool-row {{
     display: grid;
-    grid-template-columns: minmax(220px, 1fr) minmax(120px, auto) minmax(150px, auto) auto auto;
+    grid-template-columns: minmax(220px, 1fr) 132px 152px auto minmax(116px, auto);
     gap: 8px;
     align-items: center;
 }}
 .report-tools input,
 .report-tools select {{
     width: 100%;
-    min-height: 34px;
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    background: var(--surface);
-    color: var(--text);
-    padding: 6px 9px;
+    min-height: 33px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background-color: var(--surface-alt);
+    color: var(--text-bright);
+    padding: 6px 10px;
     font: inherit;
     font-size: 0.84em;
+    transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}}
+.report-tools select {{
+    padding-right: 30px;
+}}
+.report-tools input:hover,
+.report-tools select:hover {{
+    border-color: var(--primary);
 }}
 .report-tools input:focus,
 .report-tools select:focus {{
     outline: 0;
+    background-color: var(--surface);
     border-color: var(--primary);
     box-shadow: 0 0 0 3px var(--primary-soft);
 }}
@@ -557,117 +824,215 @@ h1 {{
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 34px;
-    padding: 6px 10px;
+    align-self: stretch;
+    min-height: 33px;
+    padding: 0 12px;
     border: 1px solid var(--border);
-    border-radius: 7px;
-    background: var(--surface-alt);
-    color: var(--text-muted);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
     cursor: pointer;
     font: inherit;
-    font-size: 0.78em;
+    font-size: 0.8em;
     font-weight: 600;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: 0 1px 1px rgba(15, 23, 42, 0.03);
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}}
+.tool-btn.is-active {{
+    border-color: var(--border-strong);
+    color: var(--text-bright);
 }}
 .tool-btn:hover {{
     background: var(--primary-soft);
-    color: var(--primary);
     border-color: var(--primary);
+    color: var(--primary);
 }}
 .visible-count {{
-    color: var(--text-muted);
-    font-size: 0.82em;
-    white-space: nowrap;
-    text-align: right;
-}}
-.mini-index {{
-    display: flex;
-    gap: 5px;
-    overflow-x: auto;
-    padding-top: 10px;
-}}
-.mini-index a {{
-    flex: 0 0 auto;
-    min-width: 30px;
-    padding: 2px 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 11px;
     border: 1px solid var(--border);
     border-radius: 999px;
     background: var(--surface);
     color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}}
+.visible-count .vc-num {{
+    color: var(--text-bright);
+    font-weight: 600;
+}}
+.visible-count .vc-sep {{
+    color: var(--text-dim);
+}}
+.visible-count.is-filtered {{
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+}}
+.visible-count.is-filtered .vc-num,
+.visible-count.is-filtered .vc-sep {{
+    color: var(--primary);
+}}
+.visible-count.is-filtered .vc-sep {{
+    opacity: 0.55;
+}}
+.mini-index {{
+    display: flex;
+    gap: 3px;
+    overflow-x: auto;
+    padding-top: 8px;
+    margin-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+    scrollbar-width: none;
+}}
+.mini-index::-webkit-scrollbar {{ display: none; }}
+.mini-index:empty {{ display: none; }}
+.mini-index a {{
+    flex: 0 0 auto;
+    min-width: 26px;
+    padding: 3px 6px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-dim);
     text-align: center;
     font-size: 0.74em;
-    font-weight: 700;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
     text-decoration: none;
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
 }}
 .mini-index a:hover,
 .mini-index a.is-active {{
     background: var(--primary-soft);
-    color: var(--primary);
     border-color: var(--primary);
+    color: var(--primary);
+    text-decoration: none;
 }}
 .empty-filter {{
     display: none;
     margin: 16px 0;
-    padding: 12px 14px;
-    border: 1px dashed var(--border);
-    border-radius: 8px;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
     color: var(--text-muted);
-    background: var(--surface-alt);
+    background: var(--surface);
     font-size: 0.9em;
 }}
 .empty-filter.is-visible {{ display: block; }}
-.paper-list {{ display: flex; flex-direction: column; gap: 18px; }}
+.paper-list {{ display: flex; flex-direction: column; gap: 16px; }}
 .paper-item {{
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 18px 24px;
+    border-radius: 14px;
+    padding: 22px 26px;
     margin: 0;
-    transition: border-color 0.2s, box-shadow 0.2s;
+    box-shadow: var(--card-shadow);
+    scroll-margin-top: 120px;
+    transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+}}
+.paper-item:hover {{
+    border-color: var(--border-strong);
+    box-shadow: var(--card-shadow-hover);
 }}
 .paper-item.is-starred {{
     border-color: var(--highlight-border);
-    box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.12);
+    box-shadow: var(--card-shadow), 0 0 0 2px rgba(217, 119, 6, 0.12);
 }}
 .paper-item.is-obsidian {{
-    border-color: color-mix(in srgb, var(--obsidian-border) 70%, var(--border));
+    border-color: color-mix(in srgb, var(--obsidian-border) 65%, var(--border));
 }}
 .paper-item:target,
 .paper-item.is-target {{
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px var(--primary-soft);
+    box-shadow: var(--card-shadow), 0 0 0 3px var(--primary-soft);
 }}
 .paper-item.is-hidden {{ display: none; }}
-.paper-item h3 {{ margin: 0 0 8px; padding: 0; color: var(--primary); font-size: 1.02em; font-weight: 700; line-height: 1.35; }}
+.paper-item h3 {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 8px;
+    padding: 0;
+    color: var(--text-muted);
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+}}
+.card-ledger {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}}
+.rank-badge {{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 20px;
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}}
+.ledger-link,
+.ledger-arxiv,
+.ledger-text {{
+    font-weight: 500;
+    color: var(--text-muted);
+    text-decoration: none;
+}}
 .paper-item a {{ color: var(--link); text-decoration: none; }}
-.paper-item h3 a {{ color: inherit; }}
+.paper-item h3 a {{ color: var(--text-muted); transition: color 140ms var(--ease-out); }}
+.paper-item h3 a:hover {{ color: var(--primary); text-decoration: underline; }}
 .paper-item a:hover {{ text-decoration: underline; }}
-.paper-item p {{ margin: 6px 0; }}
+.paper-item p {{ margin: 7px 0; line-height: 1.68; }}
+.paper-item p > strong {{ color: var(--text-muted); font-weight: 600; }}
 .paper-item p.p-field-en {{
-    margin: 6px 0;
+    margin: 7px 0;
     color: var(--text);
 }}
 .paper-item p.p-title-zh {{
     margin: 4px 0 4px;
     font-size: 1.22em;
-    font-weight: 800;
-    letter-spacing: -0.01em;
-    line-height: 1.42;
-    color: var(--text);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.44;
+    color: var(--text-bright);
 }}
 .paper-item p.p-title-en {{
-    margin: 0 0 7px;
-    font-family: "Newsreader", Georgia, "Times New Roman", serif;
-    font-size: 1.13em;
-    font-weight: 600;
-    line-height: 1.38;
+    margin: 0 0 8px;
+    font-family: {FONT_SERIF};
+    font-size: 1.12em;
+    font-weight: 500;
+    line-height: 1.42;
     color: var(--title-en);
 }}
 .paper-item p.p-authors {{
-    margin: 0 0 12px;
-    padding-bottom: 10px;
-    border-bottom: 1px dashed var(--border);
-    font-size: 0.85em;
+    margin: 0 0 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    font-size: 0.83em;
     color: var(--text-muted);
 }}
 .sr-only-label {{
@@ -681,57 +1046,54 @@ h1 {{
     white-space: nowrap;
     border: 0;
 }}
-strong {{ color: var(--text); font-weight: 600; }}
+strong {{ color: var(--text-bright); font-weight: 600; }}
 .paper-actions {{
-    float: right;
+    flex: 0 0 auto;
     display: inline-flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 6px;
-    max-width: min(100%, 216px);
-    margin-left: 10px;
+    align-items: center;
+    gap: 2px;
 }}
 .paper-action-btn {{
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
     padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface-alt);
-    color: var(--text-muted);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-dim);
     cursor: pointer;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out), transform var(--dur-press) var(--ease-out);
 }}
 .paper-action-btn:hover {{
     background: var(--primary-soft);
-    color: var(--primary);
     border-color: var(--primary);
+    color: var(--primary);
 }}
 .paper-action-btn.is-active {{
     background: var(--primary-soft);
-    color: var(--primary);
     border-color: var(--primary);
+    color: var(--primary);
 }}
 .star-toggle-btn.is-active {{
     background: var(--highlight-pill);
-    color: var(--highlight);
     border-color: var(--highlight-border);
+    color: var(--highlight);
 }}
 .obsidian-save-btn.is-active {{
     background: var(--obsidian-bg);
-    color: var(--obsidian-fg);
     border-color: var(--obsidian-border);
+    color: var(--obsidian-fg);
 }}
 .paper-action-btn svg {{
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
     display: block;
     stroke: currentColor;
     fill: none;
-    stroke-width: 2;
+    stroke-width: 1.85;
     stroke-linecap: round;
     stroke-linejoin: round;
 }}
@@ -739,32 +1101,33 @@ strong {{ color: var(--text); font-weight: 600; }}
     fill: currentColor;
 }}
 .status-tag {{
-    display: inline-block;
-    padding: 1px 9px;
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
     border-radius: 999px;
-    font-size: 0.72em;
-    font-weight: 600;
-    margin-left: 8px;
-    vertical-align: 2px;
-    letter-spacing: 0.2px;
+    font-family: {FONT_SANS};
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.35;
 }}
 .status-published {{ background: var(--status-published-bg); color: var(--status-published-fg); }}
 .status-accepted {{ background: var(--status-accepted-bg); color: var(--status-accepted-fg); }}
 .status-submitted {{ background: var(--status-submitted-bg); color: var(--status-submitted-fg); }}
 .method-tag {{
     display: inline-block;
-    background: var(--accent-soft);
-    color: var(--accent);
-    padding: 2px 10px;
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    padding: 1px 8px;
     border-radius: 999px;
-    font-size: 0.85em;
-    font-weight: 600;
+    font-size: 0.8em;
+    font-weight: 500;
     margin-right: 6px;
 }}
-*::-webkit-scrollbar {{ width: 7px; height: 7px; }}
-*::-webkit-scrollbar-track {{ background: transparent; }}
-*::-webkit-scrollbar-thumb {{ background: rgba(120, 128, 140, 0.24); border-radius: 4px; }}
-*::-webkit-scrollbar-thumb:hover {{ background: rgba(120, 128, 140, 0.4); }}
+{starred_topic_css}
+{starred_shared_css}
+{starred_search_hl_css}
+{starred_overlay_css}
 @media (max-width: 820px) {{
     .container {{ padding: 18px 14px 48px; }}
     html.in-frame .container {{ padding-top: 18px; }}
@@ -777,12 +1140,10 @@ strong {{ color: var(--text); font-weight: 600; }}
     .header {{ align-items: flex-start; }}
     h1 {{ font-size: 1.42rem; }}
     .tool-row {{ grid-template-columns: 1fr; }}
-    .visible-count {{ text-align: left; }}
-    .paper-actions {{
-        float: none;
-        display: flex;
-        justify-content: flex-start;
-        margin: 8px 0 4px;
+    .visible-count {{ justify-self: start; }}
+    .paper-item h3 {{
+        flex-wrap: wrap;
+        gap: 8px;
     }}
     .paper-item {{ padding: 14px 16px; }}
 }}
@@ -805,6 +1166,7 @@ strong {{ color: var(--text); font-weight: 600; }}
         <div class="header-right">
             <p id="meta" class="meta"></p>
             {starred_lang_btn_html}
+            {starred_theme_btn_html}
         </div>
     </header>
     <section class="report-tools" aria-label="Starred paper tools">
@@ -820,8 +1182,9 @@ strong {{ color: var(--text); font-weight: 600; }}
                 <option value="all">All methods</option>
             </select>
             <button id="clear-filters" class="tool-btn" type="button">Clear</button>
-            <span id="visible-count" class="visible-count">0 / 0 shown</span>
+            <span id="visible-count" class="visible-count"><strong class="vc-num">0</strong><span class="vc-sep">/</span><span>0 shown</span></span>
         </div>
+        <div id="topic-chips" class="topic-chips-bar" aria-label="Filter by topic"></div>
         <nav id="paper-mini-index" class="mini-index" aria-label="Starred paper index"></nav>
     </section>
     <div id="empty-filter" class="empty-filter">No papers match the current filters.</div>
@@ -829,6 +1192,12 @@ strong {{ color: var(--text); font-weight: 600; }}
 </div>
 <script>
 const UNMARKED_PREFIX = 'arxiv-report-obsidian-unmarked:';
+const TOPIC_CATALOG = {starred_topic_catalog_json};
+const TOPIC_BY_SLUG = Object.create(null);
+TOPIC_CATALOG.forEach(function(spec) {{ TOPIC_BY_SLUG[spec.slug] = spec; }});
+let activeStarredTopic = 'all';
+let starredCardTopicHandler = null;
+let starredTopicClickBound = false;
 
 function savedObsidianIds() {{
     return Array.isArray(window.__OBSIDIAN_SAVED_IDS__)
@@ -902,14 +1271,101 @@ function normalizeText(value) {{
 }}
 
 function rowStatus(data) {{
-    return data.status || 'submitted';
+    const meta = rowMeta(data);
+    return (meta && meta.status) || data.status || 'submitted';
 }}
 
 function rowMethod(data) {{
     return data.methodTag || '';
 }}
 
+function normalizeBarePid(raw) {{
+    return String(raw || '')
+        .trim()
+        .replace(/^arXiv:/i, '')
+        .replace(/v\\d+$/i, '');
+}}
+
+function rowMeta(data) {{
+    const bare = normalizeBarePid(data && data.arxivId);
+    if (!bare || typeof window === 'undefined' || !window.__ARXIV_STARRED_META__) {{
+        return null;
+    }}
+    return window.__ARXIV_STARRED_META__[bare] || null;
+}}
+
+function rowTopics(data) {{
+    let raw = [];
+    if (Array.isArray(data && data.topics)) {{
+        raw = data.topics;
+    }} else if (typeof (data && data.topics) === 'string' && data.topics.trim()) {{
+        raw = data.topics.split(',');
+    }}
+    if (!raw.length) {{
+        const meta = rowMeta(data);
+        if (meta && Array.isArray(meta.topics)) raw = meta.topics;
+    }}
+    const seen = new Set();
+    raw.forEach(function(slug) {{
+        const clean = String(slug || '').trim();
+        if (clean && TOPIC_BY_SLUG[clean]) seen.add(clean);
+    }});
+    return TOPIC_CATALOG.map(function(spec) {{ return spec.slug; }}).filter(function(slug) {{
+        return seen.has(slug);
+    }});
+}}
+
+function rowObjects(data) {{
+    let raw = [];
+    if (Array.isArray(data && data.objects) && data.objects.length) {{
+        raw = data.objects;
+    }} else {{
+        const meta = rowMeta(data);
+        if (meta && Array.isArray(meta.objects)) raw = meta.objects;
+    }}
+    const out = [];
+    const seen = new Set();
+    raw.forEach(function(obj) {{
+        const clean = String(obj || '').trim();
+        if (!clean || seen.has(clean)) return;
+        seen.add(clean);
+        out.push(clean);
+    }});
+    return out;
+}}
+
+function rowCitation(data) {{
+    const meta = rowMeta(data);
+    const bare = normalizeBarePid(data && data.arxivId);
+    const scixUrl = String(
+        (meta && meta.scix_url)
+        || (data && data.scixUrl)
+        || (bare && bare !== 'Unknown' && bare !== '未记录'
+            ? 'https://scixplorer.org/abs/arXiv:' + bare + '/abstract'
+            : '')
+    ).trim();
+    const countVal = Number(
+        (meta && meta.citation_count != null)
+            ? meta.citation_count
+            : ((data && data.citationCount != null) ? data.citationCount : 0)
+    );
+    const source = String(
+        (meta && meta.cite_source)
+        || (data && data.citeSource)
+        || 'scix'
+    ).toUpperCase();
+    return {{
+        scixUrl: scixUrl,
+        citationCount: Number.isFinite(countVal) && countVal > 0 ? Math.floor(countVal) : 0,
+        source: source
+    }};
+}}
+
 function rowSearchText(data) {{
+    const topicLabels = rowTopics(data).map(function(slug) {{
+        const spec = TOPIC_BY_SLUG[slug];
+        return spec ? spec.short + ' ' + spec.label : slug;
+    }});
     return normalizeText([
         data.arxivId,
         data.titleEn,
@@ -925,7 +1381,7 @@ function rowSearchText(data) {{
         data.caveatEn,
         data.statusLabel,
         data.reportDate
-    ].join(' '));
+    ].concat(topicLabels, rowObjects(data)).join(' '));
 }}
 
 function iconSvg(name) {{
@@ -934,11 +1390,14 @@ function iconSvg(name) {{
         'star-filled': '<svg class="is-filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>',
         bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v15l-6-3.3-6 3.3v-15a1 1 0 0 1 1-1z"/></svg>',
         copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>',
+        check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>',
         external: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7"/><path d="M9 7h8v8"/><path d="M19 17v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg>',
         similar: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>'
     }};
     return icons[name] || '';
 }}
+
+{starred_overlay_js}
 
 function setButtonIcon(btn, name) {{
     btn.innerHTML = iconSvg(name);
@@ -1065,11 +1524,14 @@ function fallbackCopyText(value) {{
     if (!ok) throw new Error('copy command failed');
 }}
 
-function copyText(value, btn, doneLabel) {{
+function copyText(value, btn) {{
     const done = function() {{
         const old = btn.innerHTML;
-        btn.textContent = doneLabel;
-        setTimeout(function() {{ btn.innerHTML = old; }}, 1600);
+        setButtonIcon(btn, 'check');
+        if (typeof window !== 'undefined' && window.ArxivUI) {{
+            window.ArxivUI.toast('Copied Markdown', {{ kind: 'success' }});
+        }}
+        setTimeout(function() {{ btn.innerHTML = old; }}, 1500);
     }};
     if (navigator.clipboard && window.isSecureContext) {{
         navigator.clipboard.writeText(value).then(done).catch(function() {{
@@ -1094,49 +1556,68 @@ function toggleObsidian(data, btn) {{
         writeState(data, 'crafted', '');
         if (id) localStorage.setItem(UNMARKED_PREFIX + id, '1');
         render();
+        if (typeof window !== 'undefined' && window.ArxivUI) {{
+            window.ArxivUI.toast('Removed Obsidian mark', {{ kind: 'info' }});
+        }}
         return;
     }}
-    const note = prompt('Optional personal note:');
-    if (note === null) return;
-    fetch('/api/obsidian/save', {{
-        method: 'POST',
-        headers: {{'Content-Type': 'application/json'}},
-        body: JSON.stringify({{
-            arxiv_id: id,
-            url: data.url || '',
-            title_en: data.titleEn || '',
-            title_zh: data.titleZh || '',
-            authors: data.authors || '',
-            question: data.question || '',
-            method: data.method || '',
-            method_tag: data.methodTag || '',
-            result: data.result || '',
-            caveat: data.caveat || '',
-            paper_status: data.status || 'submitted',
-            report_date: data.reportDate || '',
-            note: note
-        }})
-    }}).then(function(resp) {{
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        return resp.json();
-    }}).then(function() {{
-        if (id) {{
-            localStorage.removeItem(UNMARKED_PREFIX + id);
-            if (Array.isArray(window.__OBSIDIAN_SAVED_IDS__) && window.__OBSIDIAN_SAVED_IDS__.indexOf(id) === -1) {{
-                window.__OBSIDIAN_SAVED_IDS__.push(id);
+    const runSave = function(note) {{
+        fetch('/api/obsidian/save', {{
+            method: 'POST',
+            headers: {{'Content-Type': 'application/json'}},
+            body: JSON.stringify({{
+                arxiv_id: id,
+                url: data.url || '',
+                title_en: data.titleEn || '',
+                title_zh: data.titleZh || '',
+                authors: data.authors || '',
+                question: data.question || '',
+                method: data.method || '',
+                method_tag: data.methodTag || '',
+                result: data.result || '',
+                caveat: data.caveat || '',
+                paper_status: data.status || 'submitted',
+                report_date: data.reportDate || '',
+                note: note || ''
+            }})
+        }}).then(function(resp) {{
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.json();
+        }}).then(function() {{
+            if (id) {{
+                localStorage.removeItem(UNMARKED_PREFIX + id);
+                if (Array.isArray(window.__OBSIDIAN_SAVED_IDS__) && window.__OBSIDIAN_SAVED_IDS__.indexOf(id) === -1) {{
+                    window.__OBSIDIAN_SAVED_IDS__.push(id);
+                }}
             }}
-        }}
-        writeState(data, 'obsidian', '1');
-        data.obsidian = true;
-        btn.classList.add('is-active');
-        btn.title = 'Remove Obsidian mark';
-        btn.setAttribute('aria-label', btn.title);
-        btn.textContent = '✓';
-        setTimeout(function() {{ render(); }}, 900);
-    }}).catch(function(err) {{
-        console.error('Failed to save Obsidian note', err);
-        alert('Failed to save to Obsidian: ' + err.message);
-    }});
+            writeState(data, 'obsidian', '1');
+            data.obsidian = true;
+            btn.classList.add('is-active');
+            btn.title = 'Remove Obsidian mark';
+            btn.setAttribute('aria-label', btn.title);
+            setButtonIcon(btn, 'check');
+            if (typeof window !== 'undefined' && window.ArxivUI) {{
+                window.ArxivUI.toast('Saved to Obsidian', {{ kind: 'success' }});
+            }}
+            setTimeout(function() {{ render(); }}, 900);
+        }}).catch(function(err) {{
+            console.error('Failed to save Obsidian note', err);
+            if (typeof window !== 'undefined' && window.ArxivUI) {{
+                window.ArxivUI.toast('Failed to save to Obsidian: ' + err.message, {{ kind: 'error' }});
+            }}
+        }});
+    }};
+    if (typeof window !== 'undefined' && window.ArxivUI && typeof window.ArxivUI.openNotePopover === 'function') {{
+        window.ArxivUI.openNotePopover(btn, {{
+            title: 'Save to Obsidian',
+            submitLabel: 'Save',
+            secondaryLabel: 'Copy w/ note',
+            onSubmit: runSave,
+            onSecondary: function(note) {{ copyText(buildObsidianMarkdown(data, note), btn); }}
+        }});
+    }} else {{
+        runSave('');
+    }}
 }}
 
 function initStarredTools(rows) {{
@@ -1146,6 +1627,7 @@ function initStarredTools(rows) {{
     const clear = document.getElementById('clear-filters');
     const count = document.getElementById('visible-count');
     const index = document.getElementById('paper-mini-index');
+    const chipsBar = document.getElementById('topic-chips');
     const empty = document.getElementById('empty-filter');
     const papers = Array.from(document.querySelectorAll('.paper-item'));
     if (!search || !status || !method || !clear || !count || !index) return;
@@ -1163,12 +1645,18 @@ function initStarredTools(rows) {{
 
     index.innerHTML = '';
     const links = new Map();
+    const topicCounts = new Map();
     papers.forEach(function(item, i) {{
         const data = rows[i];
+        const topics = rowTopics(data);
         item.id = 'p' + (i + 1);
         item.dataset.searchText = rowSearchText(data);
         item.dataset.status = rowStatus(data);
         item.dataset.method = rowMethod(data);
+        item.dataset.topics = topics.join(',');
+        topics.forEach(function(slug) {{
+            topicCounts.set(slug, (topicCounts.get(slug) || 0) + 1);
+        }});
         const a = document.createElement('a');
         a.href = '#' + item.id;
         a.dataset.targetId = item.id;
@@ -1177,6 +1665,51 @@ function initStarredTools(rows) {{
         index.appendChild(a);
         links.set(item.id, a);
     }});
+
+    if (activeStarredTopic !== 'all' && !topicCounts.get(activeStarredTopic)) {{
+        activeStarredTopic = 'all';
+    }}
+    const topicButtons = new Map();
+    function syncTopicChipUi() {{
+        topicButtons.forEach(function(btn, slug) {{
+            btn.classList.toggle('is-active', slug === activeStarredTopic);
+        }});
+    }}
+    if (chipsBar) {{
+        chipsBar.innerHTML = '';
+        if (topicCounts.size > 0) {{
+            const allBtn = document.createElement('button');
+            allBtn.type = 'button';
+            allBtn.className = 'topic-chip' + (activeStarredTopic === 'all' ? ' is-active' : '');
+            allBtn.dataset.topic = 'all';
+            allBtn.innerHTML = '<span>All</span><span class="chip-count">' + papers.length + '</span>';
+            allBtn.addEventListener('click', function() {{
+                activeStarredTopic = 'all';
+                syncTopicChipUi();
+                applyFilters();
+            }});
+            chipsBar.appendChild(allBtn);
+            topicButtons.set('all', allBtn);
+
+            TOPIC_CATALOG.forEach(function(spec) {{
+                const cnt = topicCounts.get(spec.slug) || 0;
+                if (!cnt) return;
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'topic-chip' + (activeStarredTopic === spec.slug ? ' is-active' : '');
+                chip.dataset.topic = spec.slug;
+                chip.title = spec.label;
+                chip.innerHTML = '<span>' + spec.short + '</span><span class="chip-count">' + cnt + '</span>';
+                chip.addEventListener('click', function() {{
+                    activeStarredTopic = activeStarredTopic === spec.slug ? 'all' : spec.slug;
+                    syncTopicChipUi();
+                    applyFilters();
+                }});
+                chipsBar.appendChild(chip);
+                topicButtons.set(spec.slug, chip);
+            }});
+        }}
+    }}
 
     function applyFilters() {{
         const q = normalizeText(search.value);
@@ -1187,14 +1720,39 @@ function initStarredTools(rows) {{
             const okSearch = !q || item.dataset.searchText.includes(q);
             const okStatus = wantedStatus === 'all' || item.dataset.status === wantedStatus;
             const okMethod = wantedMethod === 'all' || item.dataset.method === wantedMethod;
-            const show = okSearch && okStatus && okMethod;
+            const itemTopics = item.dataset.topics ? item.dataset.topics.split(',') : [];
+            const okTopic = activeStarredTopic === 'all' || itemTopics.indexOf(activeStarredTopic) !== -1;
+            const show = okSearch && okStatus && okMethod && okTopic;
             item.classList.toggle('is-hidden', !show);
             const link = links.get(item.id);
             if (link) link.hidden = !show;
             if (show) visible += 1;
         }});
-        count.textContent = visible + ' / ' + papers.length + ' shown';
+        const isFiltered = Boolean(
+            q
+            || (wantedStatus && wantedStatus !== 'all')
+            || (wantedMethod && wantedMethod !== 'all')
+            || (activeStarredTopic && activeStarredTopic !== 'all')
+        );
+        count.innerHTML = '<strong class="vc-num">' + visible + '</strong><span class="vc-sep">/</span><span>' + papers.length + ' shown</span>';
+        if (count.classList) count.classList.toggle('is-filtered', isFiltered);
+        if (clear.classList) clear.classList.toggle('is-active', isFiltered);
         if (empty) empty.classList.toggle('is-visible', visible === 0 && papers.length > 0);
+        updateSearchHighlights(search.value);
+    }}
+
+    starredCardTopicHandler = function(slug) {{
+        activeStarredTopic = activeStarredTopic === slug ? 'all' : slug;
+        syncTopicChipUi();
+        applyFilters();
+    }};
+    if (!starredTopicClickBound && document.addEventListener) {{
+        starredTopicClickBound = true;
+        document.addEventListener('click', function(e) {{
+            const pill = e && e.target && e.target.closest ? e.target.closest('.card-topic-pill') : null;
+            if (!pill || !pill.dataset || !pill.dataset.topic || !starredCardTopicHandler) return;
+            starredCardTopicHandler(pill.dataset.topic);
+        }});
     }}
 
     search.oninput = applyFilters;
@@ -1204,9 +1762,26 @@ function initStarredTools(rows) {{
         search.value = '';
         status.value = 'all';
         method.value = 'all';
+        activeStarredTopic = 'all';
+        syncTopicChipUi();
         applyFilters();
     }};
     applyFilters();
+}}
+
+function reportLinkHref(data) {{
+    if (typeof window !== 'undefined' && window.__ARXIV_STATIC_SITE__ && data.reportDate) {{
+        const anchor = data.number ? '/p' + data.number : '';
+        return 'index.html#day/' + data.reportDate + anchor;
+    }}
+    let href = String(data.reportHref || '').trim();
+    const legacy = href.match(/arXiv_astro_ph_HE_daily_report_(\\d{{4}}-\\d{{2}}-\\d{{2}})\\.html(#p\\d+)?$/);
+    if (legacy) {{
+        href = '/r/' + legacy[1] + (legacy[2] || '');
+    }} else if (!href && data.reportDate) {{
+        href = '/r/' + data.reportDate + (data.number ? '#p' + data.number : '');
+    }}
+    return href;
 }}
 
 function render(kind) {{
@@ -1254,34 +1829,7 @@ function render(kind) {{
         copyBtn.setAttribute('aria-label', 'Copy Markdown');
         setButtonIcon(copyBtn, 'copy');
         copyBtn.addEventListener('click', function() {{
-            const note = prompt('Optional personal note:');
-            if (note === null) return;
-            copyText(buildObsidianMarkdown(data, note), copyBtn, '✓');
-        }});
-
-        const jumpBtn = document.createElement('button');
-        jumpBtn.type = 'button';
-        jumpBtn.className = 'paper-action-btn';
-        jumpBtn.title = 'Open in daily report';
-        jumpBtn.setAttribute('aria-label', 'Open in daily report');
-        setButtonIcon(jumpBtn, 'external');
-        jumpBtn.addEventListener('click', function() {{
-            if (window.__ARXIV_STATIC_SITE__ && data.reportDate) {{
-                const anchor = data.number ? '/p' + data.number : '';
-                window.top.location.href = 'index.html#day/' + data.reportDate + anchor;
-                return;
-            }}
-            let href = String(data.reportHref || '').trim();
-            const proto = (typeof window !== 'undefined' && window.location && window.location.protocol) || '';
-            if (proto === 'http:' || proto === 'https:') {{
-                const legacy = href.match(/arXiv_astro_ph_HE_daily_report_(\\d{{4}}-\\d{{2}}-\\d{{2}})\\.html(#p\\d+)?$/);
-                if (legacy) {{
-                    href = '/r/' + legacy[1] + (legacy[2] || '');
-                }} else if (!href && data.reportDate) {{
-                    href = '/r/' + data.reportDate + (data.number ? '#p' + data.number : '');
-                }}
-            }}
-            window.top.location.href = href || arxivUrl(data);
+            copyText(buildObsidianMarkdown(data, ''), copyBtn);
         }});
 
         const similarBtn = document.createElement('button');
@@ -1309,11 +1857,42 @@ function render(kind) {{
         actions.appendChild(starBtn);
         actions.appendChild(obsidianBtn);
         actions.appendChild(copyBtn);
-        actions.appendChild(jumpBtn);
         actions.appendChild(similarBtn);
-        h3.appendChild(actions);
-        h3.appendChild(document.createTextNode('[' + String(index + 1) + '] '));
+
+        const ledger = document.createElement('span');
+        ledger.className = 'card-ledger';
+        const rankBadge = document.createElement('span');
+        rankBadge.className = 'rank-badge';
+        rankBadge.textContent = '#' + String(index + 1);
+        ledger.appendChild(rankBadge);
+
+        const repDate = String(data.reportDate || '').trim();
+        const repNum = String(data.number || '').trim();
+        const repHref = reportLinkHref(data);
+        if (repDate) {{
+            const repText = repNum ? repDate + ' #' + repNum : repDate;
+            if (repHref) {{
+                const repLink = document.createElement('a');
+                repLink.className = 'ledger-link';
+                repLink.href = repHref;
+                repLink.target = '_top';
+                repLink.title = 'Open in daily report';
+                repLink.textContent = repText;
+                ledger.appendChild(repLink);
+            }} else {{
+                const repSpan = document.createElement('span');
+                repSpan.className = 'ledger-text';
+                repSpan.textContent = repText;
+                ledger.appendChild(repSpan);
+            }}
+            const sep = document.createElement('span');
+            sep.className = 'ui-sep';
+            sep.setAttribute('aria-hidden', 'true');
+            ledger.appendChild(sep);
+        }}
+
         const link = document.createElement('a');
+        link.className = 'ledger-arxiv';
         const href = arxivUrl(data);
         link.href = href;
         if (/^https?:\\/\\//i.test(href)) {{
@@ -1323,16 +1902,28 @@ function render(kind) {{
             link.target = '_top';
         }}
         link.textContent = text(data.arxivId);
-        h3.appendChild(link);
-        const normStatus = normalizeStatusLabel(data.statusLabel);
-        const showStatus = data.statusVisible === true
-            || (data.statusVisible === undefined && normStatus && normStatus !== 'Submitted');
+        ledger.appendChild(link);
+        const statusMeta = rowMeta(data);
+        const effStatus = (statusMeta && statusMeta.status) || data.status || 'submitted';
+        const hasMetaStatus = Boolean(statusMeta && statusMeta.status_label !== undefined);
+        const normStatus = hasMetaStatus
+            ? String(statusMeta.status_label || '')
+            : normalizeStatusLabel(data.statusLabel);
+        const showStatus = hasMetaStatus
+            ? Boolean(normStatus && effStatus !== 'submitted')
+            : (
+                data.statusVisible === true
+                || (data.statusVisible === undefined && normStatus && normStatus !== 'Submitted')
+            );
         if (showStatus) {{
             const status = document.createElement('span');
-            status.className = 'status-tag status-' + (data.status || 'submitted');
+            status.className = 'status-tag status-' + effStatus;
             status.textContent = normStatus || data.statusLabel;
-            h3.appendChild(status);
+            ledger.appendChild(status);
         }}
+
+        h3.appendChild(ledger);
+        h3.appendChild(actions);
 
         item.appendChild(h3);
         if (data.titleZh) item.appendChild(field('中文标题：', data.titleZh, 'Title (ZH)', 'p-title-zh', true));
@@ -1367,11 +1958,69 @@ function render(kind) {{
         }} else if (data.caveatEn) {{
             item.appendChild(enPairField('Limitations & Next Steps', data.caveatEn, '', false));
         }}
+        const topics = rowTopics(data);
+        const objects = rowObjects(data);
+        const cite = rowCitation(data);
+        if (topics.length || objects.length || cite.scixUrl) {{
+            const tagsDiv = document.createElement('div');
+            tagsDiv.className = 'paper-tags';
+            topics.forEach(function(slug) {{
+                const spec = TOPIC_BY_SLUG[slug];
+                if (!spec) return;
+                const pill = document.createElement('button');
+                pill.type = 'button';
+                pill.className = 'card-topic-pill';
+                pill.dataset.topic = spec.slug;
+                pill.title = 'Filter by ' + spec.label;
+                pill.textContent = spec.short;
+                tagsDiv.appendChild(pill);
+            }});
+            objects.forEach(function(obj) {{
+                const tag = document.createElement('a');
+                tag.className = 'obj-tag';
+                tag.dataset.obj = obj;
+                tag.href = (typeof window !== 'undefined' && window.__ARXIV_STATIC_SITE__)
+                    ? 'index.html#search/' + encodeURIComponent(obj)
+                    : '/search?q=' + encodeURIComponent(obj);
+                tag.target = '_top';
+                tag.title = 'Search ' + obj + ' across corpus';
+                tag.textContent = obj;
+                tagsDiv.appendChild(tag);
+            }});
+            if (cite.scixUrl) {{
+                const scix = document.createElement('a');
+                scix.className = cite.citationCount > 0 ? 'scix-tag is-cited' : 'scix-tag';
+                scix.href = cite.scixUrl;
+                scix.target = '_blank';
+                scix.rel = 'noopener noreferrer';
+                scix.title = cite.citationCount > 0
+                    ? 'Cited ' + cite.citationCount + ' times (' + cite.source + ') · Open in NASA SciX'
+                    : 'Open in NASA SciX / ADS';
+                if (cite.citationCount > 0) {{
+                    const lbl = document.createElement('span');
+                    lbl.textContent = 'SciX';
+                    const sep = document.createElement('span');
+                    sep.className = 'ui-sep';
+                    sep.setAttribute('aria-hidden', 'true');
+                    const num = document.createElement('span');
+                    num.textContent = String(cite.citationCount);
+                    scix.appendChild(lbl);
+                    scix.appendChild(sep);
+                    scix.appendChild(num);
+                }} else {{
+                    scix.textContent = 'SciX';
+                }}
+                tagsDiv.appendChild(scix);
+            }}
+            if (tagsDiv.children.length) item.appendChild(tagsDiv);
+        }}
         list.appendChild(item);
     }});
     initStarredTools(rows);
 }}
 {starred_bilingual_js}
+{starred_search_hl_js}
+{starred_shortcuts_js}
 if (typeof document !== 'undefined' && document.documentElement) {{
     try {{
         if (window.self !== window.top) {{
@@ -1383,6 +2032,7 @@ if (typeof document !== 'undefined' && document.documentElement) {{
         }}
     }} catch (err) {{}}
     initStandaloneLangUi();
+    initFrameShortcuts();
     if (typeof window !== 'undefined' && window.addEventListener) {{
         window.addEventListener('message', function(e) {{
             const msg = e && e.data;
@@ -1392,12 +2042,18 @@ if (typeof document !== 'undefined' && document.documentElement) {{
                 return;
             }}
             if (msg.type !== 'arxiv-theme-change') return;
+            const meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
             if (msg.theme === 'light' || msg.theme === 'dark') {{
                 document.documentElement.setAttribute('data-theme', msg.theme);
+                if (meta) meta.setAttribute('content', msg.theme);
             }} else {{
                 document.documentElement.removeAttribute('data-theme');
+                if (meta) meta.setAttribute('content', 'light dark');
             }}
         }});
+    }}
+    if (document.addEventListener) {{
+        document.addEventListener('paper-state-change', function() {{ render(); }});
     }}
 }}
 render();
@@ -1424,7 +2080,7 @@ def _resolve_render_db_path(db_path: str | None) -> str | None:
 
 def _decorate_fragment_cards(fragment_html: str, db_path: str | None = None) -> str:
     """Attach topic attributes and clickable topic, object, and SciX badges onto cards."""
-    clean = strip_paper_tags(fragment_html)
+    clean = _normalize_external_links(strip_paper_tags(fragment_html))
     parsed = parse_fragment(clean)
     spans = iter_paper_item_spans(clean)
     if not spans:
@@ -1433,6 +2089,7 @@ def _decorate_fragment_cards(fragment_html: str, db_path: str | None = None) -> 
     resolved_db = _resolve_render_db_path(db_path)
     pids = [item.get('pid', '') for item in parsed['items'].values() if item.get('pid')]
     cite_map = get_citation_map(pids, db_path=resolved_db) if resolved_db and pids else {}
+    status_map = get_status_map(pids, db_path=resolved_db) if resolved_db and pids else {}
 
     out: list[str] = []
     cursor = 0
@@ -1442,6 +2099,19 @@ def _decorate_fragment_cards(fragment_html: str, db_path: str | None = None) -> 
         item = parsed['items'].get(num, {})
         slugs: list[str] = item.get('topic_slugs') or []
         pid = item.get('pid') or ''
+        if pid and pid in status_map:
+            db_status, db_label = status_map[pid]
+            card = sync_card_status_badge(
+                card,
+                'preprint' if not db_label else db_status,
+                db_label,
+            )
+        elif item.get('status_label'):
+            card = sync_card_status_badge(
+                card,
+                item.get('status') or 'submitted',
+                normalize_status_label(item.get('status_label') or ''),
+            )
         obj_text = '\n'.join(
             part
             for part in (
@@ -1471,7 +2141,7 @@ def _decorate_fragment_cards(fragment_html: str, db_path: str | None = None) -> 
             href = f'/search?q={quote_plus(obj)}'
             badges.append(
                 f'<a class="obj-tag" href="{href}" target="_top" data-obj="{_html_escape(obj)}" '
-                f'title="Search {_html_escape(obj)} across corpus">⌖ {_html_escape(obj)}</a>'
+                f'title="Search {_html_escape(obj)} across corpus">{_html_escape(obj)}</a>'
             )
         if pid:
             cinfo = cite_map.get(pid)
@@ -1481,8 +2151,8 @@ def _decorate_fragment_cards(fragment_html: str, db_path: str | None = None) -> 
             if c_count > 0:
                 badges.append(
                     f'<a class="scix-tag is-cited" href="{_html_escape(c_url)}" target="_blank" '
-                    f'rel="noopener noreferrer" title="Cited {c_count} times ({c_src}) · Open in NASA SciX">'
-                    f'SciX · {c_count}</a>'
+                    f'rel="noopener noreferrer" title="Cited {c_count} times ({c_src}) | Open in NASA SciX">'
+                    f'<span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>{c_count}</span></a>'
                 )
             else:
                 badges.append(
@@ -1525,128 +2195,163 @@ def render_report_html(
         ensure_ascii=False,
     )
     extra_chip_css = topic_chip_css()
-    report_kicker_css = _masthead_kicker_css('.report-header')
-    report_title_html = _masthead_title_html('Daily Digest')
+    report_date_label = _format_report_date_label(date_str)
     report_bilingual_css = _bilingual_report_css(include_highlights=True)
     report_lang_btn_html = _lang_toggle_button_html()
+    report_theme_btn_html = _theme_toggle_button_html()
     report_bilingual_js = _bilingual_report_js()
+    report_shared_css = shared_polish_css(include_scroll_fade=True)
+    report_search_hl_css = _search_highlight_css()
+    report_search_hl_js = _search_highlight_js()
+    report_shortcuts_js = _frame_shortcuts_js()
+    report_overlay_css = ui_overlay_css()
+    report_overlay_js = ui_overlay_js()
     html_layout = f"""\
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>astro-ph.HE Daily Digest · {date_str}</title>
+<meta name="color-scheme" content="light dark">
+<title>arXiv Lens · {date_str}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="{_GOOGLE_FONTS_HREF}">
 <style>
 :root {{
     color-scheme: light dark;
-    --bg: #f8f8f6;
+    --bg: #f5f5f7;
     --surface: #ffffff;
-    --surface-alt: #f1f2ee;
-    --text: #181a1f;
-    --text-muted: #5a606c;
-    --title-en: #2c3542;
+    --surface-alt: #f0f1f4;
+    --text: #22262e;
+    --text-bright: #111318;
+    --text-muted: #525965;
+    --text-dim: #606874;
+    --title-en: #333c4a;
     --primary: #1858a8;
-    --primary-soft: #e6effa;
-    --accent: #1f7a4c;
-    --accent-soft: #e6f4ec;
+    --primary-soft: rgba(24, 88, 168, 0.09);
+    --accent: #166534;
+    --accent-soft: #e7f6ec;
+    --danger: #dc2626;
     --highlight: #92400e;
-    --highlight-bg: #fef7e3;
-    --highlight-pill: #fde68a;
-    --highlight-border: #f3d27a;
-    --status-published-bg: #d1fae5;
-    --status-published-fg: #065f46;
-    --status-accepted-bg: #dbeafe;
-    --status-accepted-fg: #1e40af;
-    --status-submitted-bg: #f3f4f6;
-    --status-submitted-fg: #4b5563;
-    --obsidian-bg: #f5f3ff;
+    --highlight-bg: #fbf9f3;
+    --highlight-pill: rgba(217, 119, 6, 0.13);
+    --highlight-border: rgba(180, 83, 9, 0.22);
+    --status-published-bg: rgba(22, 101, 52, 0.10);
+    --status-published-fg: #166534;
+    --status-accepted-bg: rgba(24, 88, 168, 0.10);
+    --status-accepted-fg: #1858a8;
+    --status-submitted-bg: var(--surface-alt);
+    --status-submitted-fg: #525965;
+    --obsidian-bg: #f4f0ff;
     --obsidian-fg: #6d28d9;
-    --obsidian-border: #c4b5fd;
-    --border: #e4e5e0;
+    --obsidian-border: #d7c7fd;
+    --border: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.15);
+    --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.03);
+    --card-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.055);
     --link: #1858a8;
-    --shadow: 0 2px 10px rgba(24, 26, 31, 0.04);
-    --report-header-muted: #5a606c;
-    --report-header-pill-bg: #f1f2ee;
-    --report-header-pill-text: #5a606c;
-    --report-header-pill-strong: #181a1f;
+    --scrollbar-thumb: #7b8391;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --dur-press: 140ms;
+    --dur-popover: 170ms;
+    --dur-popover-out: 120ms;
+    --shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+    --report-header-muted: #525965;
+    --report-header-pill-bg: #f0f1f4;
+    --report-header-pill-text: #525965;
+    --report-header-pill-strong: #111318;
+}}
+:root[data-theme="light"] {{
+    color-scheme: light;
 }}
 :root[data-theme="dark"] {{
     color-scheme: dark;
-    --bg: #0d1014;
-    --surface: #14181f;
-    --surface-alt: #1b2029;
-    --text: #e2e6ed;
-    --text-muted: #8c96a5;
+    --bg: #0b0d11;
+    --surface: #14171f;
+    --surface-alt: #1c202b;
+    --text: #dde2ea;
+    --text-bright: #f4f6fa;
+    --text-muted: #9aa4b4;
+    --text-dim: #8893a5;
     --title-en: #cbd4e1;
     --primary: #68a6f8;
     --primary-soft: rgba(104, 166, 248, 0.14);
     --accent: #6ee7a3;
     --accent-soft: rgba(110, 231, 163, 0.14);
+    --danger: #f87171;
     --highlight: #fbbf24;
-    --highlight-bg: rgba(251, 191, 36, 0.08);
-    --highlight-pill: rgba(251, 191, 36, 0.20);
-    --highlight-border: rgba(251, 191, 36, 0.35);
-    --status-published-bg: rgba(110, 231, 163, 0.18);
+    --highlight-bg: rgba(251, 191, 36, 0.06);
+    --highlight-pill: rgba(251, 191, 36, 0.16);
+    --highlight-border: rgba(251, 191, 36, 0.28);
+    --status-published-bg: rgba(110, 231, 163, 0.15);
     --status-published-fg: #6ee7a3;
-    --status-accepted-bg: rgba(104, 166, 248, 0.18);
+    --status-accepted-bg: rgba(104, 166, 248, 0.16);
     --status-accepted-fg: #68a6f8;
-    --status-submitted-bg: rgba(140, 150, 165, 0.18);
+    --status-submitted-bg: rgba(140, 150, 165, 0.16);
     --status-submitted-fg: #a1a8b0;
     --obsidian-bg: rgba(139, 92, 246, 0.16);
     --obsidian-fg: #c4b5fd;
     --obsidian-border: rgba(196, 181, 253, 0.35);
-    --border: #252c37;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
+    --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
     --link: #79b8ff;
-    --shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-    --report-header-muted: #8c96a5;
-    --report-header-pill-bg: #1b2029;
-    --report-header-pill-text: #8c96a5;
-    --report-header-pill-strong: #e2e6ed;
+    --scrollbar-thumb: #6f798a;
+    --shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
+    --report-header-muted: #9aa4b4;
+    --report-header-pill-bg: #1c202b;
+    --report-header-pill-text: #9aa4b4;
+    --report-header-pill-strong: #f4f6fa;
 }}
 @media (prefers-color-scheme: dark) {{
     :root:not([data-theme="light"]) {{
-        --bg: #0d1014;
-        --surface: #14181f;
-        --surface-alt: #1b2029;
-        --text: #e2e6ed;
-        --text-muted: #8c96a5;
+        color-scheme: dark;
+        --bg: #0b0d11;
+        --surface: #14171f;
+        --surface-alt: #1c202b;
+        --text: #dde2ea;
+        --text-bright: #f4f6fa;
+        --text-muted: #9aa4b4;
+        --text-dim: #8893a5;
         --title-en: #cbd4e1;
         --primary: #68a6f8;
         --primary-soft: rgba(104, 166, 248, 0.14);
         --accent: #6ee7a3;
         --accent-soft: rgba(110, 231, 163, 0.14);
+        --danger: #f87171;
         --highlight: #fbbf24;
-        --highlight-bg: rgba(251, 191, 36, 0.08);
-        --highlight-pill: rgba(251, 191, 36, 0.20);
-        --highlight-border: rgba(251, 191, 36, 0.35);
-        --status-published-bg: rgba(110, 231, 163, 0.18);
+        --highlight-bg: rgba(251, 191, 36, 0.06);
+        --highlight-pill: rgba(251, 191, 36, 0.16);
+        --highlight-border: rgba(251, 191, 36, 0.28);
+        --status-published-bg: rgba(110, 231, 163, 0.15);
         --status-published-fg: #6ee7a3;
-        --status-accepted-bg: rgba(104, 166, 248, 0.18);
+        --status-accepted-bg: rgba(104, 166, 248, 0.16);
         --status-accepted-fg: #68a6f8;
-        --status-submitted-bg: rgba(140, 150, 165, 0.18);
+        --status-submitted-bg: rgba(140, 150, 165, 0.16);
         --status-submitted-fg: #a1a8b0;
         --obsidian-bg: rgba(139, 92, 246, 0.16);
         --obsidian-fg: #c4b5fd;
         --obsidian-border: rgba(196, 181, 253, 0.35);
-        --border: #252c37;
+        --border: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.16);
+        --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
+        --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
         --link: #79b8ff;
-        --shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-        --report-header-muted: #8c96a5;
-        --report-header-pill-bg: #1b2029;
-        --report-header-pill-text: #8c96a5;
-        --report-header-pill-strong: #e2e6ed;
+        --scrollbar-thumb: #6f798a;
+        --shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
+        --report-header-muted: #9aa4b4;
+        --report-header-pill-bg: #1c202b;
+        --report-header-pill-text: #9aa4b4;
+        --report-header-pill-strong: #f4f6fa;
     }}
 }}
 * {{ box-sizing: border-box; }}
-html, body {{ margin: 0; padding: 0; }}
+html {{ overflow-y: scroll; scrollbar-gutter: stable; margin: 0; padding: 0; }}
+body {{ margin: 0; padding: 0; }}
 body {{
-    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI",
-                 "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-                 "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+    font-family: {FONT_SANS};
     background: var(--bg);
     color: var(--text);
     line-height: 1.65;
@@ -1655,216 +2360,342 @@ body {{
     font-feature-settings: "kern", "liga", "palt";
 }}
 .container {{
-    max-width: 960px;
+    max-width: 1076px;
     margin: 0 auto;
-    padding: 28px 24px 64px;
+    padding: 24px 28px 64px;
 }}
-html.in-frame .container {{ padding-top: 16px; }}
+html.in-frame .container {{ padding-top: 12px; }}
+html.in-frame .report-header {{ display: none; }}
+html.in-frame .report-tools {{ margin-top: 0; }}
+html:not(.in-frame) .report-tools {{ display: none; }}
+html:not(.in-frame) .paper-item {{ scroll-margin-top: 24px; }}
+@media print {{ .report-tools {{ display: none; }} }}
 a {{ color: var(--link); text-decoration: none; }}
 a:hover {{ text-decoration: underline; }}
 code, .entry-id {{
-    font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+    font-family: {FONT_MONO};
     font-size: 0.9em;
 }}
 .report-header {{
+    position: relative;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
     flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
     gap: 14px;
-    margin: 0 0 22px;
-    padding: 8px 0 18px;
-    border-bottom: 2px solid var(--border);
+    margin: 0 0 18px;
+    padding: 0 0 14px;
+    border-bottom: 1px solid var(--border);
     text-align: left;
 }}
-.report-header-title {{ min-width: 0; }}
-.report-header .kicker {{
-    margin: 0 0 5px;
-    font-family: "JetBrains Mono", "SF Mono", Menlo, monospace;
-    font-size: 0.72em;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--report-header-muted);
+.report-header::after {{
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: -1px;
+    width: 44px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--primary);
+}}
+.page-heading {{
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex-wrap: wrap;
+}}
+.page-head-icon {{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--primary);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}}
+.page-head-icon svg {{
+    width: 17px;
+    height: 17px;
+    display: block;
+}}
+.page-head-titles {{
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    min-width: 0;
 }}
 .report-header h1 {{
     margin: 0;
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 13px;
-    font-size: 1.76em;
-    font-weight: 560;
+    font-family: {FONT_DISPLAY};
+    font-size: 1.5rem;
+    font-weight: 580;
     letter-spacing: -0.022em;
-    line-height: 1.1;
-    color: var(--text);
+    line-height: 1.15;
+    color: var(--text-bright);
+    font-variant-numeric: lining-nums proportional-nums;
 }}
-{report_kicker_css}
-.report-meta {{
+.page-head-sep {{
+    width: 1.5px;
+    height: 18px;
+    border-radius: 1px;
+    background: var(--border-strong);
+    align-self: center;
+    flex-shrink: 0;
+}}
+.page-head-sub {{
     margin: 0;
+    font-family: {FONT_DISPLAY};
+    font-size: 1.4rem;
+    font-weight: 400;
+    letter-spacing: -0.016em;
+    line-height: 1.15;
+    color: var(--text-muted);
+    font-variant-numeric: lining-nums proportional-nums;
+}}
+.header-right {{
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
     gap: 8px;
-    font-size: 0.84em;
 }}
-{report_bilingual_css}
-.report-meta .pill {{
+.meta {{
     display: inline-flex;
     align-items: center;
-    padding: 3px 12px;
+    height: 28px;
+    margin: 0;
+    padding: 0 11px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    background: var(--report-header-pill-bg);
-    color: var(--report-header-pill-text);
-    font-family: "JetBrains Mono", "SF Mono", Menlo, monospace;
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }}
-.report-meta .pill strong {{
-    color: var(--report-header-pill-strong);
-    margin-right: 4px;
-    font-weight: 700;
-}}
+{report_bilingual_css}
 .report-tools {{
     position: sticky;
-    top: 0;
+    top: 10px;
     z-index: 20;
-    margin: -14px 0 22px;
-    padding: 12px 14px;
+    margin: 0 0 22px;
+    padding: 10px 14px;
     border: 1px solid var(--border);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    box-shadow: 0 8px 24px rgba(31, 78, 140, 0.08);
-    backdrop-filter: blur(12px);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+}}
+@media (prefers-reduced-transparency: reduce) {{
+    .report-tools {{
+        background: var(--surface) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }}
 }}
 .tool-row {{
     display: grid;
-    grid-template-columns: minmax(220px, 1fr) minmax(120px, auto) minmax(150px, auto) auto auto;
+    grid-template-columns: minmax(220px, 1fr) 132px 152px auto minmax(116px, auto);
     gap: 8px;
     align-items: center;
 }}
 .report-tools input,
 .report-tools select {{
     width: 100%;
-    min-height: 34px;
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    background: var(--surface);
-    color: var(--text);
-    padding: 6px 9px;
+    min-height: 33px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background-color: var(--surface-alt);
+    color: var(--text-bright);
+    padding: 6px 10px;
     font: inherit;
     font-size: 0.84em;
+    transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}}
+.report-tools select {{
+    padding-right: 30px;
+}}
+.report-tools input:hover,
+.report-tools select:hover {{
+    border-color: var(--primary);
 }}
 .report-tools input:focus,
 .report-tools select:focus {{
     outline: 0;
+    background-color: var(--surface);
     border-color: var(--primary);
     box-shadow: 0 0 0 3px var(--primary-soft);
-}}
-.tool-btn,
-.paper-action-btn {{
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    background: var(--surface-alt);
-    color: var(--text-muted);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.78em;
-    font-weight: 600;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
 }}
 .tool-btn {{
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 34px;
-    padding: 6px 10px;
+    align-self: stretch;
+    min-height: 33px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.8em;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: 0 1px 1px rgba(15, 23, 42, 0.03);
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}}
+.tool-btn.is-active {{
+    border-color: var(--border-strong);
+    color: var(--text-bright);
 }}
 .tool-link {{ text-decoration: none; }}
 .tool-link:hover {{ text-decoration: none; }}
-.tool-btn:hover,
-.paper-action-btn:hover {{
+.tool-btn:hover {{
     background: var(--primary-soft);
-    color: var(--primary);
     border-color: var(--primary);
+    color: var(--primary);
 }}
 .visible-count {{
-    color: var(--text-muted);
-    font-size: 0.82em;
-    white-space: nowrap;
-    text-align: right;
-}}
-.mini-index {{
-    display: flex;
-    gap: 5px;
-    overflow-x: auto;
-    padding-top: 10px;
-}}
-.mini-index a {{
-    flex: 0 0 auto;
-    min-width: 30px;
-    padding: 2px 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 11px;
     border: 1px solid var(--border);
     border-radius: 999px;
     background: var(--surface);
     color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}}
+.visible-count .vc-num {{
+    color: var(--text-bright);
+    font-weight: 600;
+}}
+.visible-count .vc-sep {{
+    color: var(--text-dim);
+}}
+.visible-count.is-filtered {{
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+}}
+.visible-count.is-filtered .vc-num,
+.visible-count.is-filtered .vc-sep {{
+    color: var(--primary);
+}}
+.visible-count.is-filtered .vc-sep {{
+    opacity: 0.55;
+}}
+.mini-index {{
+    display: flex;
+    gap: 3px;
+    overflow-x: auto;
+    padding-top: 8px;
+    margin-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+    scrollbar-width: none;
+}}
+.mini-index::-webkit-scrollbar {{ display: none; }}
+.mini-index:empty {{ display: none; }}
+.mini-index a {{
+    flex: 0 0 auto;
+    min-width: 26px;
+    padding: 3px 6px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-dim);
     text-align: center;
     font-size: 0.74em;
-    font-weight: 700;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
     text-decoration: none;
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
 }}
 .mini-index a:hover,
 .mini-index a.is-active {{
     background: var(--primary-soft);
-    color: var(--primary);
     border-color: var(--primary);
+    color: var(--primary);
+    text-decoration: none;
 }}
 .mini-index a.is-starred {{
     background: var(--highlight-pill);
     color: var(--highlight);
-    border-color: var(--highlight-border);
     opacity: 1;
 }}
 .mini-index a.is-obsidian {{
     background: var(--obsidian-bg);
     color: var(--obsidian-fg);
-    border-color: var(--obsidian-border);
 }}
 .empty-filter {{
     display: none;
     margin: 16px 0;
-    padding: 12px 14px;
-    border: 1px dashed var(--border);
-    border-radius: 8px;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
     color: var(--text-muted);
-    background: var(--surface-alt);
+    background: var(--surface);
     font-size: 0.9em;
 }}
 .empty-filter.is-visible {{ display: block; }}
 .highlight-box {{
+    position: relative;
     background: var(--highlight-bg);
     border: 1px solid var(--highlight-border);
     padding: 20px 24px;
-    border-radius: 12px;
-    margin: 28px 0;
+    border-radius: 14px;
+    margin: 22px 0;
+    box-shadow: var(--card-shadow);
+}}
+.highlight-box::before {{
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 18px;
+    bottom: 18px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--highlight);
+    opacity: 0.72;
 }}
 .highlight-box h3 {{
     margin: 0 0 12px;
     color: var(--highlight);
-    font-size: 1.1em;
+    font-family: {FONT_DISPLAY};
+    font-size: 1.05rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
 }}
-.highlight-box p {{ margin: 8px 0; }}
+.highlight-box p {{ margin: 8px 0; line-height: 1.68; }}
 .highlight-box a {{
     display: inline-block;
     background: var(--highlight-pill);
     color: var(--highlight);
-    padding: 1px 9px;
+    padding: 1px 7px;
     margin-right: 6px;
-    border-radius: 5px;
-    font-size: 0.9em;
+    border-radius: 6px;
+    font-size: 0.84em;
     font-weight: 600;
-    transition: background 0.15s, color 0.15s;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
 }}
 .highlight-box a:hover {{
     background: var(--highlight);
@@ -1907,42 +2738,49 @@ code, .entry-id {{
 .paper-item {{
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 18px 24px;
-    margin: 18px 0;
-    transition: border-color 0.2s, box-shadow 0.2s;
+    border-radius: 14px;
+    padding: 22px 26px;
+    margin: 16px 0;
+    box-shadow: var(--card-shadow);
+    scroll-margin-top: 136px;
+    transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+}}
+.paper-item:hover {{
+    border-color: var(--border-strong);
+    box-shadow: var(--card-shadow-hover);
 }}
 .paper-item:target,
 .paper-item.is-target {{
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px var(--primary-soft);
+    box-shadow: var(--card-shadow), 0 0 0 3px var(--primary-soft);
 }}
-.paper-item p {{ margin: 6px 0; }}
+.paper-item p {{ margin: 7px 0; line-height: 1.68; }}
+.paper-item p > strong {{ color: var(--text-muted); font-weight: 600; }}
 .paper-item p.p-field-en {{
-    margin: 6px 0;
+    margin: 7px 0;
     color: var(--text);
 }}
 .paper-item p.p-title-zh {{
     margin: 4px 0 4px;
     font-size: 1.22em;
-    font-weight: 800;
-    letter-spacing: -0.01em;
-    line-height: 1.42;
-    color: var(--text);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.44;
+    color: var(--text-bright);
 }}
 .paper-item p.p-title-en {{
-    margin: 0 0 7px;
-    font-family: "Newsreader", Georgia, "Times New Roman", serif;
-    font-size: 1.13em;
-    font-weight: 600;
-    line-height: 1.38;
+    margin: 0 0 8px;
+    font-family: {FONT_SERIF};
+    font-size: 1.12em;
+    font-weight: 500;
+    line-height: 1.42;
     color: var(--title-en);
 }}
 .paper-item p.p-authors {{
-    margin: 0 0 12px;
-    padding-bottom: 10px;
-    border-bottom: 1px dashed var(--border);
-    font-size: 0.85em;
+    margin: 0 0 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    font-size: 0.83em;
     color: var(--text-muted);
 }}
 .sr-only-label {{
@@ -1957,46 +2795,91 @@ code, .entry-id {{
     border: 0;
 }}
 .fallback-abstract {{
-    margin-top: 8px;
-    padding: 8px 12px;
-    border: 1px dashed var(--border);
-    border-radius: 8px;
-    background: var(--surface-alt);
+    margin-top: 12px;
+    padding: 10px 0 2px;
+    border: 0;
+    border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+    border-radius: 0;
+    background: transparent;
     font-size: 0.92em;
 }}
 .fallback-abstract summary {{
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     cursor: pointer;
     color: var(--text-muted);
-    font-weight: 600;
+    font-size: 0.9em;
+    font-weight: 500;
+    transition: color 140ms var(--ease-out);
+}}
+.fallback-abstract summary:hover {{ color: var(--text-bright); }}
+.fallback-abstract summary::-webkit-details-marker {{ display: none; }}
+.fallback-abstract summary::before {{
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    flex-shrink: 0;
+    border-right: 1.6px solid currentColor;
+    border-bottom: 1.6px solid currentColor;
+    transform: rotate(-45deg);
+    margin-right: 2px;
+    transition: transform 180ms var(--ease-out);
+}}
+.fallback-abstract[open] > summary::before {{ transform: rotate(45deg); }}
+.fallback-abstract::details-content {{
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+}}
+.fallback-abstract:not([open])::details-content {{ block-size: 0; }}
+@media (prefers-reduced-motion: no-preference) {{
+    .fallback-abstract::details-content {{
+        transition: block-size, content-visibility, display;
+        transition-duration: 240ms;
+        transition-timing-function: var(--ease-out);
+        transition-behavior: allow-discrete;
+    }}
 }}
 .paper-actions {{
     float: right;
     display: inline-flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 6px;
+    gap: 2px;
     max-width: min(100%, 176px);
-    margin-left: 10px;
+    margin: -3px 0 0 12px;
 }}
 .paper-action-btn {{
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
     padding: 0;
-    font-size: 1.02em;
-    border-radius: 999px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
     white-space: nowrap;
     line-height: 1;
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out), transform var(--dur-press) var(--ease-out);
+}}
+.paper-action-btn:hover {{
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
 }}
 .paper-action-btn svg {{
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
     display: block;
     stroke: currentColor;
     fill: none;
-    stroke-width: 2;
+    stroke-width: 1.85;
     stroke-linecap: round;
     stroke-linejoin: round;
 }}
@@ -2005,57 +2888,59 @@ code, .entry-id {{
 }}
 .paper-action-btn.is-active {{
     background: var(--primary-soft);
-    color: var(--primary);
     border-color: var(--primary);
+    color: var(--primary);
 }}
 .star-toggle-btn.is-active {{
     background: var(--highlight-pill);
-    color: var(--highlight);
     border-color: var(--highlight-border);
+    color: var(--highlight);
 }}
 .obsidian-save-btn.is-active {{
     background: var(--obsidian-bg);
-    color: var(--obsidian-fg);
     border-color: var(--obsidian-border);
+    color: var(--obsidian-fg);
 }}
 .paper-item.is-hidden {{ display: none; }}
 .paper-item.is-starred {{
     border-color: var(--highlight-border);
-    box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.12);
+    box-shadow: var(--card-shadow), 0 0 0 2px rgba(217, 119, 6, 0.12);
 }}
 .paper-item.is-obsidian {{
-    border-color: color-mix(in srgb, var(--obsidian-border) 70%, var(--border));
+    border-color: color-mix(in srgb, var(--obsidian-border) 65%, var(--border));
 }}
 h3 {{
-    color: var(--primary);
-    margin: 0 0 8px;
+    color: var(--text-muted);
+    margin: 0 0 10px;
     padding: 0;
-    font-size: 1.02em;
-    font-weight: 700;
+    font-size: 0.85rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
 }}
-h3 a {{ color: inherit; }}
-h3 a:hover {{ text-decoration: underline; }}
+h3 a {{ color: var(--text-muted); transition: color 140ms var(--ease-out); }}
+h3 a:hover {{ color: var(--primary); text-decoration: underline; }}
 .status-tag {{
     display: inline-block;
-    padding: 1px 9px;
+    padding: 2px 8px;
     border-radius: 999px;
-    font-size: 0.72em;
+    font-family: {FONT_SANS};
+    font-size: 0.78em;
     font-weight: 600;
     margin-left: 8px;
-    vertical-align: 2px;
-    letter-spacing: 0.2px;
+    vertical-align: 1px;
 }}
 .status-published {{ background: var(--status-published-bg); color: var(--status-published-fg); }}
 .status-accepted {{ background: var(--status-accepted-bg); color: var(--status-accepted-fg); }}
 .status-submitted {{ background: var(--status-submitted-bg); color: var(--status-submitted-fg); }}
 .method-tag {{
     display: inline-block;
-    background: var(--accent-soft);
-    color: var(--accent);
-    padding: 2px 10px;
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    padding: 1px 8px;
     border-radius: 999px;
-    font-size: 0.85em;
-    font-weight: 600;
+    font-size: 0.8em;
+    font-weight: 500;
     margin-right: 6px;
 }}
 .errbar {{
@@ -2080,14 +2965,21 @@ h3 a:hover {{ text-decoration: underline; }}
 }}
 strong {{ color: var(--text); font-weight: 600; }}
 {extra_chip_css}
+{report_shared_css}
+{report_search_hl_css}
+{report_overlay_css}
+@media (max-width: 820px) {{
+    .container {{ padding: 18px 14px 48px; }}
+    .report-header h1 {{ font-size: 1.34rem; }}
+    .page-head-sub {{ font-size: 1.12rem; }}
+    .page-head-sep {{ display: none; }}
+}}
 @media (max-width: 600px) {{
     .container {{ padding: 16px 12px 40px; }}
-    .report-header {{ padding: 6px 0 14px; align-items: flex-start; }}
-    .report-meta {{ justify-content: flex-start; }}
-    .report-header h1 {{ font-size: 1.48em; gap: 6px 10px; }}
+    .report-header {{ align-items: flex-start; }}
     .report-tools {{ margin-top: 0; }}
     .tool-row {{ grid-template-columns: 1fr; }}
-    .visible-count {{ text-align: left; }}
+    .visible-count {{ justify-self: start; }}
     .paper-actions {{
         float: none;
         display: flex;
@@ -2100,15 +2992,21 @@ strong {{ color: var(--text); font-weight: 600; }}
 </head>
 <body>
 <div class="container">
-    <header class="report-header">
-        <div class="report-header-title">
-            {report_title_html}
+    <header class="report-header" data-provider="{provider}">
+        <div class="page-heading">
+            <span class="page-head-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4.2" width="14" height="12.8" rx="2.2" stroke="currentColor" stroke-width="1.5" /><path d="M3 8.2h14M6.8 2.5v2.8M13.2 2.5v2.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+            </span>
+            <div class="page-head-titles">
+                <h1>{report_date_label}</h1>
+                <span class="page-head-sep" aria-hidden="true"></span>
+                <p class="page-head-sub">Daily digest</p>
+            </div>
         </div>
-        <div class="report-meta">
-            <span class="pill"><strong>{date_str}</strong></span>
-            <span class="pill"><strong>{paper_count}</strong> papers</span>
-            <span class="pill">Generated by {provider}</span>
+        <div class="header-right">
+            <p class="meta" title="{date_str} · Generated by {provider}">{paper_count} papers</p>
             {report_lang_btn_html}
+            {report_theme_btn_html}
         </div>
     </header>
     <section class="report-tools" aria-label="Report tools">
@@ -2124,7 +3022,7 @@ strong {{ color: var(--text); font-weight: 600; }}
                 <option value="all">All methods</option>
             </select>
             <button id="clear-filters" class="tool-btn" type="button">Clear</button>
-            <span id="visible-count" class="visible-count">{paper_count} / {paper_count} shown</span>
+            <span id="visible-count" class="visible-count"><strong class="vc-num">{paper_count}</strong><span class="vc-sep">/</span><span>{paper_count} shown</span></span>
         </div>
         <div id="topic-chips" class="topic-chips-bar" aria-label="Filter by topic"></div>
         <nav id="paper-mini-index" class="mini-index" aria-label="Paper index"></nav>
@@ -2154,6 +3052,8 @@ function focusPaperHash(raw) {{
     }}
 }}
 {report_bilingual_js}
+{report_search_hl_js}
+{report_shortcuts_js}
 if (typeof document !== 'undefined' && document.documentElement) {{
     try {{
         if (window.self !== window.top) {{
@@ -2165,6 +3065,7 @@ if (typeof document !== 'undefined' && document.documentElement) {{
         }}
     }} catch (err) {{}}
     initStandaloneLangUi();
+    initFrameShortcuts();
     if (typeof window !== 'undefined' && window.addEventListener) {{
         window.addEventListener('message', function(e) {{
             const msg = e && e.data;
@@ -2178,10 +3079,13 @@ if (typeof document !== 'undefined' && document.documentElement) {{
                 return;
             }}
             if (msg.type !== 'arxiv-theme-change') return;
+            const meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
             if (msg.theme === 'light' || msg.theme === 'dark') {{
                 document.documentElement.setAttribute('data-theme', msg.theme);
+                if (meta) meta.setAttribute('content', msg.theme);
             }} else {{
                 document.documentElement.removeAttribute('data-theme');
+                if (meta) meta.setAttribute('content', 'light dark');
             }}
         }});
         window.addEventListener('hashchange', function() {{
@@ -2287,6 +3191,38 @@ function paperMethod(item) {{
     return tag ? tag.textContent.trim().replace(/^\\[(.*)\\]$/, '$1') : '';
 }}
 
+function paperTopics(item) {{
+    return String((item && item.dataset && item.dataset.topics) || '')
+        .split(',')
+        .map(function(s) {{ return s.trim(); }})
+        .filter(Boolean);
+}}
+
+function paperObjects(item) {{
+    if (!item || !item.querySelectorAll) return [];
+    const out = [];
+    const seen = new Set();
+    item.querySelectorAll('.obj-tag').forEach(function(el) {{
+        const val = String((el.dataset && el.dataset.obj) || el.textContent || '').trim();
+        if (!val || seen.has(val)) return;
+        seen.add(val);
+        out.push(val);
+    }});
+    return out;
+}}
+
+function paperCitation(item) {{
+    const el = item && item.querySelector ? item.querySelector('.scix-tag') : null;
+    if (!el) return {{scixUrl: '', citationCount: 0, citeSource: 'scix'}};
+    const txt = String(el.textContent || '');
+    const m = txt.match(/SciX\\s*(?:[·|]\\s*)?(\\d+)/i);
+    return {{
+        scixUrl: String(el.href || el.getAttribute && el.getAttribute('href') || '').trim(),
+        citationCount: m ? parseInt(m[1], 10) : 0,
+        citeSource: 'scix'
+    }};
+}}
+
 function buildPaperData(item) {{
     const link = item.querySelector('h3 a');
     return {{
@@ -2329,6 +3265,7 @@ function paperStateKey(item, kind) {{
 
 function paperSnapshot(item) {{
     const data = buildPaperData(item);
+    const cite = paperCitation(item);
     return Object.assign(data, {{
         reportDate: REPORT_DATE,
         reportHref: '/r/' + REPORT_DATE + '#' + item.id,
@@ -2336,7 +3273,12 @@ function paperSnapshot(item) {{
         status: paperStatus(item),
         statusLabel: paperStatusLabel(item),
         statusVisible: paperHasStatusTag(item),
-        methodTag: paperMethod(item)
+        methodTag: paperMethod(item),
+        topics: paperTopics(item),
+        objects: paperObjects(item),
+        scixUrl: cite.scixUrl,
+        citationCount: cite.citationCount,
+        citeSource: cite.citeSource
     }});
 }}
 
@@ -2374,10 +3316,13 @@ function iconSvg(name) {{
         'star-filled': '<svg class="is-filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>',
         bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v15l-6-3.3-6 3.3v-15a1 1 0 0 1 1-1z"/></svg>',
         copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>',
+        check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>',
         similar: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>'
     }};
     return icons[name] || '';
 }}
+
+{report_overlay_js}
 
 function setButtonIcon(btn, name) {{
     btn.innerHTML = iconSvg(name);
@@ -2501,11 +3446,14 @@ function fallbackCopyText(text) {{
     if (!ok) throw new Error('copy command failed');
 }}
 
-function copyText(text, btn, doneLabel) {{
+function copyText(text, btn) {{
     const done = function() {{
         const old = btn.innerHTML;
-        btn.textContent = doneLabel;
-        setTimeout(function() {{ btn.innerHTML = old; }}, 1600);
+        setButtonIcon(btn, 'check');
+        if (typeof window !== 'undefined' && window.ArxivUI) {{
+            window.ArxivUI.toast('Copied Markdown', {{ kind: 'success' }});
+        }}
+        setTimeout(function() {{ btn.innerHTML = old; }}, 1500);
     }};
     if (navigator.clipboard && window.isSecureContext) {{
         navigator.clipboard.writeText(text).then(done).catch(function() {{
@@ -2516,10 +3464,6 @@ function copyText(text, btn, doneLabel) {{
         fallbackCopyText(text);
         done();
     }}
-}}
-
-function askNote() {{
-    return prompt('Optional personal note:');
 }}
 
 function toggleObsidianSave(item, btn, e) {{
@@ -2533,52 +3477,71 @@ function toggleObsidianSave(item, btn, e) {{
         writePaperSnapshot(item);
         syncPaperState(item);
         notifyPaperStateChanged();
+        if (typeof window !== 'undefined' && window.ArxivUI) {{
+            window.ArxivUI.toast('Removed Obsidian mark', {{ kind: 'info' }});
+        }}
         return;
     }}
-    const note = askNote();
-    if (note === null) return;
-    fetch('/api/obsidian/save', {{
-        method: 'POST',
-        headers: {{'Content-Type': 'application/json'}},
-        body: JSON.stringify({{
-            arxiv_id: id,
-            url: data.url || '',
-            title_en: data.titleEn || '',
-            title_zh: data.titleZh || '',
-            authors: data.authors || '',
-            question: data.question || '',
-            method: data.method || '',
-            method_tag: data.methodTag || '',
-            result: data.result || '',
-            caveat: data.caveat || '',
-            paper_status: data.status || 'submitted',
-            report_date: data.reportDate || '',
-            note: note
-        }})
-    }}).then(function(resp) {{
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        return resp.json();
-    }}).then(function() {{
-        if (id) {{
-            writeRawStorage(UNMARKED_PREFIX + id, '');
-            if (Array.isArray(window.__OBSIDIAN_SAVED_IDS__) && window.__OBSIDIAN_SAVED_IDS__.indexOf(id) === -1) {{
-                window.__OBSIDIAN_SAVED_IDS__.push(id);
+    const runSave = function(note) {{
+        fetch('/api/obsidian/save', {{
+            method: 'POST',
+            headers: {{'Content-Type': 'application/json'}},
+            body: JSON.stringify({{
+                arxiv_id: id,
+                url: data.url || '',
+                title_en: data.titleEn || '',
+                title_zh: data.titleZh || '',
+                authors: data.authors || '',
+                question: data.question || '',
+                method: data.method || '',
+                method_tag: data.methodTag || '',
+                result: data.result || '',
+                caveat: data.caveat || '',
+                paper_status: data.status || 'submitted',
+                report_date: data.reportDate || '',
+                note: note || ''
+            }})
+        }}).then(function(resp) {{
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.json();
+        }}).then(function() {{
+            if (id) {{
+                writeRawStorage(UNMARKED_PREFIX + id, '');
+                if (Array.isArray(window.__OBSIDIAN_SAVED_IDS__) && window.__OBSIDIAN_SAVED_IDS__.indexOf(id) === -1) {{
+                    window.__OBSIDIAN_SAVED_IDS__.push(id);
+                }}
             }}
-        }}
-        writePaperState(item, 'obsidian', '1');
-        writePaperSnapshot(item);
-        syncPaperState(item);
-        notifyPaperStateChanged();
-        btn.textContent = '✓';
-        btn.title = 'Saved to Obsidian';
-        setTimeout(function() {{
-            setButtonIcon(btn, 'bookmark');
+            writePaperState(item, 'obsidian', '1');
+            writePaperSnapshot(item);
             syncPaperState(item);
-        }}, 1600);
-    }}).catch(function(err) {{
-        console.error('Failed to save Obsidian note', err);
-        alert('Failed to save to Obsidian: ' + err.message);
-    }});
+            notifyPaperStateChanged();
+            setButtonIcon(btn, 'check');
+            btn.title = 'Saved to Obsidian';
+            if (typeof window !== 'undefined' && window.ArxivUI) {{
+                window.ArxivUI.toast('Saved to Obsidian', {{ kind: 'success' }});
+            }}
+            setTimeout(function() {{
+                setButtonIcon(btn, 'bookmark');
+                syncPaperState(item);
+            }}, 1500);
+        }}).catch(function(err) {{
+            console.error('Failed to save Obsidian note', err);
+            if (typeof window !== 'undefined' && window.ArxivUI) {{
+                window.ArxivUI.toast('Failed to save to Obsidian: ' + err.message, {{ kind: 'error' }});
+            }}
+        }});
+    }};
+    if (typeof window !== 'undefined' && window.ArxivUI && typeof window.ArxivUI.openNotePopover === 'function') {{
+        window.ArxivUI.openNotePopover(btn, {{
+            title: 'Save to Obsidian',
+            submitLabel: 'Save',
+            secondaryLabel: 'Copy w/ note',
+            onSubmit: runSave,
+            onSecondary: function(note) {{ copyText(buildObsidianMarkdown(item, note), btn); }}
+        }});
+    }} else {{
+        runSave('');
+    }}
 }}
 
 function initPaperStateActions() {{
@@ -2621,9 +3584,7 @@ document.querySelectorAll('.paper-item').forEach(function(item) {{
     copyMd.title = 'Copy Markdown';
     copyMd.setAttribute('aria-label', 'Copy Markdown');
     copyMd.addEventListener('click', function() {{
-        const note = askNote();
-        if (note === null) return;
-        copyText(buildObsidianMarkdown(item, note), copyMd, '✓');
+        copyText(buildObsidianMarkdown(item, ''), copyMd);
     }});
 
     const similarBtn = document.createElement('button');
@@ -2807,14 +3768,26 @@ function initReportTools() {{
             if (link) link.hidden = !show;
             if (show) visible += 1;
         }});
-        count.textContent = visible + ' / ' + papers.length + ' shown';
+        const isFiltered = Boolean(
+            q
+            || (wantedStatus && wantedStatus !== 'all')
+            || (wantedMethod && wantedMethod !== 'all')
+            || (wantedTopic && wantedTopic !== 'all')
+        );
+        count.innerHTML = '<strong class="vc-num">' + visible + '</strong><span class="vc-sep">/</span><span>' + papers.length + ' shown</span>';
+        if (count.classList) count.classList.toggle('is-filtered', isFiltered);
+        if (clear.classList) clear.classList.toggle('is-active', isFiltered);
         if (empty) empty.classList.toggle('is-visible', visible === 0);
+        updateSearchHighlights(search.value);
     }}
 
     search.addEventListener('input', applyFilters);
     status.addEventListener('change', applyFilters);
     method.addEventListener('change', applyFilters);
-    document.addEventListener('paper-state-change', applyFilters);
+    document.addEventListener('paper-state-change', function() {{
+        papers.forEach(syncPaperState);
+        applyFilters();
+    }});
     clear.addEventListener('click', function() {{
         search.value = '';
         status.value = 'all';

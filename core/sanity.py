@@ -26,6 +26,7 @@ _TOPIC_BY_SHORT = {t.short.lower(): t for t in TOPICS}
 _MIN_CORPUS_FOR_CUTOFF = 20
 _DEFAULT_SVM_MIN_SCORE = -0.05
 _DEFAULT_CENTROID_MIN_SCORE = 0.08
+_SVM_SIGMOID_SLOPE = 2.5
 _GENERIC_SIGNAL_STOPWORDS = frozenset(
     {
         'about',
@@ -811,6 +812,16 @@ def collect_owner_positives(
     }
 
 
+def _recommend_match_pct(score: float, mode: str) -> int:
+    """Map an SVM decision margin or cosine centroid similarity to ``1..99``."""
+    if mode == 'svm':
+        z = max(-20.0, min(20.0, _SVM_SIGMOID_SLOPE * float(score)))
+        raw_pct = 100.0 / (1.0 + math.exp(-z))
+    else:
+        raw_pct = float(score) * 100.0
+    return max(1, min(99, round(raw_pct)))
+
+
 def recommend_papers(
     positive_pids: list[str] | set[str] | None = None,
     *,
@@ -957,7 +968,9 @@ def recommend_papers(
             if not row:
                 continue
             card = _row_to_card(row)
-            card['score'] = round(float(scores[idx_i]), 3)
+            raw_score = float(scores[idx_i])
+            card['score'] = round(raw_score, 3)
+            card['recommend_pct'] = _recommend_match_pct(raw_score, mode)
             card['is_positive'] = idx_i in pos_idx_set
 
             row_vec = matrix[idx_i]

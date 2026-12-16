@@ -49,7 +49,7 @@ python lens.py schedule install
 
 ## Configuration
 
-Copy [`.env.example`](.env.example) to `.env` or run `python lens.py init`. Setting any API key automatically activates its public API backend (`gemini-3.8-flash`, `gpt-6.2-sol`, or `claude-sonnet-5-5`, overridable via `*_MODEL`). See [`core/config.py`](core/config.py) for all options and defaults.
+Copy [`.env.example`](.env.example) to `.env` or run `python lens.py init`. Setting any API key automatically activates its public API backend (`gemini-4-hydrogen` with a free tier via Google AI Studio, `gpt-6.2-sol`, or `claude-sonnet-5-5`; override via `*_MODEL`). See [`core/config.py`](core/config.py) for all options and defaults.
 
 | Variable | Purpose | Default |
 |---|---|---|

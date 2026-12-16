@@ -36,7 +36,7 @@ Run an automated public digest for any arXiv category (or comma-separated list) 
    - Add **Variables**: `ARXIV_CATEGORY` (e.g. `astro-ph.GA`, `gr-qc`, `cs.AI`), `ENABLE_DAILY_ACTIONS = true`, and optionally `SITE_TITLE`. Non-preset categories automatically use a general topic set, or you can commit a custom `topics.json` and set `TOPICS_FILE=topics.json`.
 3. Enable workflows in the **Actions** tab and run **Daily arXiv Lens Digest → Run workflow** once to initialize `gh-pages` (on weekends or arXiv holidays, enter a recent weekday in `date`). Then open **Settings → Pages** and select the `gh-pages` branch. Your site will publish at `https://<your-username>.github.io/arxiv-lens/` and update automatically on weekdays.
 
-### Option 3: Local Workbench (Recommend + Obsidian)
+### Option 3: Local Workbench (Full Features + Obsidian)
 
 For personalized recommendations, one-click **Save to Obsidian**, on-demand generation, or read-only LAN sharing (**Python 3.11+**):
 

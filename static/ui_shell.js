@@ -637,14 +637,9 @@
     syncCalendarNavFn = syncNavState;
     syncNavState();
 
-    function minYMIndex(minDay) {
-      if (!minDay) return 0;
-      return parseInt(minDay.slice(0, 4), 10) * 12 + parseInt(minDay.slice(5, 7), 10) - 1;
-    }
-
-    function maxYMIndex(maxDay) {
-      if (!maxDay) return 999999;
-      return parseInt(maxDay.slice(0, 4), 10) * 12 + parseInt(maxDay.slice(5, 7), 10) - 1;
+    function ymIndex(dayStr, fallback) {
+      if (!dayStr) return fallback;
+      return parseInt(dayStr.slice(0, 4), 10) * 12 + parseInt(dayStr.slice(5, 7), 10) - 1;
     }
 
     function renderPopover() {
@@ -793,8 +788,8 @@
       var prevM = makeStepBtn(-1, 'Previous month');
       var nextM = makeStepBtn(1, 'Next month');
       var curYM = viewYear * 12 + viewMonth;
-      prevM.disabled = minDay && curYM <= minYMIndex(minDay);
-      nextM.disabled = maxDay && curYM >= maxYMIndex(maxDay);
+      prevM.disabled = minDay && curYM <= ymIndex(minDay, 0);
+      nextM.disabled = maxDay && curYM >= ymIndex(maxDay, 999999);
       prevM.addEventListener('click', function(e) {
         e.stopPropagation();
         if (viewMonth === 0) {
@@ -1123,6 +1118,7 @@
     applyLang: applyLang,
     broadcastTheme: broadcastTheme,
     broadcastLang: broadcastLang,
+    isoDateUTC: isoDateUTC,
     syncCalendarNav: function() { syncCalendarNavFn(); }
   };
 

@@ -7,7 +7,7 @@ from core import citations, render
 
 def main() -> int:
     """Dispatch citation status, refresh, and leaderboard CLI commands."""
-    parser = argparse.ArgumentParser(description='Manage citation counts for the arXiv corpus')
+    parser = argparse.ArgumentParser(description='Manage citation counts for the arXiv Lens corpus')
     sub = parser.add_subparsers(dest='cmd', required=True)
 
     sub.add_parser('status', help='Show citation coverage and provider status')
@@ -35,17 +35,17 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.cmd == 'status':
-        st = citations.citation_stats()
-        stale = citations.stale_pids(stale_days=7.0)
-        tok_s = 'configured' if st['token_configured'] else 'not set (INSPIRE fallback active)'
+        stats = citations.get_citation_stats()
+        stale = citations.list_stale_pids(stale_days=7.0)
+        tok_s = 'configured' if stats['token_configured'] else 'not set (INSPIRE fallback active)'
         print(f'SciX/ADS token: {tok_s}')
         print(
-            f'Citations: {st["found_papers"]}/{st["total_papers"]} found '
-            f'({st["cited_papers"]} cited, max={st["max_citations"]})'
+            f'Citations: {stats["found_papers"]}/{stats["total_papers"]} found '
+            f'({stats["cited_papers"]} cited, max={stats["max_citations"]})'
         )
         print(
-            f'Providers: scix={st["scix_records"]}, inspire={st["inspire_records"]} '
-            f'| latest={st["latest_fetched"] or "never"} | stale(>7d)={len(stale)}'
+            f'Providers: scix={stats["scix_records"]}, inspire={stats["inspire_records"]} '
+            f'| latest={stats["latest_fetched"] or "never"} | stale(>7d)={len(stale)}'
         )
         return 0
 
@@ -73,7 +73,7 @@ def main() -> int:
         return 0
 
     if args.cmd == 'top':
-        items = citations.top_cited_papers(
+        items = citations.list_top_cited_papers(
             limit=args.limit,
             days=args.days,
             since=args.since,

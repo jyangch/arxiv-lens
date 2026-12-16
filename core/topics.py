@@ -183,7 +183,7 @@ TOPICS: tuple[TopicSpec, ...] = (
 
 TOPIC_BY_SLUG: dict[str, TopicSpec] = {t.slug: t for t in TOPICS}
 TOPIC_BY_LABEL: dict[str, TopicSpec] = {t.label: t for t in TOPICS}
-_TOPIC_BY_SHORT: dict[str, TopicSpec] = {t.short.lower(): t for t in TOPICS}
+TOPIC_BY_SHORT: dict[str, TopicSpec] = {t.short.lower(): t for t in TOPICS}
 
 # Maps legacy labels, slugs, and short names (lowercased) to an intermediate key
 # so historical migration can distinguish SNe/TDE, BH/Jet, and Theory/Inst
@@ -321,8 +321,8 @@ def resolve_topic(raw: str) -> TopicSpec | None:
     lower = cleaned.lower()
     if lower in TOPIC_BY_SLUG:
         return TOPIC_BY_SLUG[lower]
-    if lower in _TOPIC_BY_SHORT:
-        return _TOPIC_BY_SHORT[lower]
+    if lower in TOPIC_BY_SHORT:
+        return TOPIC_BY_SHORT[lower]
     if lower in LEGACY_RAW_TO_KEY:
         canonical = _LEGACY_TO_CANONICAL_SLUG.get(LEGACY_RAW_TO_KEY[lower], '')
         if canonical in TOPIC_BY_SLUG:
@@ -445,205 +445,6 @@ def reclassify_paper_topics(
     return out[:2]
 
 
-def prompt_topic_lines() -> str:
+def format_prompt_topic_lines() -> str:
     """Format numbered topic lines embedded into the LLM prompt template."""
-    return '\n'.join(f'    {i}. {t.label}' for i, t in enumerate(TOPICS, start=1))
-
-
-def topic_chip_css(include_scroll_fade: bool = True) -> str:
-    """Generate CSS rules for topic filter chips and per-card topic pills.
-
-    Args:
-        include_scroll_fade: Include right-edge fade mask on horizontal chip
-            overflow. Set to ``False`` for templates that avoid CSS gradients.
-
-    Returns:
-        Standalone CSS rule string for report and starred views.
-    """
-    light_rules = []
-    dark_rules = []
-    media_dark_rules = []
-    for t in TOPICS:
-        light_rules.append(
-            f'.topic-chip[data-topic="{t.slug}"], .card-topic-pill[data-topic="{t.slug}"] {{ '
-            f'--chip-fg: {t.light_fg}; --chip-bg: {t.light_bg}; }}'
-        )
-        dark_rules.append(
-            f':root[data-theme="dark"] .topic-chip[data-topic="{t.slug}"], '
-            f':root[data-theme="dark"] .card-topic-pill[data-topic="{t.slug}"] {{ '
-            f'--chip-fg: {t.dark_fg}; --chip-bg: {t.dark_bg}; }}'
-        )
-        media_dark_rules.append(
-            f'    :root:not([data-theme="light"]) .topic-chip[data-topic="{t.slug}"], '
-            f':root:not([data-theme="light"]) .card-topic-pill[data-topic="{t.slug}"] {{ '
-            f'--chip-fg: {t.dark_fg}; --chip-bg: {t.dark_bg}; }}'
-        )
-    scroll_fade_css = (
-        '    padding: 8px 22px 2px 0;\n'
-        '    scrollbar-width: none;\n'
-        '    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);\n'
-        '    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);\n'
-        if include_scroll_fade
-        else '    padding: 8px 0 2px;\n    scrollbar-width: none;\n'
-    )
-    return (
-        '.topic-chips-bar {\n'
-        '    display: flex;\n'
-        '    flex-wrap: nowrap;\n'
-        '    overflow-x: auto;\n'
-        '    gap: 5px;\n'
-        f'{scroll_fade_css}'
-        '}\n'
-        '.topic-chips-bar::-webkit-scrollbar { display: none; }\n'
-        '.topic-chips-bar:empty { display: none; }\n'
-        '.topic-chip, .card-topic-pill {\n'
-        '    --chip-fg: var(--text-muted);\n'
-        '    --chip-bg: var(--surface-alt);\n'
-        '    flex: 0 0 auto;\n'
-        '    display: inline-flex;\n'
-        '    align-items: center;\n'
-        '    gap: 5px;\n'
-        '    height: 24px;\n'
-        '    padding: 0 9px;\n'
-        '    border: 1px solid var(--border);\n'
-        '    border-radius: 999px;\n'
-        '    background: var(--surface);\n'
-        '    color: var(--text-muted);\n'
-        '    font-family: inherit;\n'
-        '    font-size: 0.75rem;\n'
-        '    font-weight: 500;\n'
-        '    line-height: 1;\n'
-        '    font-variant-numeric: tabular-nums;\n'
-        '    cursor: pointer;\n'
-        '    transition: background-color 140ms var(--ease-out, ease), border-color 140ms var(--ease-out, ease), color 140ms var(--ease-out, ease), transform 140ms var(--ease-out, ease);\n'
-        '}\n'
-        '.topic-chip[data-topic]:not([data-topic="all"])::before,\n'
-        '.card-topic-pill[data-topic]::before {\n'
-        '    content: "";\n'
-        '    width: 6px;\n'
-        '    height: 6px;\n'
-        '    border-radius: 50%;\n'
-        '    background: var(--chip-fg);\n'
-        '    flex-shrink: 0;\n'
-        '}\n'
-        '.topic-chip:hover, .card-topic-pill:hover {\n'
-        '    border-color: var(--primary);\n'
-        '    background: var(--primary-soft);\n'
-        '    color: var(--primary);\n'
-        '}\n'
-        '.topic-chip.is-active {\n'
-        '    background: var(--primary-soft);\n'
-        '    color: var(--primary);\n'
-        '    border-color: var(--primary);\n'
-        '    font-weight: 600;\n'
-        '}\n'
-        '.topic-chip[data-topic="all"].is-active {\n'
-        '    background: var(--primary-soft);\n'
-        '    color: var(--primary);\n'
-        '    border-color: var(--primary);\n'
-        '    font-weight: 600;\n'
-        '}\n'
-        '.topic-chip .chip-count {\n'
-        '    opacity: 0.65;\n'
-        '    font-variant-numeric: tabular-nums;\n'
-        '    font-weight: 500;\n'
-        '}\n'
-        '.paper-tags {\n'
-        '    display: flex;\n'
-        '    flex-wrap: wrap;\n'
-        '    align-items: center;\n'
-        '    gap: 6px;\n'
-        '    margin-top: 14px;\n'
-        '    padding-top: 12px;\n'
-        '    border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);\n'
-        '}\n'
-        '.obj-tag {\n'
-        '    display: inline-flex;\n'
-        '    align-items: center;\n'
-        '    gap: 5px;\n'
-        '    height: 24px;\n'
-        '    padding: 0 9px;\n'
-        '    border: 1px solid var(--border);\n'
-        '    border-radius: 999px;\n'
-        '    background: var(--surface);\n'
-        '    color: var(--text-muted);\n'
-        '    font-family: inherit;\n'
-        '    font-size: 0.75rem;\n'
-        '    font-weight: 500;\n'
-        '    line-height: 1;\n'
-        '    font-variant-numeric: tabular-nums;\n'
-        '    text-decoration: none;\n'
-        '    transition: background-color 140ms var(--ease-out, ease), border-color 140ms var(--ease-out, ease), color 140ms var(--ease-out, ease);\n'
-        '}\n'
-        '.obj-tag::before {\n'
-        '    content: "";\n'
-        '    width: 11px;\n'
-        '    height: 11px;\n'
-        '    flex-shrink: 0;\n'
-        '    background: currentColor;\n'
-        '    opacity: 0.72;\n'
-        "    -webkit-mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='4'/%3E%3Cpath d='M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2'/%3E%3C/svg%3E\") center / contain no-repeat;\n"
-        "    mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='4'/%3E%3Cpath d='M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2'/%3E%3C/svg%3E\") center / contain no-repeat;\n"
-        '}\n'
-        '.obj-tag:hover::before { opacity: 1; }\n'
-        '.obj-tag.is-plain::before { display: none; }\n'
-        '.obj-tag:hover {\n'
-        '    border-color: var(--primary);\n'
-        '    color: var(--primary);\n'
-        '    background: var(--primary-soft);\n'
-        '    text-decoration: none;\n'
-        '}\n'
-        '.scix-tag {\n'
-        '    display: inline-flex;\n'
-        '    align-items: center;\n'
-        '    gap: 5px;\n'
-        '    height: 24px;\n'
-        '    padding: 0 9px;\n'
-        '    border: 1px solid var(--border);\n'
-        '    border-radius: 999px;\n'
-        '    background: var(--surface);\n'
-        '    color: var(--text-muted);\n'
-        '    font-family: inherit;\n'
-        '    font-size: 0.75rem;\n'
-        '    font-weight: 500;\n'
-        '    line-height: 1;\n'
-        '    font-variant-numeric: tabular-nums;\n'
-        '    text-decoration: none;\n'
-        '    transition: background-color 140ms var(--ease-out, ease), border-color 140ms var(--ease-out, ease), color 140ms var(--ease-out, ease);\n'
-        '}\n'
-        '.ui-sep {\n'
-        '    display: inline-block;\n'
-        '    width: 1px;\n'
-        '    height: 11px;\n'
-        '    border-radius: 1px;\n'
-        '    background: var(--border-strong);\n'
-        '    vertical-align: middle;\n'
-        '    align-self: center;\n'
-        '    flex-shrink: 0;\n'
-        '}\n'
-        '.scix-tag:hover {\n'
-        '    border-color: var(--primary);\n'
-        '    color: var(--primary);\n'
-        '    background: var(--primary-soft);\n'
-        '    text-decoration: none;\n'
-        '}\n'
-        '.scix-tag:hover .ui-sep, .obj-tag:hover .ui-sep {\n'
-        '    background: color-mix(in srgb, var(--primary) 35%, transparent);\n'
-        '}\n'
-        '.scix-tag.is-cited {\n'
-        '    background: #fef7e3;\n'
-        '    color: #92400e;\n'
-        '    border-color: rgba(180, 83, 9, 0.22);\n'
-        '    font-weight: 600;\n'
-        '}\n'
-        '.scix-tag.is-cited .ui-sep {\n'
-        '    background: color-mix(in srgb, currentColor 35%, transparent);\n'
-        '}\n'
-        + '\n'.join(light_rules)
-        + '\n:root[data-theme="dark"] .scix-tag.is-cited { background: rgba(251, 191, 36, 0.14); color: #fbbf24; border-color: rgba(251, 191, 36, 0.28); }\n'
-        + '\n'.join(dark_rules)
-        + '\n@media (prefers-color-scheme: dark) {\n'
-        + '    :root:not([data-theme="light"]) .scix-tag.is-cited { background: rgba(251, 191, 36, 0.14); color: #fbbf24; border-color: rgba(251, 191, 36, 0.28); }\n'
-        + '\n'.join(media_dark_rules)
-        + '\n}'
-    )
+    return '\n'.join(f'    {i}. {topic.label}' for i, topic in enumerate(TOPICS, start=1))

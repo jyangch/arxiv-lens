@@ -10,8 +10,9 @@ import urllib.parse
 import urllib.request
 
 from core import config
-from core.corpus import connect, default_db_path, ensure_bootstrapped
-from core.fragments import bare_arxiv_id
+from core.corpus import connect, ensure_bootstrapped, get_default_db_path, row_to_card
+from core.fragments import extract_bare_arxiv_id
+from core.io_utils import compute_cutoff_date
 
 _SCIX_CHUNK = 40
 _INSPIRE_CHUNK = 25
@@ -34,29 +35,37 @@ def get_scix_token() -> str:
     """Return configured NASA SciX / ADS API token, or empty string if absent."""
     if config.SCIX_API_TOKEN and config.SCIX_API_TOKEN.strip():
         return config.SCIX_API_TOKEN.strip()
-    for var in ('SCIX_API_TOKEN', 'ADS_API_KEY', 'ADS_API_TOKEN', 'ADS_DEV_KEY', 'ADS_TOKEN'):
-        val = os.getenv(var, '').strip()
-        if val:
-            return val
+    for env_var in ('SCIX_API_TOKEN', 'ADS_API_KEY', 'ADS_API_TOKEN', 'ADS_DEV_KEY', 'ADS_TOKEN'):
+        token = os.getenv(env_var, '').strip()
+        if token:
+            return token
     for path in ('~/.scix/token', '~/.ads/dev_key', '~/.ads/token'):
         expanded = os.path.expanduser(path)
         if os.path.isfile(expanded):
             try:
                 with open(expanded, encoding='utf-8') as f:
-                    val = f.read().strip()
-                if val:
-                    return val
+                    token = f.read().strip()
+                if token:
+                    return token
             except OSError:
                 continue
     return ''
 
 
-def scix_abs_url(pid: str, bibcode: str = '') -> str:
-    """Construct a NASA SciX abstract page URL from a bibcode or arXiv ID."""
+def build_scix_abs_url(pid: str, bibcode: str = '') -> str:
+    """Construct a NASA SciX abstract URL from a bibcode or arXiv ID.
+
+    Args:
+        pid: Bare or versioned arXiv identifier.
+        bibcode: Optional ADS/SciX bibcode (preferred when present).
+
+    Returns:
+        Full ``https://scixplorer.org/abs/...`` URL.
+    """
     if bibcode:
         return f'https://scixplorer.org/abs/{urllib.parse.quote(bibcode, safe="")}/abstract'
-    clean = bare_arxiv_id(pid) or (pid or '').strip()
-    return f'https://scixplorer.org/abs/arXiv:{clean}/abstract'
+    clean_pid = extract_bare_arxiv_id(pid) or (pid or '').strip()
+    return f'https://scixplorer.org/abs/arXiv:{clean_pid}/abstract'
 
 
 def _http_get_json(
@@ -103,11 +112,11 @@ def query_scix_batch(pids: list[str], token: str) -> dict[str, dict]:
     if not pids:
         return {}
     chunk = pids[:_SCIX_CHUNK]
-    wanted = {bare_arxiv_id(p) or p for p in chunk}
-    q = 'identifier:(' + ' OR '.join(f'"arXiv:{p}"' for p in wanted) + ')'
+    wanted = {extract_bare_arxiv_id(pid) or pid for pid in chunk}
+    query = 'identifier:(' + ' OR '.join(f'"arXiv:{pid}"' for pid in wanted) + ')'
     params = urllib.parse.urlencode(
         {
-            'q': q,
+            'q': query,
             'fl': 'bibcode,identifier,citation_count,read_count,pubdate,property,pub',
             'rows': 2 * len(wanted),
         }
@@ -122,9 +131,9 @@ def query_scix_batch(pids: list[str], token: str) -> dict[str, dict]:
     for doc in data.get('response', {}).get('docs', []):
         hit = None
         for ident in doc.get('identifier') or []:
-            b = bare_arxiv_id(str(ident))
-            if b and b in wanted:
-                hit = b
+            bare_id = extract_bare_arxiv_id(str(ident))
+            if bare_id and bare_id in wanted:
+                hit = bare_id
                 break
         if not hit:
             continue
@@ -160,15 +169,22 @@ def query_scix_batch(pids: list[str], token: str) -> dict[str, dict]:
 
 
 def query_inspire_batch(pids: list[str]) -> dict[str, dict]:
-    """Query INSPIRE-HEP REST API for up to ``_INSPIRE_CHUNK`` arXiv IDs without a token."""
+    """Query INSPIRE-HEP REST API for up to ``_INSPIRE_CHUNK`` arXiv IDs.
+
+    Args:
+        pids: Bare arXiv identifiers (e.g. ``2606.28115``).
+
+    Returns:
+        Mapping ``{pid: citation_record}`` for matched records.
+    """
     if not pids:
         return {}
     chunk = pids[:_INSPIRE_CHUNK]
-    wanted = {bare_arxiv_id(p) or p for p in chunk}
-    q = ' or '.join(f'eprint:{p}' for p in wanted)
+    wanted = {extract_bare_arxiv_id(pid) or pid for pid in chunk}
+    query = ' or '.join(f'eprint:{pid}' for pid in wanted)
     params = urllib.parse.urlencode(
         {
-            'q': q,
+            'q': query,
             'size': 50,
             'fields': 'citation_count,arxiv_eprints,publication_info,refereed',
         }
@@ -182,10 +198,10 @@ def query_inspire_batch(pids: list[str]) -> dict[str, dict]:
     for hit in data.get('hits', {}).get('hits', []):
         meta = hit.get('metadata') or {}
         pid_match = None
-        for ep in meta.get('arxiv_eprints') or []:
-            b = bare_arxiv_id(str(ep.get('value') or ''))
-            if b and b in wanted:
-                pid_match = b
+        for eprint in meta.get('arxiv_eprints') or []:
+            bare_id = extract_bare_arxiv_id(str(eprint.get('value') or ''))
+            if bare_id and bare_id in wanted:
+                pid_match = bare_id
                 break
         if not pid_match:
             continue
@@ -214,11 +230,18 @@ def store_citations(
     source: str,
     db_path: str | None = None,
 ) -> None:
-    """Persist fetched citation records and track missing IDs in SQLite."""
+    """Persist fetched citation records and track missing IDs in SQLite.
+
+    Args:
+        records: Mapping ``{pid: citation_record}`` returned by a provider.
+        missing_pids: Paper IDs queried but absent from provider results.
+        source: Provider identifier (``'scix'`` or ``'inspire'``).
+        db_path: Optional SQLite corpus path override.
+    """
     now_ts = time.time()
     with closing(connect(db_path)) as conn:
         for pid, rec in records.items():
-            clean_pid = bare_arxiv_id(pid) or pid
+            clean_pid = extract_bare_arxiv_id(pid) or pid
             if not clean_pid:
                 continue
             conn.execute(
@@ -251,7 +274,7 @@ def store_citations(
                 ),
             )
         for pid in missing_pids:
-            clean_pid = bare_arxiv_id(pid) or pid
+            clean_pid = extract_bare_arxiv_id(pid) or pid
             if not clean_pid:
                 continue
             conn.execute(
@@ -270,18 +293,10 @@ def store_citations(
 def _resolve_since_date(conn, days: int, since: str) -> str:
     if since:
         return since.strip()
-    if days <= 0:
-        return ''
-    row = conn.execute('SELECT MAX(NULLIF(report_date, "")) AS max_d FROM papers').fetchone()
-    anchor_str = row['max_d'] if row and row['max_d'] else ''
-    try:
-        anchor = datetime.date.fromisoformat(anchor_str) if anchor_str else datetime.date.today()
-    except ValueError:
-        anchor = datetime.date.today()
-    return (anchor - datetime.timedelta(days=days)).isoformat()
+    return compute_cutoff_date(conn, days)
 
 
-def stale_pids(
+def list_stale_pids(
     *,
     stale_days: float = 7.0,
     days: int = 0,
@@ -290,7 +305,19 @@ def stale_pids(
     upgrade_to_scix: bool = True,
     db_path: str | None = None,
 ) -> list[str]:
-    """Return paper IDs needing initial citation fetch, refresh, or SciX upgrade."""
+    """Return paper IDs needing citation fetch, refresh, or SciX upgrade.
+
+    Args:
+        stale_days: Re-query rows older than this many days (``<= 0`` selects all).
+        days: Lookback window in days relative to newest report date.
+        since: Explicit start date ``YYYY-MM-DD`` (overrides ``days``).
+        until: Explicit inclusive end date ``YYYY-MM-DD``.
+        upgrade_to_scix: Include INSPIRE-only rows when a SciX token is present.
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        Ordered list of bare arXiv IDs prioritized for fetching.
+    """
     ensure_bootstrapped(db_path=db_path)
     has_scix_tok = bool(get_scix_token())
     with closing(connect(db_path)) as conn:
@@ -325,7 +352,7 @@ def stale_pids(
             ORDER BY c.pid IS NOT NULL ASC, p.has_report DESC, p.report_date DESC, c.fetched_ts ASC
         """
         rows = conn.execute(sql, params).fetchall()
-    return [r['pid'] for r in rows]
+    return [row['pid'] for row in rows]
 
 
 def refresh_citations(
@@ -340,10 +367,24 @@ def refresh_citations(
     sleep_s: float = 0.3,
     db_path: str | None = None,
 ) -> dict:
-    """Fetch citation counts via SciX (when token exists) or INSPIRE-HEP fallback.
+    """Fetch citation counts via SciX (when token exists) or INSPIRE-HEP.
 
     Partial batches are committed to SQLite immediately so rate-limited runs
     never lose previously retrieved counts.
+
+    Args:
+        pids: Optional explicit list of arXiv IDs to refresh.
+        provider: ``'auto'``, ``'scix'``, or ``'inspire'``.
+        stale_days: Staleness threshold in days when ``pids`` is omitted.
+        days: Lookback window in days when ``pids`` is omitted.
+        since: Explicit start date ``YYYY-MM-DD``.
+        until: Explicit inclusive end date ``YYYY-MM-DD``.
+        max_requests: Maximum batch HTTP requests to issue in this call.
+        sleep_s: Delay between consecutive batch requests in seconds.
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        Summary dict with provider, requested/fetched/found counts, and remaining.
     """
     tok = get_scix_token()
     if provider == 'auto':
@@ -358,9 +399,11 @@ def refresh_citations(
         raise ValueError(f'Unsupported citation provider: {provider!r}')
 
     if pids is not None:
-        all_targets = sorted({bare_arxiv_id(p) for p in pids if bare_arxiv_id(p)})
+        all_targets = sorted(
+            {extract_bare_arxiv_id(pid) for pid in pids if extract_bare_arxiv_id(pid)}
+        )
     else:
-        all_targets = stale_pids(
+        all_targets = list_stale_pids(
             stale_days=stale_days,
             days=days,
             since=since,
@@ -390,7 +433,7 @@ def refresh_citations(
             rate_limited = True
             break
 
-        missing = [p for p in chunk if p not in records]
+        missing = [pid for pid in chunk if pid not in records]
         store_citations(records, missing, used_provider, db_path=db_path)
         fetched += len(chunk)
         found += len(records)
@@ -409,12 +452,38 @@ def refresh_citations(
     }
 
 
+def _collect_citation_rows(out: dict[str, dict], rows) -> None:
+    for row in rows:
+        pid = row['pid']
+        bibcode = row['bibcode'] or ''
+        fetched_ts = float(row['fetched_ts'] or 0)
+        fetched_str = datetime.date.fromtimestamp(fetched_ts).isoformat() if fetched_ts > 0 else ''
+        out[pid] = {
+            'citation_count': int(row['citation_count'] or 0),
+            'read_count': int(row['read_count'] or 0),
+            'bibcode': bibcode,
+            'refereed': bool(row['refereed']),
+            'pub': row['pub'] or '',
+            'source': row['source'] or '',
+            'scix_url': build_scix_abs_url(pid, bibcode),
+            'fetched': fetched_str,
+        }
+
+
 def get_citation_map(
     pids: list[str] | None = None,
     db_path: str | None = None,
 ) -> dict[str, dict]:
-    """Return ``{pid: citation_info}`` for found citation records without auto-bootstrap."""
-    if db_path is None and not os.path.exists(default_db_path()):
+    """Return ``{pid: citation_info}`` for found citation records.
+
+    Args:
+        pids: Optional list of arXiv IDs to filter by; ``None`` returns all found rows.
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        Mapping from bare arXiv ID to citation metadata dictionary.
+    """
+    if db_path is None and not os.path.exists(get_default_db_path()):
         return {}
     if db_path is not None and not os.path.exists(db_path):
         return {}
@@ -428,39 +497,28 @@ def get_citation_map(
             ).fetchall()
             _collect_citation_rows(out, rows)
         else:
-            clean = sorted({bare_arxiv_id(p) or p for p in pids if p})
+            clean = sorted({extract_bare_arxiv_id(pid) or pid for pid in pids if pid})
             for i in range(0, len(clean), 500):
                 batch = clean[i : i + 500]
-                ph = ','.join('?' for _ in batch)
+                placeholders = ','.join('?' for _ in batch)
                 rows = conn.execute(
                     f'SELECT pid, bibcode, citation_count, read_count, refereed, pub, source, fetched_ts '
-                    f'FROM citations WHERE found = 1 AND pid IN ({ph})',
+                    f'FROM citations WHERE found = 1 AND pid IN ({placeholders})',
                     batch,
                 ).fetchall()
                 _collect_citation_rows(out, rows)
     return out
 
 
-def _collect_citation_rows(out: dict[str, dict], rows) -> None:
-    for r in rows:
-        pid = r['pid']
-        bibcode = r['bibcode'] or ''
-        fetched_ts = float(r['fetched_ts'] or 0)
-        fetched_str = datetime.date.fromtimestamp(fetched_ts).isoformat() if fetched_ts > 0 else ''
-        out[pid] = {
-            'citation_count': int(r['citation_count'] or 0),
-            'read_count': int(r['read_count'] or 0),
-            'bibcode': bibcode,
-            'refereed': bool(r['refereed']),
-            'pub': r['pub'] or '',
-            'source': r['source'] or '',
-            'scix_url': scix_abs_url(pid, bibcode),
-            'fetched': fetched_str,
-        }
+def get_citation_stats(db_path: str | None = None) -> dict:
+    """Compute corpus-wide citation coverage statistics.
 
+    Args:
+        db_path: Optional SQLite corpus path override.
 
-def citation_stats(db_path: str | None = None) -> dict:
-    """Compute corpus-wide citation coverage statistics."""
+    Returns:
+        Summary dictionary of tracked, found, cited, and provider counts.
+    """
     ensure_bootstrapped(db_path=db_path)
     with closing(connect(db_path)) as conn:
         total_papers = int(conn.execute('SELECT COUNT(*) FROM papers').fetchone()[0] or 0)
@@ -493,16 +551,25 @@ def citation_stats(db_path: str | None = None) -> dict:
     }
 
 
-def top_cited_papers(
+def list_top_cited_papers(
     limit: int = 25,
     days: int = 0,
     since: str = '',
     until: str = '',
     db_path: str | None = None,
 ) -> list[dict]:
-    """Return top-cited corpus papers enriched into card dictionaries."""
-    from core.sanity import _row_to_card
+    """Return top-cited corpus papers enriched into card dictionaries.
 
+    Args:
+        limit: Maximum number of papers to return.
+        days: Lookback window in days relative to newest report date.
+        since: Explicit start date ``YYYY-MM-DD``.
+        until: Explicit inclusive end date ``YYYY-MM-DD``.
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        List of card dictionaries ordered by descending citation count.
+    """
     ensure_bootstrapped(db_path=db_path)
     with closing(connect(db_path)) as conn:
         eff_since = _resolve_since_date(conn, days, since)
@@ -537,18 +604,18 @@ def top_cited_papers(
         ).fetchall()
 
     cards: list[dict] = []
-    for r in rows:
-        rd = dict(r)
-        pid = rd['pid']
-        bib = rd['c_bibcode'] or ''
+    for row in rows:
+        row_dict = dict(row)
+        pid = row_dict['pid']
+        bib = row_dict['c_bibcode'] or ''
         cite_info = {
-            'citation_count': int(rd['c_count'] or 0),
-            'read_count': int(rd['c_reads'] or 0),
+            'citation_count': int(row_dict['c_count'] or 0),
+            'read_count': int(row_dict['c_reads'] or 0),
             'bibcode': bib,
-            'refereed': bool(rd['c_refereed']),
-            'pub': rd['c_pub'] or '',
-            'source': rd['c_source'] or '',
-            'scix_url': scix_abs_url(pid, bib),
+            'refereed': bool(row_dict['c_refereed']),
+            'pub': row_dict['c_pub'] or '',
+            'source': row_dict['c_source'] or '',
+            'scix_url': build_scix_abs_url(pid, bib),
         }
-        cards.append(_row_to_card(rd, cite_info=cite_info))
+        cards.append(row_to_card(row_dict, cite_info=cite_info))
     return cards

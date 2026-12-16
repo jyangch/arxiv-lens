@@ -6,12 +6,12 @@ are never overwritten; an optional personal note is appended instead.
 """
 
 from collections.abc import Mapping
-import contextlib
 import os
 import re
-import tempfile
 import threading
 from typing import Any
+
+from core.io_utils import atomic_write_text
 
 _CONTROL_CHARS_RE = re.compile(r'[\x00-\x1f\x7f]+')
 _WHITESPACE_RE = re.compile(r'\s+')
@@ -37,7 +37,7 @@ def _extract_method_parts(method: str, method_tag: str) -> tuple[str, str]:
     if match:
         extracted_tag = match.group(1)
         rest = raw_method[match.end() :].strip()
-        # Strip accidental repeated leading tag such as "[Theory] [Theory] ..."
+        # strip accidental repeated leading tag such as "[Theory] [Theory] ..."
         dup = _LEADING_METHOD_TAG_RE.match(rest)
         if dup and dup.group(1).lower() == extracted_tag.lower():
             rest = rest[dup.end() :].strip()
@@ -49,23 +49,8 @@ def _extract_method_parts(method: str, method_tag: str) -> tuple[str, str]:
     return raw_tag, raw_method
 
 
-def _atomic_write_text(path: str, content: str) -> None:
-    directory = os.path.dirname(path) or '.'
-    os.makedirs(directory, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix='.obsidian-', suffix='.tmp', dir=directory)
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            f.write(content)
-        os.chmod(tmp_path, 0o644)
-        os.replace(tmp_path, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp_path)
-        raise
-
-
-def note_filename(arxiv_id: str, title_zh: str) -> str:
-    """Build a safe APFS filename ``[<arxiv_id>] <title_zh>.md`` within 255 UTF-8 bytes.
+def build_note_filename(arxiv_id: str, title_zh: str) -> str:
+    """Build a safe APFS filename ``[<arxiv_id>] <title_zh>.md`` (<=255 bytes).
 
     Args:
         arxiv_id: Paper identifier such as ``2608.03043v1``.
@@ -220,7 +205,7 @@ def save_obsidian_note(
                 with open(existing_path, encoding='utf-8') as f:
                     current = f.read().rstrip()
                 updated = f'{current}\n\n---\n\n**个人备注：** {note_text}\n'
-                _atomic_write_text(existing_path, updated)
+                atomic_write_text(existing_path, updated)
                 return {
                     'status': 'appended',
                     'filename': existing_name,
@@ -234,9 +219,9 @@ def save_obsidian_note(
                 'markdown': markdown,
             }
 
-        filename = note_filename(clean_id, str(payload.get('title_zh') or ''))
+        filename = build_note_filename(clean_id, str(payload.get('title_zh') or ''))
         target_path = os.path.join(folder_path, filename)
-        _atomic_write_text(target_path, markdown)
+        atomic_write_text(target_path, markdown)
         return {
             'status': 'created',
             'filename': filename,

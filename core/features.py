@@ -1,17 +1,18 @@
 """TF-IDF + structured metadata feature matrix cache for similarity and SVM."""
 
 from contextlib import closing
-import json
 import os
 import pickle
 import re
+import tempfile
 
 from scipy.sparse import hstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
 
-from core.corpus import connect, default_db_path, ensure_bootstrapped
-from core.objects import canonical_object_token
+from core.corpus import connect, ensure_bootstrapped, get_default_db_path
+from core.io_utils import parse_json_list
+from core.objects import normalize_object_token
 from core.topics import TOPIC_BY_SLUG
 
 FEATURE_SCHEMA_VERSION = 2
@@ -21,7 +22,7 @@ _ET_AL_RE = re.compile(r'\bet\s+al\.?', re.IGNORECASE)
 _NAME_WORD_RE = re.compile(r'[A-Za-z]+')
 
 
-def _author_tokens(authors_str: str) -> str:
+def _extract_author_tokens(authors_str: str) -> str:
     cleaned = _ET_AL_RE.sub('', authors_str or '')
     tokens: list[str] = []
     for raw_author in cleaned.split(','):
@@ -37,13 +38,9 @@ def _author_tokens(authors_str: str) -> str:
     return ' '.join(tokens)
 
 
-def _structured_tokens(row: dict) -> str:
+def _build_structured_tokens(row: dict) -> str:
     tokens: list[str] = []
-    try:
-        slugs = json.loads(row['topic_slugs_json'] or '[]')
-    except json.JSONDecodeError:
-        slugs = []
-    for slug in slugs:
+    for slug in parse_json_list(row['topic_slugs_json']):
         if slug:
             tokens.append(f'topic:{slug}')
 
@@ -52,22 +49,18 @@ def _structured_tokens(row: dict) -> str:
         tokens.append(f'method:{method_tag}')
 
     for cat in (row['categories'] or '').split():
-        cat_l = cat.strip().lower()
-        if cat_l and cat_l != 'astro-ph.he':
-            tokens.append(f'cat:{cat_l}')
+        cat_lower = cat.strip().lower()
+        if cat_lower and cat_lower != 'astro-ph.he':
+            tokens.append(f'cat:{cat_lower}')
 
-    try:
-        objs = json.loads(row['objects_json'] or '[]')
-    except json.JSONDecodeError:
-        objs = []
-    for obj in objs:
-        tok = canonical_object_token(obj)
+    for obj in parse_json_list(row['objects_json']):
+        tok = normalize_object_token(obj)
         if tok:
             tokens.append(f'obj:{tok}')
     return ' '.join(tokens)
 
 
-def _pretty_feature_name(raw_name: str, obj_display_map: dict[str, str]) -> str:
+def _format_feature_name(raw_name: str, obj_display_map: dict[str, str]) -> str:
     if raw_name.startswith('author_'):
         parts = raw_name[len('author_') :].split('_')
         if len(parts) >= 2:
@@ -104,7 +97,7 @@ def get_feature_index(
         and ``feature_names``.
     """
     ensure_bootstrapped(db_path=db_path)
-    resolved_db = db_path or default_db_path()
+    resolved_db = db_path or get_default_db_path()
     resolved_cache = cache_path or os.path.join(os.path.dirname(resolved_db) or '.', 'features.pkl')
 
     with closing(connect(resolved_db)) as conn:
@@ -134,7 +127,7 @@ def get_feature_index(
             """
         ).fetchall()
 
-    pids = [r['pid'] for r in rows]
+    pids = [row['pid'] for row in rows]
     pid_to_idx = {pid: i for i, pid in enumerate(pids)}
     n_docs = len(rows)
     if n_docs == 0:
@@ -153,19 +146,16 @@ def get_feature_index(
     texts: list[str] = []
     author_docs: list[str] = []
     struct_docs: list[str] = []
-    for r in rows:
-        title = r['title'] or r['title_zh'] or ''
-        summary = r['summary'] or ''
+    for row in rows:
+        title = row['title'] or row['title_zh'] or ''
+        summary = row['summary'] or ''
         texts.append(f'{title} {title} {summary}')
-        author_docs.append(_author_tokens(r['authors'] or ''))
-        struct_docs.append(_structured_tokens(dict(r)))
-        try:
-            for obj in json.loads(r['objects_json'] or '[]'):
-                tok = canonical_object_token(obj)
-                if tok and tok not in obj_display_map:
-                    obj_display_map[tok] = obj
-        except json.JSONDecodeError:
-            pass
+        author_docs.append(_extract_author_tokens(row['authors'] or ''))
+        struct_docs.append(_build_structured_tokens(dict(row)))
+        for obj in parse_json_list(row['objects_json']):
+            tok = normalize_object_token(obj)
+            if tok and tok not in obj_display_map:
+                obj_display_map[tok] = obj
 
     min_df = 2 if n_docs >= 10 else 1
     max_df = 0.65 if n_docs >= 10 else 1.0
@@ -230,7 +220,7 @@ def get_feature_index(
 
         matrix = csr_matrix((n_docs, 0))
 
-    pretty_names = [_pretty_feature_name(name, obj_display_map) for name in raw_names]
+    pretty_names = [_format_feature_name(name, obj_display_map) for name in raw_names]
     index = {
         'fingerprint': fingerprint,
         'pids': pids,
@@ -239,9 +229,15 @@ def get_feature_index(
         'feature_names': pretty_names,
     }
 
-    os.makedirs(os.path.dirname(resolved_cache) or '.', exist_ok=True)
-    tmp_path = f'{resolved_cache}.tmp'
-    with open(tmp_path, 'wb') as f:
-        pickle.dump(index, f, protocol=pickle.HIGHEST_PROTOCOL)
-    os.replace(tmp_path, resolved_cache)
+    cache_dir = os.path.dirname(os.path.abspath(resolved_cache))
+    os.makedirs(cache_dir, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix='.features_', dir=cache_dir)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            pickle.dump(index, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp_path, resolved_cache)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
     return index

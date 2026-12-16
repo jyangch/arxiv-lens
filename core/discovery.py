@@ -11,18 +11,17 @@ import numpy as np
 from sklearn.svm import LinearSVC
 
 from core import obsidian, paper_state
-from core.citations import get_citation_map, scix_abs_url
+from core.citations import get_citation_map
 from core.config import OBSIDIAN_ARXIV_FOLDER, OBSIDIAN_VAULT_PATH
-from core.corpus import connect, ensure_bootstrapped
+from core.corpus import connect, enrich_cards_with_citations, ensure_bootstrapped, row_to_card
 from core.features import get_feature_index
-from core.fragments import bare_arxiv_id
-from core.objects import canonical_object_token, extract_objects
-from core.pub_status import normalize_status_label
-from core.topics import TOPIC_BY_SLUG, TOPICS, resolve_topic
+from core.fragments import extract_bare_arxiv_id
+from core.io_utils import compute_cutoff_date, parse_json_list
+from core.objects import extract_objects, normalize_object_token
+from core.topics import TOPIC_BY_SHORT, resolve_topic
 
 _QUOTED_RE = re.compile(r'"([^"]+)"')
 _ALPHA_WORD_RE = re.compile(r'^[a-z]{4,}$')
-_TOPIC_BY_SHORT = {t.short.lower(): t for t in TOPICS}
 _MIN_CORPUS_FOR_CUTOFF = 20
 _DEFAULT_SVM_MIN_SCORE = -0.05
 _DEFAULT_CENTROID_MIN_SCORE = 0.08
@@ -173,7 +172,7 @@ _GENERIC_SIGNAL_STOPWORDS = frozenset(
 )
 
 
-def _signal_stem(label: str) -> str:
+def _stem_signal(label: str) -> str:
     """Return a light singular stem for deduplicating English plural terms."""
     low = label.strip().lower()
     if not _ALPHA_WORD_RE.match(low):
@@ -208,7 +207,7 @@ def format_profile_signals(features: list[dict], max_items: int = 10) -> list[di
         if not raw.startswith('Topic: '):
             continue
         short = raw[7:].strip()
-        spec = _TOPIC_BY_SHORT.get(short.lower()) or resolve_topic(short)
+        spec = TOPIC_BY_SHORT.get(short.lower()) or resolve_topic(short)
         lbl = spec.short if spec else short
         topic_tokens.add(lbl.lower())
         for part in re.split(r'[/\s]+', lbl):
@@ -225,7 +224,7 @@ def format_profile_signals(features: list[dict], max_items: int = 10) -> list[di
         slug = ''
         if raw.startswith('Topic: '):
             short = raw[7:].strip()
-            spec = _TOPIC_BY_SHORT.get(short.lower()) or resolve_topic(short)
+            spec = TOPIC_BY_SHORT.get(short.lower()) or resolve_topic(short)
             label = spec.short if spec else short
             slug = spec.slug if spec else ''
             kind = 'topic'
@@ -240,7 +239,7 @@ def format_profile_signals(features: list[dict], max_items: int = 10) -> list[di
             kind = 'cat'
         else:
             low = raw.lower()
-            stem = _signal_stem(low)
+            stem = _stem_signal(low)
             if (
                 len(raw) <= 2
                 or raw.endswith('_')
@@ -255,7 +254,7 @@ def format_profile_signals(features: list[dict], max_items: int = 10) -> list[di
             label = raw
             kind = 'term'
 
-        dedup_key = _signal_stem(label) if kind == 'term' else label.lower()
+        dedup_key = _stem_signal(label) if kind == 'term' else label.lower()
         if not label or dedup_key in seen:
             continue
         seen.add(dedup_key)
@@ -266,126 +265,17 @@ def format_profile_signals(features: list[dict], max_items: int = 10) -> list[di
     return out
 
 
-def _parse_json_list(raw: str | None) -> list[str]:
-    try:
-        val = json.loads(raw or '[]')
-        return [str(x) for x in val] if isinstance(val, list) else []
-    except json.JSONDecodeError:
-        return []
-
-
-def _col_str(row, key: str) -> str:
-    try:
-        return str(row[key] or '')
-    except (KeyError, IndexError):
-        return ''
-
-
-def _row_to_card(row: dict, cite_info: dict | None = None) -> dict:
-    slugs = _parse_json_list(row['topic_slugs_json'])
-    topics = _parse_json_list(row['topics_json'])
-    objects = _parse_json_list(row['objects_json'])
-    topic_chips = []
-    for slug in slugs:
-        spec = TOPIC_BY_SLUG.get(slug)
-        if spec:
-            topic_chips.append(
-                {
-                    'slug': spec.slug,
-                    'short': spec.short,
-                    'label': spec.label,
-                    'label_en': spec.label_en,
-                }
-            )
-    disp_id = row['arxiv_id'] or row['pid']
-    report_date = row['report_date'] or ''
-    has_report = bool(row['has_report'])
-    number = int(row['number'] or 0)
-    report_href = f'/r/{report_date}#p{number}' if has_report and report_date and number else ''
-    return {
-        'pid': row['pid'],
-        'arxiv_id': disp_id,
-        'title': row['title'] or '',
-        'title_zh': row['title_zh'] or '',
-        'authors': row['authors'] or '',
-        'summary': row['summary'] or '',
-        'question_zh': row['question_zh'] or '',
-        'question_en': _col_str(row, 'question_en'),
-        'method_zh': row['method_zh'] or '',
-        'method_en': _col_str(row, 'method_en'),
-        'method_tag': row['method_tag'] or '',
-        'result_zh': row['result_zh'] or '',
-        'result_en': _col_str(row, 'result_en'),
-        'caveat_zh': row['caveat_zh'] or '',
-        'caveat_en': _col_str(row, 'caveat_en'),
-        'topics': topics,
-        'topic_slugs': slugs,
-        'topic_chips': topic_chips,
-        'objects': objects,
-        'categories': row['categories'] or '',
-        'pub_status': row['pub_status'] or 'submitted',
-        'status_label': normalize_status_label(row['status_label'] or ''),
-        'is_highlight': bool(row['is_highlight']),
-        'highlight_zh': row['highlight_zh'] or '',
-        'highlight_en': _col_str(row, 'highlight_en'),
-        'url': row['url'] or f'https://arxiv.org/abs/{disp_id}',
-        'pdf_url': row['pdf_url'] or f'https://arxiv.org/pdf/{disp_id}',
-        'report_date': report_date,
-        'number': number,
-        'has_report': has_report,
-        'report_href': report_href,
-        'scix_url': cite_info['scix_url'] if cite_info else scix_abs_url(row['pid'], ''),
-        'citation_count': cite_info['citation_count'] if cite_info else None,
-        'read_count': cite_info['read_count'] if cite_info else 0,
-        'bibcode': cite_info['bibcode'] if cite_info else '',
-        'cite_source': cite_info['source'] if cite_info else '',
-    }
-
-
-def enrich_cards_with_citations(cards: list[dict], db_path: str | None = None) -> list[dict]:
-    """Attach cached citation metadata and SciX URLs to rendered card dicts in place."""
-    pids = [c['pid'] for c in cards if c.get('pid')]
-    if not pids:
-        return cards
-    cite_map = get_citation_map(pids, db_path=db_path)
-    if not cite_map:
-        return cards
-    for card in cards:
-        pid = card.get('pid') or ''
-        info = cite_map.get(pid)
-        if not info:
-            continue
-        card['scix_url'] = info['scix_url']
-        card['citation_count'] = info['citation_count']
-        card['read_count'] = info['read_count']
-        card['bibcode'] = info['bibcode']
-        card['cite_source'] = info['source']
-    return cards
-
-
-def _cutoff_date_str(conn, days: int) -> str:
-    if days <= 0:
-        return ''
-    row = conn.execute('SELECT MAX(NULLIF(report_date, "")) AS max_d FROM papers').fetchone()
-    anchor_str = row['max_d'] if row and row['max_d'] else ''
-    try:
-        anchor = datetime.date.fromisoformat(anchor_str) if anchor_str else datetime.date.today()
-    except ValueError:
-        anchor = datetime.date.today()
-    return (anchor - datetime.timedelta(days=days)).isoformat()
-
-
 def parse_search_query(query: str) -> list[str]:
     """Tokenize a bilingual query string while preserving phrases and object names."""
-    q = (query or '').strip()
-    if not q:
+    cleaned_query = (query or '').strip()
+    if not cleaned_query:
         return []
     tokens: list[str] = []
-    for phrase in _QUOTED_RE.findall(q):
+    for phrase in _QUOTED_RE.findall(cleaned_query):
         cleaned = phrase.strip()
         if cleaned:
             tokens.append(cleaned)
-    remainder = _QUOTED_RE.sub(' ', q)
+    remainder = _QUOTED_RE.sub(' ', cleaned_query)
 
     for obj in extract_objects(remainder):
         tokens.append(obj)
@@ -404,6 +294,10 @@ def _count_hits(haystack_lower: str, needle_lower: str, cap: int = 3) -> int:
     return min(haystack_lower.count(needle_lower), cap)
 
 
+def _read_field(row: dict, key: str) -> str:
+    return str(row.get(key) or '')
+
+
 def _score_row_against_query(
     row: dict,
     tokens: list[str],
@@ -416,31 +310,31 @@ def _score_row_against_query(
     title_zh_l = (row['title_zh'] or '').lower()
     authors_l = (row['authors'] or '').lower()
     question_l = ' '.join(
-        s for s in (row['question_zh'] or '', _col_str(row, 'question_en')) if s
+        text for text in (row['question_zh'] or '', _read_field(row, 'question_en')) if text
     ).lower()
     method_l = ' '.join(
-        s for s in (row['method_zh'] or '', _col_str(row, 'method_en')) if s
+        text for text in (row['method_zh'] or '', _read_field(row, 'method_en')) if text
     ).lower()
     result_l = ' '.join(
-        s for s in (row['result_zh'] or '', _col_str(row, 'result_en')) if s
+        text for text in (row['result_zh'] or '', _read_field(row, 'result_en')) if text
     ).lower()
     caveat_l = ' '.join(
-        s for s in (row['caveat_zh'] or '', _col_str(row, 'caveat_en')) if s
+        text for text in (row['caveat_zh'] or '', _read_field(row, 'caveat_en')) if text
     ).lower()
     summary_l = (row['summary'] or '').lower()
     highlight_l = ' '.join(
-        s for s in (row['highlight_zh'] or '', _col_str(row, 'highlight_en')) if s
+        text for text in (row['highlight_zh'] or '', _read_field(row, 'highlight_en')) if text
     ).lower()
     topics_l = (row['topics_json'] or '').lower()
-    objs = _parse_json_list(row['objects_json'])
-    obj_canon_set = {canonical_object_token(o) for o in objs}
-    obj_str_l = ' '.join(o.lower() for o in objs)
+    objs = parse_json_list(row['objects_json'])
+    obj_canon_set = {normalize_object_token(obj) for obj in objs}
+    obj_str_l = ' '.join(obj.lower() for obj in objs)
 
     matched_tokens = 0
     score = 0.0
     for tok in tokens:
         tok_l = tok.lower()
-        tok_canon = canonical_object_token(tok)
+        tok_canon = normalize_object_token(tok)
         tok_score = 0.0
 
         if tok_l in (pid_l, arxiv_l) or (
@@ -536,7 +430,7 @@ def search_papers(
     )
 
     with closing(connect(db_path)) as conn:
-        cutoff = _cutoff_date_str(conn, days)
+        cutoff = compute_cutoff_date(conn, days)
         where = ['1=1']
         params: list = []
         if cutoff:
@@ -553,30 +447,30 @@ def search_papers(
             WHERE {' AND '.join(where)}
             ORDER BY report_date DESC, has_report DESC, number ASC, pid DESC
         """
-        rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+        rows = [dict(row) for row in conn.execute(sql, params).fetchall()]
 
     if topic_slug:
         rows = [
-            r
-            for r in rows
-            if topic_slug in _parse_json_list(r['topic_slugs_json'])
-            or (resolved_spec and resolved_spec.label in _parse_json_list(r['topics_json']))
+            row
+            for row in rows
+            if topic_slug in parse_json_list(row['topic_slugs_json'])
+            or (resolved_spec and resolved_spec.label in parse_json_list(row['topics_json']))
         ]
 
     tokens = parse_search_query(query)
     if not tokens:
         if sort == 'citations':
-            cite_map = get_citation_map([r['pid'] for r in rows], db_path=db_path)
+            cite_map = get_citation_map([row['pid'] for row in rows], db_path=db_path)
             rows.sort(
-                key=lambda r: (
-                    cite_map.get(r['pid'], {}).get('citation_count', -1),
-                    int(r.get('has_report') or 0),
-                    r.get('report_date') or '',
+                key=lambda row: (
+                    cite_map.get(row['pid'], {}).get('citation_count', -1),
+                    int(row.get('has_report') or 0),
+                    row.get('report_date') or '',
                 ),
                 reverse=True,
             )
         cards = enrich_cards_with_citations(
-            [_row_to_card(r) for r in rows[:limit]], db_path=db_path
+            [row_to_card(row) for row in rows[:limit]], db_path=db_path
         )
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
         return {
@@ -589,7 +483,9 @@ def search_papers(
 
     try:
         anchor_date = max(
-            datetime.date.fromisoformat(r['report_date']) for r in rows if r.get('report_date')
+            datetime.date.fromisoformat(row['report_date'])
+            for row in rows
+            if row.get('report_date')
         )
     except ValueError:
         anchor_date = datetime.date.today()
@@ -599,17 +495,17 @@ def search_papers(
     scored_partial: list[tuple[int, float, dict]] = []
     min_partial = max(1, math.ceil(0.6 * len(tokens)))
 
-    for r in rows:
-        matched_cnt, score = _score_row_against_query(r, tokens, full_phrase_l, anchor_date)
+    for row in rows:
+        matched_cnt, score = _score_row_against_query(row, tokens, full_phrase_l, anchor_date)
         if matched_cnt == len(tokens):
-            scored_strict.append((score, r))
+            scored_strict.append((score, row))
         elif matched_cnt >= min_partial:
-            scored_partial.append((matched_cnt, score, r))
+            scored_partial.append((matched_cnt, score, row))
 
     if scored_strict:
         winners = scored_strict
     else:
-        winners = [(score + matched_cnt * 15.0, r) for matched_cnt, score, r in scored_partial]
+        winners = [(score + matched_cnt * 15.0, row) for matched_cnt, score, row in scored_partial]
 
     if sort == 'citations':
         cite_map = get_citation_map([pair[1]['pid'] for pair in winners], db_path=db_path)
@@ -627,8 +523,8 @@ def search_papers(
         winners.sort(key=lambda pair: (pair[0], pair[1]['report_date']), reverse=True)
 
     cards = []
-    for score, r in winners[:limit]:
-        card = _row_to_card(r)
+    for score, row in winners[:limit]:
+        card = row_to_card(row)
         card['score'] = round(score, 1)
         cards.append(card)
     enrich_cards_with_citations(cards, db_path=db_path)
@@ -643,7 +539,7 @@ def search_papers(
     }
 
 
-def similar_papers(
+def find_similar_papers(
     pid: str,
     *,
     days: int = 0,
@@ -665,7 +561,7 @@ def similar_papers(
         ``elapsed_ms``.
     """
     t0 = time.perf_counter()
-    clean_pid = bare_arxiv_id(pid)
+    clean_pid = extract_bare_arxiv_id(pid)
     if not clean_pid:
         return {'seed': None, 'items': [], 'elapsed_ms': 0.0}
 
@@ -686,12 +582,12 @@ def similar_papers(
     sims = (matrix @ seed_vec.T).toarray().ravel()
 
     with closing(connect(db_path)) as conn:
-        cutoff = _cutoff_date_str(conn, days)
+        cutoff = compute_cutoff_date(conn, days)
         seed_row = conn.execute('SELECT * FROM papers WHERE pid = ?', (clean_pid,)).fetchone()
         date_rows = conn.execute('SELECT pid, report_date FROM papers').fetchall()
-        date_by_pid = {r['pid']: r['report_date'] for r in date_rows}
+        date_by_pid = {row['pid']: row['report_date'] for row in date_rows}
 
-    seed_card = _row_to_card(dict(seed_row)) if seed_row else None
+    seed_card = row_to_card(dict(seed_row)) if seed_row else None
 
     ranked_idxs = np.argsort(-sims)
     candidate_idxs: list[int] = []
@@ -717,14 +613,14 @@ def similar_papers(
                 f'SELECT * FROM papers WHERE pid IN ({placeholders})',
                 target_pids,
             ).fetchall()
-        row_map = {r['pid']: dict(r) for r in rows}
+        row_map = {row['pid']: dict(row) for row in rows}
 
         for idx in candidate_idxs:
             cand_pid = pids[idx]
             row = row_map.get(cand_pid)
             if not row:
                 continue
-            card = _row_to_card(row)
+            card = row_to_card(row)
             card['score'] = round(float(sims[idx]), 4)
             prod = seed_vec.multiply(matrix[idx])
             if prod.nnz > 0:
@@ -735,7 +631,7 @@ def similar_papers(
             card['shared_labels'] = [
                 sig['label']
                 for sig in format_profile_signals(
-                    [{'term': t} for t in card['shared_terms']],
+                    [{'term': term} for term in card['shared_terms']],
                     max_items=4,
                 )
             ]
@@ -768,19 +664,19 @@ def collect_owner_positives(
     starred: set[str] = set()
     state_obsidian: set[str] = set()
 
-    for key, val in state.items():
-        if val != '1':
+    for key, flag_value in state.items():
+        if flag_value != '1':
             continue
         base, _, kind = key.rpartition(':')
         pid = ''
         paper_raw = state.get(f'{base}:paper')
         if paper_raw:
             try:
-                pid = bare_arxiv_id(json.loads(paper_raw).get('arxivId', ''))
+                pid = extract_bare_arxiv_id(json.loads(paper_raw).get('arxivId', ''))
             except json.JSONDecodeError:
                 pid = ''
         if not pid:
-            pid = bare_arxiv_id(base)
+            pid = extract_bare_arxiv_id(base)
         if not pid:
             continue
         if kind == 'starred':
@@ -792,7 +688,9 @@ def collect_owner_positives(
         OBSIDIAN_VAULT_PATH if vault_path is None else vault_path,
         folder_name or OBSIDIAN_ARXIV_FOLDER,
     )
-    obsidian_all = state_obsidian | {bare_arxiv_id(x) for x in vault_ids if bare_arxiv_id(x)}
+    obsidian_all = state_obsidian | {
+        extract_bare_arxiv_id(item) for item in vault_ids if extract_bare_arxiv_id(item)
+    }
     combined = starred | obsidian_all
 
     src_norm = (source or 'all').strip().lower()
@@ -812,7 +710,7 @@ def collect_owner_positives(
     }
 
 
-def _recommend_match_pct(score: float, mode: str) -> int:
+def _score_to_match_pct(score: float, mode: str) -> int:
     """Map an SVM decision margin or cosine centroid similarity to ``1..99``."""
     if mode == 'svm':
         z = max(-20.0, min(20.0, _SVM_SIGMOID_SLOPE * float(score)))
@@ -862,7 +760,9 @@ def recommend_papers(
     if positive_pids is None:
         pos_list = collect_owner_positives(source=source)['selected']
     else:
-        pos_list = sorted({bare_arxiv_id(p) for p in positive_pids if bare_arxiv_id(p)})
+        pos_list = sorted(
+            {extract_bare_arxiv_id(pid) for pid in positive_pids if extract_bare_arxiv_id(pid)}
+        )
 
     index = get_feature_index(db_path=db_path, cache_path=cache_path)
     pids = index['pids']
@@ -871,7 +771,7 @@ def recommend_papers(
     feature_names = index['feature_names']
     n_docs = len(pids)
 
-    pos_indices = [pid_to_idx[p] for p in pos_list if p in pid_to_idx]
+    pos_indices = [pid_to_idx[pid] for pid in pos_list if pid in pid_to_idx]
     pos_idx_set = set(pos_indices)
 
     if not pos_indices or n_docs == 0 or matrix.shape[1] == 0:
@@ -888,11 +788,13 @@ def recommend_papers(
         }
 
     with closing(connect(db_path)) as conn:
-        cutoff = _cutoff_date_str(conn, days)
+        cutoff = compute_cutoff_date(conn, days)
         meta_rows = conn.execute('SELECT pid, title, title_zh, report_date FROM papers').fetchall()
-        date_by_pid = {r['pid']: r['report_date'] for r in meta_rows}
-        title_en_by_pid = {r['pid']: (r['title'] or r['title_zh'] or r['pid']) for r in meta_rows}
-        title_zh_by_pid = {r['pid']: (r['title_zh'] or '') for r in meta_rows}
+        date_by_pid = {row['pid']: row['report_date'] for row in meta_rows}
+        title_en_by_pid = {
+            row['pid']: (row['title'] or row['title_zh'] or row['pid']) for row in meta_rows
+        }
+        title_zh_by_pid = {row['pid']: (row['title_zh'] or '') for row in meta_rows}
 
     if len(pos_indices) == 1 or len(pos_indices) >= n_docs:
         mode = 'centroid'
@@ -904,29 +806,29 @@ def recommend_papers(
         weights = centroid
     else:
         mode = 'svm'
-        y = np.zeros(n_docs, dtype=np.int32)
-        y[pos_indices] = 1
+        labels = np.zeros(n_docs, dtype=np.int32)
+        labels[pos_indices] = 1
         clf = LinearSVC(
             class_weight='balanced',
             C=c_value,
             max_iter=10_000,
             random_state=42,
         )
-        clf.fit(matrix, y)
+        clf.fit(matrix, labels)
         scores = clf.decision_function(matrix)
         weights = np.asarray(clf.coef_).ravel()
 
     pos_order = np.argsort(-weights)
     top_positive_features = [
-        {'term': feature_names[int(k)], 'weight': round(float(weights[k]), 3)}
-        for k in pos_order[:14]
-        if weights[k] > 0
+        {'term': feature_names[int(feat_idx)], 'weight': round(float(weights[feat_idx]), 3)}
+        for feat_idx in pos_order[:14]
+        if weights[feat_idx] > 0
     ]
     neg_order = np.argsort(weights)
     top_negative_features = [
-        {'term': feature_names[int(k)], 'weight': round(float(weights[k]), 3)}
-        for k in neg_order[:8]
-        if weights[k] < 0
+        {'term': feature_names[int(feat_idx)], 'weight': round(float(weights[feat_idx]), 3)}
+        for feat_idx in neg_order[:8]
+        if weights[feat_idx] < 0
     ]
 
     if min_score is not None:
@@ -960,17 +862,17 @@ def recommend_papers(
                 f'SELECT * FROM papers WHERE pid IN ({placeholders})',
                 target_pids,
             ).fetchall()
-        row_map = {r['pid']: dict(r) for r in rows}
+        row_map = {row['pid']: dict(row) for row in rows}
 
         for idx_i in selected_idxs:
             cand_pid = pids[idx_i]
             row = row_map.get(cand_pid)
             if not row:
                 continue
-            card = _row_to_card(row)
+            card = row_to_card(row)
             raw_score = float(scores[idx_i])
             card['score'] = round(raw_score, 3)
-            card['recommend_pct'] = _recommend_match_pct(raw_score, mode)
+            card['recommend_pct'] = _score_to_match_pct(raw_score, mode)
             card['is_positive'] = idx_i in pos_idx_set
 
             row_vec = matrix[idx_i]
@@ -979,15 +881,15 @@ def recommend_papers(
                 contribs = row_vec.data * weights[row_vec.indices]
                 pos_mask = contribs > 0
                 if np.any(pos_mask):
-                    best = np.argsort(-contribs)[:12]
-                    for b in best:
-                        if contribs[b] > 0:
-                            matched_terms.append(feature_names[int(row_vec.indices[b])])
+                    top_indices = np.argsort(-contribs)[:12]
+                    for feat_idx in top_indices:
+                        if contribs[feat_idx] > 0:
+                            matched_terms.append(feature_names[int(row_vec.indices[feat_idx])])
             card['matched_terms'] = matched_terms
             card['matched_labels'] = [
                 sig['label']
                 for sig in format_profile_signals(
-                    [{'term': t} for t in matched_terms],
+                    [{'term': term} for term in matched_terms],
                     max_items=4,
                 )
             ]

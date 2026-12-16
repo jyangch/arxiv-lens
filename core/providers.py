@@ -4,7 +4,6 @@ from collections.abc import Callable
 import json
 import math
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
@@ -37,7 +36,7 @@ claude_client = anthropic.Anthropic(api_key=CLAUDE_API_KEY) if CLAUDE_API_KEY el
 gemini_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 openai_client = OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
 DEFAULT_AGY_CLI_PATHS = (
-    str(Path.home() / '.local' / 'bin' / 'agy'),
+    os.path.join(os.path.expanduser('~'), '.local', 'bin', 'agy'),
     '/opt/homebrew/bin/agy',
     '/usr/local/bin/agy',
 )
@@ -73,7 +72,7 @@ def _is_output_limit_error(error: Exception) -> bool:
     )
 
 
-def _provider_model_name(provider: str) -> str:
+def _get_provider_model(provider: str) -> str:
     """Return the configured model identifier for ``provider``."""
     return {
         'gemini': GEMINI_MODEL,
@@ -225,11 +224,11 @@ def _generate_with_claude(prompt: str) -> str:
     return _generate_with_claude_cli(prompt)
 
 
-def _agy_cli() -> str:
+def _resolve_agy_cli() -> str:
     if AGY_CLI:
         return AGY_CLI
     for path in DEFAULT_AGY_CLI_PATHS:
-        if Path(path).exists():
+        if os.path.exists(path):
             return path
     path = shutil.which('agy')
     if path:
@@ -257,7 +256,7 @@ def _generate_with_gemini_cli(prompt: str) -> str:
     """
     proc = subprocess.Popen(
         [
-            _agy_cli(),
+            _resolve_agy_cli(),
             '--model',
             GEMINI_MODEL,
             '--disable-slash-commands',
@@ -362,11 +361,33 @@ def _generate_with_openai_api(prompt: str) -> str:
     return response.choices[0].message.content
 
 
+def _resolve_codex_cli() -> str:
+    if CODEX_CLI:
+        return CODEX_CLI
+    for path in DEFAULT_CODEX_CLI_PATHS:
+        if os.path.exists(path):
+            return path
+    path = shutil.which('codex')
+    if path:
+        return path
+    return 'codex'
+
+
+def _build_codex_env(codex_cli: str) -> dict[str, str]:
+    env = os.environ.copy()
+    path_parts = [os.path.dirname(codex_cli) or '.', *CODEX_EXTRA_PATHS]
+    existing = env.get('PATH')
+    if existing:
+        path_parts.append(existing)
+    env['PATH'] = ':'.join(dict.fromkeys(path_parts))
+    return env
+
+
 def _generate_with_openai_codex(prompt: str) -> str:
     """Headless Codex CLI backend, using the logged-in ChatGPT/Codex account."""
-    with tempfile.TemporaryDirectory(prefix='arxiv-report-codex-') as tmp_dir:
-        output_path = Path(tmp_dir) / 'last-message.txt'
-        codex_cli = _codex_cli()
+    with tempfile.TemporaryDirectory(prefix='arxiv-lens-codex-') as tmp_dir:
+        output_path = os.path.join(tmp_dir, 'last-message.txt')
+        codex_cli = _resolve_codex_cli()
         args = [
             codex_cli,
             'exec',
@@ -379,7 +400,7 @@ def _generate_with_openai_codex(prompt: str) -> str:
             '--ignore-user-config',
             '--ignore-rules',
             '--output-last-message',
-            str(output_path),
+            output_path,
             '-',
         ]
         try:
@@ -389,36 +410,15 @@ def _generate_with_openai_codex(prompt: str) -> str:
                 capture_output=True,
                 text=True,
                 check=True,
-                env=_codex_env(codex_cli),
+                env=_build_codex_env(codex_cli),
             )
         except subprocess.CalledProcessError as exc:
             detail = (exc.stderr or exc.stdout or str(exc)).strip()
             raise RuntimeError(
                 f'Codex CLI failed with exit code {exc.returncode}: {detail}'
             ) from exc
-        return output_path.read_text(encoding='utf-8').strip()
-
-
-def _codex_cli() -> str:
-    if CODEX_CLI:
-        return CODEX_CLI
-    for path in DEFAULT_CODEX_CLI_PATHS:
-        if Path(path).exists():
-            return path
-    path = shutil.which('codex')
-    if path:
-        return path
-    return 'codex'
-
-
-def _codex_env(codex_cli: str) -> dict[str, str]:
-    env = os.environ.copy()
-    path_parts = [str(Path(codex_cli).parent), *CODEX_EXTRA_PATHS]
-    existing = env.get('PATH')
-    if existing:
-        path_parts.append(existing)
-    env['PATH'] = ':'.join(dict.fromkeys(path_parts))
-    return env
+        with open(output_path, encoding='utf-8') as f:
+            return f.read().strip()
 
 
 def _generate_with_openai(prompt: str) -> str:
@@ -509,7 +509,7 @@ def generate_report(
         RuntimeError: If every provider fails.
     """
     if not papers:
-        return 'No new papers today.</p>', ''
+        return '<p>No new papers today.</p>', ''
 
     def _emit(msg: str) -> None:
         print(msg)
@@ -525,7 +525,7 @@ def generate_report(
     last_error: Exception | None = None
     for i, provider in enumerate(providers):
         label, generate = _GENERATORS[provider]
-        model_name = _provider_model_name(provider)
+        model_name = _get_provider_model(provider)
         tag = f'{label} ({model_name})' if model_name else label
         try:
             _emit(f'   Trying {tag} in {len(batches)} batch(es)...')

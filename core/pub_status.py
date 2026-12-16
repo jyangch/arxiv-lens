@@ -780,7 +780,7 @@ _CLAUSE_BODY = r'([^;\n()\[\]]+?)(?=\.\s+(?:\d|[A-Z][a-z]+\s)|[;\n()\[\]]|$)'
 _STATUS_CLAUSE_RES: dict[str, tuple[re.Pattern[str], ...]] = {
     'published': (
         re.compile(
-            rf'\bpublished(?:\s+online)?\s+(?:in|by|at|to)\s+(?:the\s+)?["\'`“]?{_CLAUSE_BODY}',
+            rf'\bpublished(?:\s+online)?\s+(?:in|by|at|to)\s+(?:the\s+)?["\'`\u201c]?{_CLAUSE_BODY}',
             re.IGNORECASE,
         ),
         re.compile(
@@ -792,24 +792,24 @@ _STATUS_CLAUSE_RES: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(
             r'\b(?:accepted|approved)(?:\s*\([^)]*\))?'
             r'(?:\s+(?:for\s+publication|to\s+be\s+published))?'
-            rf'\s+(?:in|by|to|for)\s+(?:the\s+)?["\'`“]?{_CLAUSE_BODY}',
+            rf'\s+(?:in|by|to|for)\s+(?:the\s+)?["\'`\u201c]?{_CLAUSE_BODY}',
             re.IGNORECASE,
         ),
         re.compile(
             r'\b(?:in\s+press|to\s+be\s+published|will\s+be\s+published|to\s+appear)'
-            rf'\s+(?:in|by|at)\s+(?:the\s+)?["\'`“]?{_CLAUSE_BODY}',
+            rf'\s+(?:in|by|at)\s+(?:the\s+)?["\'`\u201c]?{_CLAUSE_BODY}',
             re.IGNORECASE,
         ),
     ),
     'submitted': (
         re.compile(
             r'\b(?:re)?submitted(?:\s+for\s+publication)?\s+(?:to|in|at)\s+'
-            rf'(?:the\s+)?["\'`“]?{_CLAUSE_BODY}',
+            rf'(?:the\s+)?["\'`\u201c]?{_CLAUSE_BODY}',
             re.IGNORECASE,
         ),
         re.compile(
             r'\b(?:under|in)\s+review\s+(?:at|in|by|for|with)\s+'
-            rf'(?:the\s+)?["\'`“]?{_CLAUSE_BODY}',
+            rf'(?:the\s+)?["\'`\u201c]?{_CLAUSE_BODY}',
             re.IGNORECASE,
         ),
     ),
@@ -900,7 +900,7 @@ def _match_known_journal(text: str, *, allow_strict: bool = False) -> str:
     return ''
 
 
-def _journal_from_doi(doi: str) -> str:
+def _extract_journal_from_doi(doi: str) -> str:
     """Resolve a canonical journal name from a paper DOI when unambiguous."""
     low = (doi or '').strip().lower()
     if not low:
@@ -944,7 +944,7 @@ def _clean_fallback_journal(raw: str, *, from_comment: bool = False) -> str:
     if ',' in text:
         text = text.split(',', 1)[0].strip()
 
-    text = text.strip(' "\'`“”()[]{}:;,.-')
+    text = text.strip(' "\'`\u201c\u201d()[]{}:;,.-')
     if not text:
         return ''
 
@@ -1025,7 +1025,7 @@ def _extract_journal_from_comment(comment: str, status_kind: str = '') -> str:
 
 
 def _resolve_journal(status_kind: str, comment: str, journal_ref: str, doi: str) -> str:
-    """Resolve the best canonical journal name across ``journal_ref``, ``comment``, and ``doi``."""
+    """Resolve the best canonical journal name across metadata fields."""
     if journal_ref and not is_report_number(journal_ref):
         j_ref = _extract_journal_from_jref(journal_ref)
         if j_ref:
@@ -1033,7 +1033,7 @@ def _resolve_journal(status_kind: str, comment: str, journal_ref: str, doi: str)
     j_cmt = _extract_journal_from_comment(comment, status_kind=status_kind)
     if j_cmt:
         return j_cmt
-    return _journal_from_doi(doi)
+    return _extract_journal_from_doi(doi)
 
 
 def _has_true_published_comment(comment: str) -> bool:
@@ -1177,7 +1177,7 @@ def classify_pub_status(comment: str, journal_ref: str, doi: str) -> tuple[str, 
         return ('submitted', f'Submitted ({journal})' if journal else 'Submitted')
 
     if doi_s and not _THESIS_RE.search(cmt):
-        journal = _journal_from_doi(doi_s)
+        journal = _extract_journal_from_doi(doi_s)
         return ('accepted', f'Accepted ({journal})' if journal else 'Accepted')
 
     return ('preprint', '')

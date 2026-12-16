@@ -21,7 +21,7 @@
   var cvDesc = document.getElementById('cv-desc');
   var cvSub = document.getElementById('cv-sub');
   var cvResults = document.getElementById('cv-results');
-  var sbForm = document.getElementById('sb-search-form');
+  var topbarSearchForm = document.getElementById('topbar-search-form');
   var searchInput = document.getElementById('global-search-input');
   var calLbl = document.getElementById('cal-trigger-label');
   var calSep = document.getElementById('cal-trigger-sep');
@@ -30,10 +30,6 @@
   var calNext = document.getElementById('cal-next-btn');
   var navLatest = document.getElementById('nav-latest-link');
   var navStandalone = document.getElementById('nav-standalone-link');
-  var dimDaySub = document.getElementById('dim-day-sub');
-  var dimWeekSub = document.getElementById('dim-week-sub');
-  var dimMonthSub = document.getElementById('dim-month-sub');
-  var dimYearSub = document.getElementById('dim-year-sub');
 
   var ICON_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5" stroke-linecap="round"/></svg>';
   var ICON_SIMILAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8M8.3 13.1l7.4 3.8"/></svg>';
@@ -68,12 +64,19 @@
     }
   }
 
-  function pad2(n) {
-    return n < 10 ? '0' + n : String(n);
-  }
-
-  function isoDateUTC(d) {
-    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+  function formatIsoDateUTC(date) {
+    if (window.ArxivShell && typeof window.ArxivShell.isoDateUTC === 'function') {
+      return window.ArxivShell.isoDateUTC(date);
+    }
+    var month = date.getUTCMonth() + 1;
+    var day = date.getUTCDate();
+    return (
+      date.getUTCFullYear() +
+      '-' +
+      (month < 10 ? '0' + month : String(month)) +
+      '-' +
+      (day < 10 ? '0' + day : String(day))
+    );
   }
 
   function syncNavBridge() {
@@ -111,18 +114,9 @@
     document.querySelectorAll('.topbar-pill[data-view]').forEach(function(b) {
       b.classList.toggle('is-active', b.dataset.view === curMode);
     });
-    if (sbForm && sbForm.classList) {
-      sbForm.classList.toggle('is-active', curMode === 'search' || curMode === 'similar');
+    if (topbarSearchForm && topbarSearchForm.classList) {
+      topbarSearchForm.classList.toggle('is-active', curMode === 'search' || curMode === 'similar');
     }
-
-    var latestDay = (DATA.dates && DATA.dates[0]) || '';
-    var latestWeek = (DATA.periods && DATA.periods.weeks && DATA.periods.weeks[0]) || '';
-    var latestMonth = (DATA.periods && DATA.periods.months && DATA.periods.months[0]) || '';
-    var latestYear = (DATA.periods && DATA.periods.years && DATA.periods.years[0]) || '';
-    if (dimDaySub) dimDaySub.textContent = (curMode === 'day' && curKey) ? curKey : latestDay;
-    if (dimWeekSub) dimWeekSub.textContent = (curMode === 'week' && curKey) ? curKey : latestWeek;
-    if (dimMonthSub) dimMonthSub.textContent = (curMode === 'month' && curKey) ? curKey : latestMonth;
-    if (dimYearSub) dimYearSub.textContent = (curMode === 'year' && curKey) ? curKey : latestYear;
 
     var isPeriod = curMode === 'day' || curMode === 'week' || curMode === 'month' || curMode === 'year';
     var lbl = curKey || 'Archive';
@@ -237,7 +231,7 @@
     if (n <= 0) return '';
     var anchor = (DATA.dates && DATA.dates[0]) ? new Date(DATA.dates[0] + 'T00:00:00Z') : new Date();
     anchor.setUTCDate(anchor.getUTCDate() - n);
-    return isoDateUTC(anchor);
+    return formatIsoDateUTC(anchor);
   }
 
   function cardHtml(item, simPct, rankIdx, sharedTerms) {
@@ -703,8 +697,8 @@
     });
   }
 
-  if (sbForm) {
-    sbForm.addEventListener('submit', function(e) {
+  if (topbarSearchForm) {
+    topbarSearchForm.addEventListener('submit', function(e) {
       e.preventDefault();
       var qv = searchInput ? searchInput.value.trim() : '';
       window.location.hash = qv ? ('#search/' + encodeURIComponent(qv)) : '#search';
@@ -741,9 +735,7 @@
 
   document.querySelectorAll('[data-view]').forEach(function(btn) {
     btn.addEventListener('click', function() {
-      var v = btn.dataset.view;
-      if (v === 'search') window.location.hash = '#search';
-      else if (v === 'starred') window.location.hash = '#starred';
+      if (btn.dataset.view === 'starred') window.location.hash = '#starred';
     });
   });
 

@@ -1,18 +1,19 @@
 """HTML rendering: wrap the LLM-generated body content in a styled standalone document."""
 
-import contextlib
 import datetime
 import glob
 from html import escape as _html_escape
-import json
 import os
 import re
+import sqlite3
 from urllib.parse import quote_plus
+import warnings
 
-from core.citations import get_citation_map, scix_abs_url
-from core.corpus import default_db_path, get_status_map
+from core.citations import build_scix_abs_url, get_citation_map
+from core.config import REPORTS_DIR, STARRED_REPORT
+from core.corpus import get_status_map
 from core.fragments import (
-    bare_arxiv_id,
+    extract_bare_arxiv_id,
     extract_fragment_from_report_html,
     finalize_fragment,
     iter_paper_item_spans,
@@ -22,23 +23,28 @@ from core.fragments import (
     strip_paper_tags,
     sync_card_status_badge,
 )
+from core.io_utils import (
+    REPORT_FILENAME_PREFIX,
+    REPORT_FILENAME_RE,
+    atomic_write_text,
+    build_report_path,
+    resolve_db_path,
+    safe_inline_json,
+)
 from core.objects import extract_objects
 from core.pub_status import normalize_status_label
-from core.topics import TOPIC_BY_SLUG, TOPICS, topic_chip_css
-from core.ui_tokens import (
+from core.topics import TOPIC_BY_SLUG, TOPICS
+from core.ui_assets import (
     FONT_DISPLAY,
     FONT_MONO,
     FONT_SANS,
     FONT_SERIF,
     GOOGLE_FONTS_HREF,
-    shared_polish_css,
-    ui_overlay_css,
-    ui_overlay_js,
+    render_shared_polish_css,
+    render_topic_chip_css,
+    render_ui_overlay_css,
+    render_ui_overlay_js,
 )
-
-REPORTS_DIR = './reports'
-STARRED_REPORT = 'starred.html'
-_REPORT_FILE_RE = re.compile(r'arXiv_astro_ph_HE_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
 
 # LLM sometimes splits the tag, e.g. `[Theory</span><span class="method-tag">]</span>`
 _METHOD_TAG_RE = re.compile(
@@ -55,7 +61,7 @@ _HAS_REL_RE = re.compile(r'\brel\s*=', re.IGNORECASE)
 
 
 def normalize_method_tags(html: str) -> str:
-    """Rewrite every method tag into the canonical `<span class="method-tag">[Tag]</span>` form."""
+    """Rewrite method tags into canonical ``<span class="method-tag">[Tag]</span>``."""
     return _METHOD_TAG_RE.sub(r'<span class="method-tag">[\1]</span>', html)
 
 
@@ -81,9 +87,6 @@ def _normalize_external_links(fragment_html: str) -> str:
     return _EXTERNAL_ANCHOR_RE.sub(_rewrite, fragment_html)
 
 
-_GOOGLE_FONTS_HREF = GOOGLE_FONTS_HREF
-
-
 def _format_report_date_label(date_str: str) -> str:
     """Format an ISO ``YYYY-MM-DD`` report date as ``Dec 14, 2026``."""
     try:
@@ -93,7 +96,7 @@ def _format_report_date_label(date_str: str) -> str:
         return date_str
 
 
-def _lang_toggle_button_html() -> str:
+def _render_lang_toggle_button_html() -> str:
     """Return the standalone content-language toggle button markup."""
     return (
         '<button id="standalone-lang-toggle" type="button" '
@@ -106,7 +109,7 @@ def _lang_toggle_button_html() -> str:
     )
 
 
-def _theme_toggle_button_html() -> str:
+def _render_theme_toggle_button_html() -> str:
     """Return the standalone light/dark theme toggle button markup."""
     return (
         '<button id="standalone-theme-toggle" type="button" '
@@ -126,7 +129,7 @@ def _theme_toggle_button_html() -> str:
     )
 
 
-def _bilingual_report_css(*, include_highlights: bool = True) -> str:
+def _render_bilingual_report_css(*, include_highlights: bool = True) -> str:
     """Return pair-aware bilingual display CSS for rendered reports and starred pages."""
     hl_css = ''
     if include_highlights:
@@ -219,8 +222,8 @@ def _bilingual_report_css(*, include_highlights: bool = True) -> str:
     )
 
 
-def _bilingual_report_js() -> str:
-    """Return JS helpers for syncing bilingual content language across standalone and iframe views."""
+def _render_bilingual_report_js() -> str:
+    """Return JS helpers syncing bilingual language across standalone and iframe views."""
     return """\
 function currentReportLang() {
     try {
@@ -334,7 +337,7 @@ function initStandaloneLangUi() {
 }"""
 
 
-def _search_highlight_css() -> str:
+def _render_search_highlight_css() -> str:
     """Return light and dark highlight styles for in-page search matches."""
     return (
         '::highlight(report-search) {\n'
@@ -368,7 +371,7 @@ def _search_highlight_css() -> str:
     )
 
 
-def _search_highlight_js() -> str:
+def _render_search_highlight_js() -> str:
     """Return zero-DOM-mutation search keyword highlighting helper with mark fallback."""
     return r"""function clearFallbackMarks() {
     if (typeof document === 'undefined' || !document.querySelectorAll) return;
@@ -481,7 +484,7 @@ function updateSearchHighlights(rawQuery) {
 }"""
 
 
-def _frame_shortcuts_js() -> str:
+def _render_frame_shortcuts_js() -> str:
     """Return iframe keyboard shortcut forwarder for global search focus."""
     return r"""function initFrameShortcuts() {
     if (typeof document === 'undefined' || !document.addEventListener) return;
@@ -503,28 +506,35 @@ def _frame_shortcuts_js() -> str:
 }"""
 
 
-def _write_starred_html(
+def write_starred_html(
     provider: str,
-    as_of: datetime.datetime | None = None,
     *,
     reports_dir: str | None = None,
 ) -> str:
-    """Write the standalone localStorage-backed starred paper list."""
-    starred_bilingual_css = _bilingual_report_css(include_highlights=False)
-    starred_lang_btn_html = _lang_toggle_button_html()
-    starred_theme_btn_html = _theme_toggle_button_html()
-    starred_bilingual_js = _bilingual_report_js()
-    starred_topic_catalog_json = json.dumps(
-        [{'slug': t.slug, 'short': t.short, 'label': t.label_en} for t in TOPICS],
-        ensure_ascii=False,
+    """Write the standalone ``localStorage``-backed starred paper list.
+
+    Args:
+        provider: Generation provenance tag (kept for caller consistency).
+        reports_dir: Optional target directory; defaults to ``REPORTS_DIR``.
+
+    Returns:
+        Path to the written ``starred.html`` file.
+    """
+    _ = provider
+    starred_bilingual_css = _render_bilingual_report_css(include_highlights=False)
+    starred_lang_btn_html = _render_lang_toggle_button_html()
+    starred_theme_btn_html = _render_theme_toggle_button_html()
+    starred_bilingual_js = _render_bilingual_report_js()
+    starred_topic_catalog_json = safe_inline_json(
+        [{'slug': topic.slug, 'short': topic.short, 'label': topic.label_en} for topic in TOPICS]
     )
-    starred_topic_css = topic_chip_css(include_scroll_fade=False)
-    starred_shared_css = shared_polish_css(include_scroll_fade=False)
-    starred_search_hl_css = _search_highlight_css()
-    starred_search_hl_js = _search_highlight_js()
-    starred_shortcuts_js = _frame_shortcuts_js()
-    starred_overlay_css = ui_overlay_css()
-    starred_overlay_js = ui_overlay_js()
+    starred_topic_css = render_topic_chip_css(include_scroll_fade=False)
+    starred_shared_css = render_shared_polish_css(include_scroll_fade=False)
+    starred_search_hl_css = _render_search_highlight_css()
+    starred_search_hl_js = _render_search_highlight_js()
+    starred_shortcuts_js = _render_frame_shortcuts_js()
+    starred_overlay_css = render_ui_overlay_css()
+    starred_overlay_js = render_ui_overlay_js()
     html = f"""\
 <!DOCTYPE html>
 <html lang="en">
@@ -535,7 +545,7 @@ def _write_starred_html(
 <title>Starred Papers · arXiv Lens</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="{_GOOGLE_FONTS_HREF}">
+<link rel="stylesheet" href="{GOOGLE_FONTS_HREF}">
 <style>
 :root {{
     color-scheme: light dark;
@@ -2067,24 +2077,25 @@ render();
 </html>"""
 
     target_dir = reports_dir or REPORTS_DIR
-    os.makedirs(target_dir, exist_ok=True)
     filename = os.path.join(target_dir, STARRED_REPORT)
-    with open(filename, 'w', encoding='utf-8-sig') as f:
-        f.write(html)
+    atomic_write_text(filename, html, encoding='utf-8-sig')
     return filename
 
 
-def _resolve_render_db_path(db_path: str | None) -> str | None:
-    if db_path:
-        return db_path if os.path.exists(db_path) else None
-    if os.path.normpath(REPORTS_DIR) != 'reports':
-        candidate = os.path.join(REPORTS_DIR, '.data', 'papers.db')
-        return candidate if os.path.exists(candidate) else None
-    candidate = default_db_path()
+def _resolve_existing_db_path(
+    db_path: str | None,
+    reports_dir: str | None = None,
+) -> str | None:
+    candidate = resolve_db_path(reports_dir or REPORTS_DIR, db_path)
     return candidate if os.path.exists(candidate) else None
 
 
-def _decorate_fragment_cards(fragment_html: str, db_path: str | None = None) -> str:
+def _decorate_fragment_cards(
+    fragment_html: str,
+    db_path: str | None = None,
+    *,
+    reports_dir: str | None = None,
+) -> str:
     """Attach topic attributes and clickable topic, object, and SciX badges onto cards."""
     clean = _normalize_external_links(strip_paper_tags(fragment_html))
     parsed = parse_fragment(clean)
@@ -2092,7 +2103,7 @@ def _decorate_fragment_cards(fragment_html: str, db_path: str | None = None) -> 
     if not spans:
         return clean
 
-    resolved_db = _resolve_render_db_path(db_path)
+    resolved_db = _resolve_existing_db_path(db_path, reports_dir=reports_dir)
     pids = [item.get('pid', '') for item in parsed['items'].values() if item.get('pid')]
     cite_map = get_citation_map(pids, db_path=resolved_db) if resolved_db and pids else {}
     status_map = get_status_map(pids, db_path=resolved_db) if resolved_db and pids else {}
@@ -2151,7 +2162,7 @@ def _decorate_fragment_cards(fragment_html: str, db_path: str | None = None) -> 
             )
         if pid:
             cinfo = cite_map.get(pid)
-            c_url = cinfo['scix_url'] if cinfo else scix_abs_url(pid, '')
+            c_url = cinfo['scix_url'] if cinfo else build_scix_abs_url(pid, '')
             c_count = cinfo['citation_count'] if cinfo else 0
             c_src = (cinfo['source'] if cinfo else 'scix').upper()
             if c_count > 0:
@@ -2182,6 +2193,8 @@ def render_report_html(
     provider: str,
     body_content: str,
     db_path: str | None = None,
+    *,
+    reports_dir: str | None = None,
 ) -> str:
     """Wrap a finalized report body fragment in the full standalone HTML document.
 
@@ -2191,27 +2204,31 @@ def render_report_html(
         provider: Provider slug shown in the header badge.
         body_content: Clean body fragment (index box, optional highlights, cards).
         db_path: Optional SQLite database path override for citation lookup.
+        reports_dir: Optional reports root directory for default DB lookup.
 
     Returns:
         Complete UTF-8 standalone HTML document string.
     """
-    decorated_body = _decorate_fragment_cards(body_content, db_path=db_path)
-    topic_catalog_json = json.dumps(
-        [{'slug': t.slug, 'short': t.short, 'label': t.label_en} for t in TOPICS],
-        ensure_ascii=False,
+    decorated_body = _decorate_fragment_cards(
+        body_content,
+        db_path=db_path,
+        reports_dir=reports_dir,
     )
-    extra_chip_css = topic_chip_css()
+    topic_catalog_json = safe_inline_json(
+        [{'slug': topic.slug, 'short': topic.short, 'label': topic.label_en} for topic in TOPICS]
+    )
+    extra_chip_css = render_topic_chip_css()
     report_date_label = _format_report_date_label(date_str)
-    report_bilingual_css = _bilingual_report_css(include_highlights=True)
-    report_lang_btn_html = _lang_toggle_button_html()
-    report_theme_btn_html = _theme_toggle_button_html()
-    report_bilingual_js = _bilingual_report_js()
-    report_shared_css = shared_polish_css(include_scroll_fade=True)
-    report_search_hl_css = _search_highlight_css()
-    report_search_hl_js = _search_highlight_js()
-    report_shortcuts_js = _frame_shortcuts_js()
-    report_overlay_css = ui_overlay_css()
-    report_overlay_js = ui_overlay_js()
+    report_bilingual_css = _render_bilingual_report_css(include_highlights=True)
+    report_lang_btn_html = _render_lang_toggle_button_html()
+    report_theme_btn_html = _render_theme_toggle_button_html()
+    report_bilingual_js = _render_bilingual_report_js()
+    report_shared_css = render_shared_polish_css(include_scroll_fade=True)
+    report_search_hl_css = _render_search_highlight_css()
+    report_search_hl_js = _render_search_highlight_js()
+    report_shortcuts_js = _render_frame_shortcuts_js()
+    report_overlay_css = render_ui_overlay_css()
+    report_overlay_js = render_ui_overlay_js()
     html_layout = f"""\
 <!DOCTYPE html>
 <html lang="en">
@@ -2222,7 +2239,7 @@ def render_report_html(
 <title>arXiv Lens · {date_str}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="{_GOOGLE_FONTS_HREF}">
+<link rel="stylesheet" href="{GOOGLE_FONTS_HREF}">
 <style>
 :root {{
     color-scheme: light dark;
@@ -3913,8 +3930,8 @@ def save_html(
         The path the file was written to.
     """
     date_str = (as_of or datetime.datetime.now()).strftime('%Y-%m-%d')
-    body_content, warnings = finalize_fragment(report, papers, normalize_method_tags)
-    for warning in warnings:
+    body_content, fragment_warnings = finalize_fragment(report, papers, normalize_method_tags)
+    for warning in fragment_warnings:
         print(f'⚠️ {warning}')
 
     os.makedirs(REPORTS_DIR, exist_ok=True)
@@ -3925,14 +3942,14 @@ def save_html(
         paper_count=len(papers),
         provider=provider,
         body_content=body_content,
+        reports_dir=REPORTS_DIR,
     )
-    filename = f'{REPORTS_DIR}/arXiv_astro_ph_HE_daily_report_{date_str}.html'
-    with open(filename, 'w', encoding='utf-8-sig') as f:
-        f.write(html_layout)
-    _write_starred_html(provider, as_of=as_of)
+    filename = build_report_path(date_str, REPORTS_DIR)
+    atomic_write_text(filename, html_layout, encoding='utf-8-sig')
+    write_starred_html(provider, reports_dir=REPORTS_DIR)
 
-    if any(bare_arxiv_id(p.get('url', '')) for p in papers):
-        with contextlib.suppress(Exception):
+    if any(extract_bare_arxiv_id(paper.get('url', '')) for paper in papers):
+        try:
             from core import corpus
 
             custom_db = (
@@ -3941,6 +3958,12 @@ def save_html(
                 else None
             )
             corpus.sync_daily_report(date_str, papers, body_content, db_path=custom_db)
+        except (sqlite3.Error, OSError) as exc:
+            warnings.warn(
+                f'corpus sync failed for {date_str}: {exc}',
+                UserWarning,
+                stacklevel=2,
+            )
 
     print(f'✨ Sync version of daily report (Index + Details) generated: {filename}')
     return filename
@@ -3951,7 +3974,7 @@ def rerender_report(
     reports_dir: str | None = None,
     db_path: str | None = None,
 ) -> str:
-    """Re-render a single daily report HTML from its stored fragment without calling LLM.
+    """Re-render one daily report HTML from its stored fragment without an LLM.
 
     Args:
         date_str: Target date formatted as ``YYYY-MM-DD``.
@@ -3966,7 +3989,7 @@ def rerender_report(
         ValueError: If parsed card count mismatches the existing report HTML.
     """
     target_dir = reports_dir or REPORTS_DIR
-    report_path = os.path.join(target_dir, f'arXiv_astro_ph_HE_daily_report_{date_str}.html')
+    report_path = build_report_path(date_str, target_dir)
     loaded = load_fragment(date_str, target_dir)
     if loaded is None:
         if not os.path.exists(report_path):
@@ -3988,22 +4011,15 @@ def rerender_report(
                 f'Paper count mismatch while rerendering {date_str}: {old_count} -> {new_count}'
             )
 
-    orig_dir = REPORTS_DIR
-    try:
-        globals()['REPORTS_DIR'] = target_dir
-        html_layout = render_report_html(
-            date_str=date_str,
-            paper_count=new_count,
-            provider=provider,
-            body_content=fragment_html,
-            db_path=db_path,
-        )
-    finally:
-        globals()['REPORTS_DIR'] = orig_dir
-    tmp_path = f'{report_path}.tmp'
-    with open(tmp_path, 'w', encoding='utf-8-sig') as f:
-        f.write(html_layout)
-    os.replace(tmp_path, report_path)
+    html_layout = render_report_html(
+        date_str=date_str,
+        paper_count=new_count,
+        provider=provider,
+        body_content=fragment_html,
+        db_path=db_path,
+        reports_dir=target_dir,
+    )
+    atomic_write_text(report_path, html_layout, encoding='utf-8-sig')
     return report_path
 
 
@@ -4011,20 +4027,23 @@ def rerender_all_reports(
     reports_dir: str | None = None,
     db_path: str | None = None,
 ) -> int:
-    """Re-render every existing daily report HTML and ``starred.html`` in place."""
+    """Re-render every existing daily report HTML and ``starred.html`` in place.
+
+    Args:
+        reports_dir: Root reports directory; defaults to ``REPORTS_DIR``.
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        Number of daily report HTML files re-rendered.
+    """
     target_dir = reports_dir or REPORTS_DIR
-    pattern = os.path.join(target_dir, 'arXiv_astro_ph_HE_daily_report_*.html')
+    pattern = os.path.join(target_dir, f'{REPORT_FILENAME_PREFIX}*.html')
     count = 0
     for path in sorted(glob.glob(pattern)):
-        m = _REPORT_FILE_RE.search(os.path.basename(path))
-        if not m:
+        match = REPORT_FILENAME_RE.search(os.path.basename(path))
+        if not match:
             continue
-        rerender_report(m.group(1), reports_dir=target_dir, db_path=db_path)
+        rerender_report(match.group(1), reports_dir=target_dir, db_path=db_path)
         count += 1
-    orig_dir = REPORTS_DIR
-    try:
-        globals()['REPORTS_DIR'] = target_dir
-        _write_starred_html('local')
-    finally:
-        globals()['REPORTS_DIR'] = orig_dir
+    write_starred_html('local', reports_dir=target_dir)
     return count

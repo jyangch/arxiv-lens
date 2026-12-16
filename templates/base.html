@@ -29,7 +29,7 @@
       }
     })();
   </script>
-  <link rel="icon" type="image/svg+xml" href="{{ asset_prefix|default('/static/') }}favicon.svg?v={{ asset_version('favicon.svg') }}" />
+  <link rel="icon" type="image/svg+xml" href="{{ asset_prefix|default('/static/') }}favicon.svg?v={{ get_asset_version('favicon.svg') }}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet"
@@ -37,7 +37,7 @@
   {% if not static_mode %}
   <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
   {% endif %}
-  <link rel="stylesheet" href="{{ asset_prefix|default('/static/') }}style.css?v={{ asset_version('style.css') }}" />
+  <link rel="stylesheet" href="{{ asset_prefix|default('/static/') }}style.css?v={{ get_asset_version('style.css') }}" />
   <script>
     window.__ARXIV_CAN_WRITE__ = {{ 'false' if static_mode else ('true' if can_write is not defined or can_write else 'false') }};
     {% if static_mode %}window.__ARXIV_STATIC_SITE__ = true;
@@ -45,12 +45,12 @@
     {% endif %}window.__ARXIV_NAV__ = {{ nav_json|safe if nav_json is defined else '{}' }};
   </script>
   {% if not static_mode %}
-  <script src="{{ asset_prefix|default('/static/') }}paper_state.js?v={{ asset_version('paper_state.js') }}"></script>
+  <script src="{{ asset_prefix|default('/static/') }}paper_state.js?v={{ get_asset_version('paper_state.js') }}"></script>
   {% endif %}
-  <script src="{{ asset_prefix|default('/static/') }}ui_shell.js?v={{ asset_version('ui_shell.js') }}" defer></script>
-  <script src="{{ asset_prefix|default('/static/') }}corpus_cards.js?v={{ asset_version('corpus_cards.js') }}" defer></script>
+  <script src="{{ asset_prefix|default('/static/') }}ui_shell.js?v={{ get_asset_version('ui_shell.js') }}" defer></script>
+  <script src="{{ asset_prefix|default('/static/') }}corpus_cards.js?v={{ get_asset_version('corpus_cards.js') }}" defer></script>
   {% if static_mode %}
-  <script src="{{ asset_prefix|default('/static/') }}static_spa.js?v={{ asset_version('static_spa.js') }}" defer></script>
+  <script src="{{ asset_prefix|default('/static/') }}static_spa.js?v={{ get_asset_version('static_spa.js') }}" defer></script>
   {% endif %}
   {% block head %}{% endblock %}
 </head>
@@ -60,8 +60,8 @@
     <div class="topbar-inner">
       <div class="topbar-left">
         {% set _brand_title = (site_title|default('arXiv Lens')).strip() %}
-        <a class="brand-link" href="{{ '#latest' if static_mode else '/' }}"{% if static_mode %} id="brand-home"{% endif %} aria-label="{{ _brand_title }}">
-          {{ brand_icon_svg()|safe }}
+        <a class="brand-link" href="{{ '#latest' if static_mode else '/' }}" aria-label="{{ _brand_title }}">
+          {{ render_brand_icon_svg()|safe }}
           <span class="brand-text">
             {% set _title_parts = _brand_title.rsplit(' ', 1) %}
             {% if _title_parts|length == 2 and _title_parts[0] and _title_parts[1] %}
@@ -74,50 +74,26 @@
 
         <nav class="dim-tabs" aria-label="Time dimensions">
           {% if static_mode %}
-            <button type="button" class="dim-tab" data-dim="day">
-              <span class="dim-name">Day</span>
-              <span class="dim-sub" id="dim-day-sub">{{ nav.latest_day if nav is defined and nav.latest_day else '' }}</span>
-            </button>
-            <button type="button" class="dim-tab" data-dim="week">
-              <span class="dim-name">Week</span>
-              <span class="dim-sub" id="dim-week-sub">{{ nav.latest_week if nav is defined and nav.latest_week else '' }}</span>
-            </button>
-            <button type="button" class="dim-tab" data-dim="month">
-              <span class="dim-name">Month</span>
-              <span class="dim-sub" id="dim-month-sub">{{ nav.latest_month if nav is defined and nav.latest_month else '' }}</span>
-            </button>
-            <button type="button" class="dim-tab" data-dim="year">
-              <span class="dim-name">Year</span>
-              <span class="dim-sub" id="dim-year-sub">{{ nav.latest_year if nav is defined and nav.latest_year else '' }}</span>
-            </button>
+            <button type="button" class="dim-tab" data-dim="day"><span class="dim-name">Day</span></button>
+            <button type="button" class="dim-tab" data-dim="week"><span class="dim-name">Week</span></button>
+            <button type="button" class="dim-tab" data-dim="month"><span class="dim-name">Month</span></button>
+            <button type="button" class="dim-tab" data-dim="year"><span class="dim-name">Year</span></button>
           {% else %}
             <a class="dim-tab{% if nav is defined and nav.mode == 'day' %} is-active{% endif %}"
                href="{{ '/r/' + nav.latest_day if nav is defined and nav.latest_day else '/' }}">
               <span class="dim-name">Day</span>
-              {% if nav is defined and nav.latest_day %}
-                <span class="dim-sub">{{ nav.current_key if nav.mode == 'day' and nav.current_key else nav.latest_day }}</span>
-              {% endif %}
             </a>
             <a class="dim-tab{% if nav is defined and nav.mode == 'week' %} is-active{% endif %}"
                href="/summary?kind=week">
               <span class="dim-name">Week</span>
-              {% if nav is defined and nav.latest_week %}
-                <span class="dim-sub">{{ nav.current_key if nav.mode == 'week' and nav.current_key else nav.latest_week }}</span>
-              {% endif %}
             </a>
             <a class="dim-tab{% if nav is defined and nav.mode == 'month' %} is-active{% endif %}"
                href="/summary?kind=month">
               <span class="dim-name">Month</span>
-              {% if nav is defined and nav.latest_month %}
-                <span class="dim-sub">{{ nav.current_key if nav.mode == 'month' and nav.current_key else nav.latest_month }}</span>
-              {% endif %}
             </a>
             <a class="dim-tab{% if nav is defined and nav.mode == 'year' %} is-active{% endif %}"
                href="/summary?kind=year">
               <span class="dim-name">Year</span>
-              {% if nav is defined and nav.latest_year %}
-                <span class="dim-sub">{{ nav.current_key if nav.mode == 'year' and nav.current_key else nav.latest_year }}</span>
-              {% endif %}
             </a>
           {% endif %}
         </nav>
@@ -142,7 +118,7 @@
           {% endif %}
         </nav>
 
-        <form class="topbar-search{% if not static_mode and active_nav in ('search', 'similar') %} is-active{% endif %}"{% if static_mode %} id="sb-search-form"{% else %} action="/search" method="get"{% endif %} role="search">
+        <form class="topbar-search{% if not static_mode and active_nav in ('search', 'similar') %} is-active{% endif %}"{% if static_mode %} id="topbar-search-form"{% else %} action="/search" method="get"{% endif %} role="search">
           <button type="submit" class="search-ico-btn" title="Open corpus search" aria-label="Open corpus search">
             <svg class="search-ico" viewBox="0 0 20 20" fill="none" aria-hidden="true">
               <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.7" />

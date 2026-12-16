@@ -5,6 +5,7 @@ from html import escape as _html_escape, unescape as _html_unescape
 import os
 import re
 
+from core.io_utils import atomic_write_text
 from core.pub_status import classify_pub_status, normalize_status_label
 from core.topics import (
     TOPIC_BY_SLUG,
@@ -36,9 +37,25 @@ _HTML_TAG_RE = re.compile(r'<[^>]+>')
 _CJK_RE = re.compile(r'[\u4e00-\u9fff]')
 _HIGHLIGHT_P_ATTR_RE = re.compile(r'<p(\s+[^>]*)?>(.*?)</p>', re.DOTALL)
 _WS_RE = re.compile(r'\s+')
+_INDEX_PARAGRAPH_RE = re.compile(r'<p(?:\s+[^>]*)?>\s*<strong>(.*?)</strong>(.*?)</p>', re.DOTALL)
+_LEADING_ANCHOR_RE = re.compile(r'^\s*<a[^>]*href="#p\d+"[^>]*>.*?</a>\s*', re.DOTALL)
+_TIER_BREAKTHROUGH_RE = re.compile(
+    r'\b(first|discover\w*|detect\w*|upper\s+limit|challeng\w*|tension|rul\w*\s+out|reject\w*|'
+    r'novel|breakthrough|mile-?stone|resolv\w*|constraint\w*)\b|首次|发现|挑战|推翻|上限',
+    re.IGNORECASE,
+)
+_TIER_QUANT_RE = re.compile(
+    r'(?:\d+(?:\.\d+)?\s*(?:%|σ|sigma|TeV|PeV|EeV|MeV|GeV|kpc|Mpc|Gpc|Hz)|\d+\s*σ)',
+    re.IGNORECASE,
+)
+_TIER_MISSION_RE = re.compile(
+    r'\b(JWST|Einstein\s+Probe|EP-?WXT|EP-?FXT|LIGO|Virgo|KAGRA|IceCube|LHAASO|'
+    r'Fermi|Chandra|IXPE|NuSTAR|XMM-?Newton|Swift|ALMA|EHT|CTA|SVOM|NICER)\b',
+    re.IGNORECASE,
+)
 
 
-def bare_arxiv_id(raw: str) -> str:
+def extract_bare_arxiv_id(raw: str) -> str:
     """Return the versionless arXiv identifier from a URL or ID string.
 
     Args:
@@ -51,13 +68,12 @@ def bare_arxiv_id(raw: str) -> str:
     return match.group(1) if match else ''
 
 
-def display_arxiv_id(raw: str) -> str:
+def extract_display_arxiv_id(raw: str) -> str:
     """Return the display arXiv ID (preserving version suffix if present)."""
-    m = _ARXIV_ABS_RE.search(raw or '')
-    if m:
-        return m.group(1).strip()
-    cleaned = re.sub(r'^arXiv:', '', (raw or '').strip(), flags=re.IGNORECASE)
-    return cleaned
+    match = _ARXIV_ABS_RE.search(raw or '')
+    if match:
+        return match.group(1).strip()
+    return re.sub(r'^arXiv:', '', (raw or '').strip(), flags=re.IGNORECASE)
 
 
 def _clean_text(raw_html: str) -> str:
@@ -146,7 +162,7 @@ def extract_fragment_from_report_html(full_html: str) -> tuple[str, str]:
     script_idx = full_html.find('<script>', start)
     chunk = full_html[start : (script_idx if script_idx != -1 else len(full_html))].rstrip()
     if chunk.endswith('</div>'):
-        # Strip the single closing tag belonging to <div class="container">.
+        # strip the single closing tag belonging to <div class="container">
         cand = chunk[:-6].rstrip()
         if cand.endswith('</div>'):
             chunk = cand
@@ -166,14 +182,10 @@ def save_fragment(date_str: str, fragment_html: str, provider: str, reports_dir:
         Path of the written fragment file.
     """
     frag_dir = os.path.join(reports_dir, 'fragments')
-    os.makedirs(frag_dir, exist_ok=True)
     path = os.path.join(frag_dir, f'{date_str}.html')
     clean_body = strip_paper_tags(fragment_html).strip()
     content = f'<!-- provider: {provider} -->\n{clean_body}\n'
-    tmp_path = f'{path}.tmp'
-    with open(tmp_path, 'w', encoding='utf-8') as f:
-        f.write(content)
-    os.replace(tmp_path, path)
+    atomic_write_text(path, content)
     return path
 
 
@@ -224,9 +236,9 @@ def sync_card_status_badge(card_html: str, status_class: str, label: str) -> str
     return card_html[: m_h3.start()] + f'<h3>{inner}</h3>' + card_html[m_h3.end() :]
 
 
-def _fallback_card(number: int, paper: dict) -> str:
+def _build_fallback_card(number: int, paper: dict) -> str:
     url = str(paper.get('url') or '').strip()
-    disp_id = display_arxiv_id(url) or str(number)
+    disp_id = extract_display_arxiv_id(url) or str(number)
     status_class, label = classify_pub_status(
         str(paper.get('comment') or ''),
         str(paper.get('journal_ref') or ''),
@@ -283,7 +295,7 @@ def finalize_fragment(
     missing_nums = [idx for idx in range(1, len(papers) + 1) if idx not in present_nums]
     if missing_nums:
         warnings.append(f'LLM omitted {len(missing_nums)} paper item(s): {missing_nums}')
-        fallback_cards = [_fallback_card(idx, papers[idx - 1]) for idx in missing_nums]
+        fallback_cards = [_build_fallback_card(idx, papers[idx - 1]) for idx in missing_nums]
         text = (text + '\n\n' + '\n\n'.join(fallback_cards)).strip()
 
         m_idx = _INDEX_BOX_RE.search(text)
@@ -297,15 +309,15 @@ def finalize_fragment(
                 text = text[: m_idx.start()] + new_box + text[m_idx.end() :]
 
     status_by_pid: dict[str, tuple[str, str]] = {}
-    for p in papers:
-        if not any(k in p for k in ('comment', 'journal_ref', 'doi')):
+    for paper in papers:
+        if not any(key in paper for key in ('comment', 'journal_ref', 'doi')):
             continue
-        pid = bare_arxiv_id(str(p.get('url') or ''))
+        pid = extract_bare_arxiv_id(str(paper.get('url') or ''))
         if pid:
             status_by_pid[pid] = classify_pub_status(
-                str(p.get('comment') or ''),
-                str(p.get('journal_ref') or ''),
-                str(p.get('doi') or ''),
+                str(paper.get('comment') or ''),
+                str(paper.get('journal_ref') or ''),
+                str(paper.get('doi') or ''),
             )
     if status_by_pid:
         spans = iter_paper_item_spans(text)
@@ -320,7 +332,9 @@ def finalize_fragment(
                 if m_h3:
                     m_link = _H3_LINK_RE.search(m_h3.group(1))
                     if m_link:
-                        pid = bare_arxiv_id(m_link.group(2)) or bare_arxiv_id(m_link.group(1))
+                        pid = extract_bare_arxiv_id(m_link.group(2)) or extract_bare_arxiv_id(
+                            m_link.group(1)
+                        )
                 if pid and pid in status_by_pid:
                     st_cls, st_lbl = status_by_pid[pid]
                     card = sync_card_status_badge(card, st_cls, st_lbl)
@@ -426,7 +440,7 @@ def parse_fragment(fragment_html: str) -> dict:
             else:
                 fields[key] = _clean_text(raw_val)
 
-        pid = bare_arxiv_id(arxiv_disp) or bare_arxiv_id(url)
+        pid = extract_bare_arxiv_id(arxiv_disp) or extract_bare_arxiv_id(url)
         items[num] = {
             'number': num,
             'pid': pid,
@@ -465,26 +479,8 @@ def parse_fragment(fragment_html: str) -> dict:
     }
 
 
-_INDEX_PARAGRAPH_RE = re.compile(r'<p(?:\s+[^>]*)?>\s*<strong>(.*?)</strong>(.*?)</p>', re.DOTALL)
-_LEADING_ANCHOR_RE = re.compile(r'^\s*<a[^>]*href="#p\d+"[^>]*>.*?</a>\s*', re.DOTALL)
-_TIER_BREAKTHROUGH_RE = re.compile(
-    r'\b(first|discover\w*|detect\w*|upper\s+limit|challeng\w*|tension|rul\w*\s+out|reject\w*|'
-    r'novel|breakthrough|mile-?stone|resolv\w*|constraint\w*)\b|首次|发现|挑战|推翻|上限',
-    re.IGNORECASE,
-)
-_TIER_QUANT_RE = re.compile(
-    r'(?:\d+(?:\.\d+)?\s*(?:%|σ|sigma|TeV|PeV|EeV|MeV|GeV|kpc|Mpc|Gpc|Hz)|\d+\s*σ)',
-    re.IGNORECASE,
-)
-_TIER_MISSION_RE = re.compile(
-    r'\b(JWST|Einstein\s+Probe|EP-?WXT|EP-?FXT|LIGO|Virgo|KAGRA|IceCube|LHAASO|'
-    r'Fermi|Chandra|IXPE|NuSTAR|XMM-?Newton|Swift|ALMA|EHT|CTA|SVOM|NICER)\b',
-    re.IGNORECASE,
-)
-
-
 def format_index_box(nums_by_slug: dict[str, list[int]]) -> str:
-    """Format canonical ordered ``<div class="index-box">`` HTML from slug -> paper numbers."""
+    """Format canonical ordered ``.index-box`` HTML from slug to paper numbers."""
     lines = ['<div class="index-box">', '<h3>领域索引</h3>']
     for spec in TOPICS:
         nums = sorted(
@@ -628,21 +624,23 @@ def merge_chunk_fragments(
             )
             selected_nums = sorted(ranked[:max_highlights])
         hl_lines = ['<div class="highlight-box">', '<h3>今日重点</h3>']
-        for n in selected_nums:
-            entry = highlights[n]
+        for paper_num in selected_nums:
+            entry = highlights[paper_num]
             if entry.get('zh'):
                 hl_lines.append(
-                    f'<p class="hl-zh" data-lang="zh"><a href="#p{n}">[{n}]</a> {entry["zh"]}</p>'
+                    f'<p class="hl-zh" data-lang="zh">'
+                    f'<a href="#p{paper_num}">[{paper_num}]</a> {entry["zh"]}</p>'
                 )
             if entry.get('en'):
                 hl_lines.append(
-                    f'<p class="hl-en" data-lang="en"><a href="#p{n}">[{n}]</a> {entry["en"]}</p>'
+                    f'<p class="hl-en" data-lang="en">'
+                    f'<a href="#p{paper_num}">[{paper_num}]</a> {entry["en"]}</p>'
                 )
         hl_lines.append('</div>')
         sections.append('\n'.join(hl_lines))
 
-    for n in sorted(cards):
-        sections.append(cards[n])
+    for paper_num in sorted(cards):
+        sections.append(cards[paper_num])
 
     return '\n\n'.join(sections)
 

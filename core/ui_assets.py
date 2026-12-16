@@ -1,9 +1,11 @@
-"""Single-source UI design tokens, typography, and shared overlay CSS/JS helpers."""
+"""Single-source UI assets: typography tokens, SVG brand mark, and shared CSS/JS."""
 
 import hashlib
-from pathlib import Path
+import os
 
-_STATIC_DIR = Path(__file__).resolve().parent.parent / 'static'
+from core.topics import TOPICS
+
+_STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'static')
 _ASSET_VERSION_CACHE: dict[str, tuple[int, int, str]] = {}
 
 GOOGLE_FONTS_HREF = (
@@ -11,8 +13,21 @@ GOOGLE_FONTS_HREF = (
     '&family=Outfit:wght@400..600&display=swap'
 )
 
+FONT_SANS = (
+    "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', "
+    "'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"
+)
 
-def asset_version(filename: str) -> str:
+FONT_DISPLAY = (
+    "'Outfit', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', sans-serif"
+)
+
+FONT_SERIF = "'Newsreader', Georgia, 'Songti SC', serif"
+
+FONT_MONO = "'SF Mono', ui-monospace, Menlo, Consolas, monospace"
+
+
+def get_asset_version(filename: str) -> str:
     """Return an 8-char SHA-256 cache-busting token for a file in ``static/``.
 
     Args:
@@ -30,38 +45,25 @@ def asset_version(filename: str) -> str:
         not filename
         or '/' in filename
         or '\\' in filename
-        or Path(filename).name != filename
+        or os.path.basename(filename) != filename
         or filename in {'.', '..'}
     ):
         raise ValueError(f'asset filename must be a bare name inside static/, got {filename!r}')
 
-    asset_path = _STATIC_DIR / filename
-    stat = asset_path.stat()
+    asset_path = os.path.join(_STATIC_DIR, filename)
+    stat = os.stat(asset_path)
     cached = _ASSET_VERSION_CACHE.get(filename)
     if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
         return cached[2]
 
-    digest = hashlib.sha256(asset_path.read_bytes()).hexdigest()[:8]
+    with open(asset_path, 'rb') as f:
+        digest = hashlib.sha256(f.read()).hexdigest()[:8]
     _ASSET_VERSION_CACHE[filename] = (stat.st_mtime_ns, stat.st_size, digest)
 
     return digest
 
 
-FONT_SANS = (
-    "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', "
-    "'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"
-)
-
-FONT_DISPLAY = (
-    "'Outfit', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', sans-serif"
-)
-
-FONT_SERIF = "'Newsreader', Georgia, 'Songti SC', serif"
-
-FONT_MONO = "'SF Mono', ui-monospace, Menlo, Consolas, monospace"
-
-
-def brand_icon_svg(*, cls: str = 'brand-icon', id_prefix: str = 'jet') -> str:
+def render_brand_icon_svg(*, cls: str = 'brand-icon', id_prefix: str = 'jet') -> str:
     """Return the optical-lens + black-hole relativistic-jet SVG brand mark.
 
     Args:
@@ -127,10 +129,209 @@ def brand_icon_svg(*, cls: str = 'brand-icon', id_prefix: str = 'jet') -> str:
     )
 
 
-FAVICON_SVG = brand_icon_svg(cls='', id_prefix='jet')
+FAVICON_SVG = render_brand_icon_svg(cls='', id_prefix='jet')
 
 
-def shared_polish_css(*, include_scroll_fade: bool = True) -> str:
+def render_topic_chip_css(include_scroll_fade: bool = True) -> str:
+    """Generate CSS rules for topic filter chips and per-card topic pills.
+
+    Args:
+        include_scroll_fade: Include right-edge fade mask on horizontal chip
+            overflow. Set to ``False`` for templates that avoid CSS gradients.
+
+    Returns:
+        Standalone CSS rule string for report and starred views.
+    """
+    light_rules = []
+    dark_rules = []
+    media_dark_rules = []
+    for topic in TOPICS:
+        light_rules.append(
+            f'.topic-chip[data-topic="{topic.slug}"], .card-topic-pill[data-topic="{topic.slug}"] {{ '
+            f'--chip-fg: {topic.light_fg}; --chip-bg: {topic.light_bg}; }}'
+        )
+        dark_rules.append(
+            f':root[data-theme="dark"] .topic-chip[data-topic="{topic.slug}"], '
+            f':root[data-theme="dark"] .card-topic-pill[data-topic="{topic.slug}"] {{ '
+            f'--chip-fg: {topic.dark_fg}; --chip-bg: {topic.dark_bg}; }}'
+        )
+        media_dark_rules.append(
+            f'    :root:not([data-theme="light"]) .topic-chip[data-topic="{topic.slug}"], '
+            f':root:not([data-theme="light"]) .card-topic-pill[data-topic="{topic.slug}"] {{ '
+            f'--chip-fg: {topic.dark_fg}; --chip-bg: {topic.dark_bg}; }}'
+        )
+    scroll_fade_css = (
+        '    padding: 8px 22px 2px 0;\n'
+        '    scrollbar-width: none;\n'
+        '    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);\n'
+        '    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);\n'
+        if include_scroll_fade
+        else '    padding: 8px 0 2px;\n    scrollbar-width: none;\n'
+    )
+    return (
+        '.topic-chips-bar {\n'
+        '    display: flex;\n'
+        '    flex-wrap: nowrap;\n'
+        '    overflow-x: auto;\n'
+        '    gap: 5px;\n'
+        f'{scroll_fade_css}'
+        '}\n'
+        '.topic-chips-bar::-webkit-scrollbar { display: none; }\n'
+        '.topic-chips-bar:empty { display: none; }\n'
+        '.topic-chip, .card-topic-pill {\n'
+        '    --chip-fg: var(--text-muted);\n'
+        '    --chip-bg: var(--surface-alt);\n'
+        '    flex: 0 0 auto;\n'
+        '    display: inline-flex;\n'
+        '    align-items: center;\n'
+        '    gap: 5px;\n'
+        '    height: 24px;\n'
+        '    padding: 0 9px;\n'
+        '    border: 1px solid var(--border);\n'
+        '    border-radius: 999px;\n'
+        '    background: var(--surface);\n'
+        '    color: var(--text-muted);\n'
+        '    font-family: inherit;\n'
+        '    font-size: 0.75rem;\n'
+        '    font-weight: 500;\n'
+        '    line-height: 1;\n'
+        '    font-variant-numeric: tabular-nums;\n'
+        '    cursor: pointer;\n'
+        '    transition: background-color 140ms var(--ease-out, ease), border-color 140ms var(--ease-out, ease), color 140ms var(--ease-out, ease), transform 140ms var(--ease-out, ease);\n'
+        '}\n'
+        '.topic-chip[data-topic]:not([data-topic="all"])::before,\n'
+        '.card-topic-pill[data-topic]::before {\n'
+        '    content: "";\n'
+        '    width: 6px;\n'
+        '    height: 6px;\n'
+        '    border-radius: 50%;\n'
+        '    background: var(--chip-fg);\n'
+        '    flex-shrink: 0;\n'
+        '}\n'
+        '.topic-chip:hover, .card-topic-pill:hover {\n'
+        '    border-color: var(--primary);\n'
+        '    background: var(--primary-soft);\n'
+        '    color: var(--primary);\n'
+        '}\n'
+        '.topic-chip.is-active {\n'
+        '    background: var(--primary-soft);\n'
+        '    color: var(--primary);\n'
+        '    border-color: var(--primary);\n'
+        '    font-weight: 600;\n'
+        '}\n'
+        '.topic-chip[data-topic="all"].is-active {\n'
+        '    background: var(--primary-soft);\n'
+        '    color: var(--primary);\n'
+        '    border-color: var(--primary);\n'
+        '    font-weight: 600;\n'
+        '}\n'
+        '.topic-chip .chip-count {\n'
+        '    opacity: 0.65;\n'
+        '    font-variant-numeric: tabular-nums;\n'
+        '    font-weight: 500;\n'
+        '}\n'
+        '.paper-tags {\n'
+        '    display: flex;\n'
+        '    flex-wrap: wrap;\n'
+        '    align-items: center;\n'
+        '    gap: 6px;\n'
+        '    margin-top: 14px;\n'
+        '    padding-top: 12px;\n'
+        '    border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);\n'
+        '}\n'
+        '.obj-tag {\n'
+        '    display: inline-flex;\n'
+        '    align-items: center;\n'
+        '    gap: 5px;\n'
+        '    height: 24px;\n'
+        '    padding: 0 9px;\n'
+        '    border: 1px solid var(--border);\n'
+        '    border-radius: 999px;\n'
+        '    background: var(--surface);\n'
+        '    color: var(--text-muted);\n'
+        '    font-family: inherit;\n'
+        '    font-size: 0.75rem;\n'
+        '    font-weight: 500;\n'
+        '    line-height: 1;\n'
+        '    font-variant-numeric: tabular-nums;\n'
+        '    text-decoration: none;\n'
+        '    transition: background-color 140ms var(--ease-out, ease), border-color 140ms var(--ease-out, ease), color 140ms var(--ease-out, ease);\n'
+        '}\n'
+        '.obj-tag::before {\n'
+        '    content: "";\n'
+        '    width: 11px;\n'
+        '    height: 11px;\n'
+        '    flex-shrink: 0;\n'
+        '    background: currentColor;\n'
+        '    opacity: 0.72;\n'
+        "    -webkit-mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='4'/%3E%3Cpath d='M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2'/%3E%3C/svg%3E\") center / contain no-repeat;\n"
+        "    mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='4'/%3E%3Cpath d='M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2'/%3E%3C/svg%3E\") center / contain no-repeat;\n"
+        '}\n'
+        '.obj-tag:hover::before { opacity: 1; }\n'
+        '.obj-tag.is-plain::before { display: none; }\n'
+        '.obj-tag:hover {\n'
+        '    border-color: var(--primary);\n'
+        '    color: var(--primary);\n'
+        '    background: var(--primary-soft);\n'
+        '    text-decoration: none;\n'
+        '}\n'
+        '.scix-tag {\n'
+        '    display: inline-flex;\n'
+        '    align-items: center;\n'
+        '    gap: 5px;\n'
+        '    height: 24px;\n'
+        '    padding: 0 9px;\n'
+        '    border: 1px solid var(--border);\n'
+        '    border-radius: 999px;\n'
+        '    background: var(--surface);\n'
+        '    color: var(--text-muted);\n'
+        '    font-family: inherit;\n'
+        '    font-size: 0.75rem;\n'
+        '    font-weight: 500;\n'
+        '    line-height: 1;\n'
+        '    font-variant-numeric: tabular-nums;\n'
+        '    text-decoration: none;\n'
+        '    transition: background-color 140ms var(--ease-out, ease), border-color 140ms var(--ease-out, ease), color 140ms var(--ease-out, ease);\n'
+        '}\n'
+        '.ui-sep {\n'
+        '    display: inline-block;\n'
+        '    width: 1px;\n'
+        '    height: 11px;\n'
+        '    border-radius: 1px;\n'
+        '    background: var(--border-strong);\n'
+        '    vertical-align: middle;\n'
+        '    align-self: center;\n'
+        '    flex-shrink: 0;\n'
+        '}\n'
+        '.scix-tag:hover {\n'
+        '    border-color: var(--primary);\n'
+        '    color: var(--primary);\n'
+        '    background: var(--primary-soft);\n'
+        '    text-decoration: none;\n'
+        '}\n'
+        '.scix-tag:hover .ui-sep, .obj-tag:hover .ui-sep {\n'
+        '    background: color-mix(in srgb, var(--primary) 35%, transparent);\n'
+        '}\n'
+        '.scix-tag.is-cited {\n'
+        '    background: #fef7e3;\n'
+        '    color: #92400e;\n'
+        '    border-color: rgba(180, 83, 9, 0.22);\n'
+        '    font-weight: 600;\n'
+        '}\n'
+        '.scix-tag.is-cited .ui-sep {\n'
+        '    background: color-mix(in srgb, currentColor 35%, transparent);\n'
+        '}\n'
+        + '\n'.join(light_rules)
+        + '\n:root[data-theme="dark"] .scix-tag.is-cited { background: rgba(251, 191, 36, 0.14); color: #fbbf24; border-color: rgba(251, 191, 36, 0.28); }\n'
+        + '\n'.join(dark_rules)
+        + '\n@media (prefers-color-scheme: dark) {\n'
+        + '    :root:not([data-theme="light"]) .scix-tag.is-cited { background: rgba(251, 191, 36, 0.14); color: #fbbf24; border-color: rgba(251, 191, 36, 0.28); }\n'
+        + '\n'.join(media_dark_rules)
+        + '\n}'
+    )
+
+
+def render_shared_polish_css(*, include_scroll_fade: bool = True) -> str:
     """Return shared focus, press-feedback, scrollbar, a11y, and deferral CSS.
 
     Args:
@@ -198,13 +399,13 @@ select {{
         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa4b4' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
     }}
 }}
-:where(button, .tool-btn, .paper-action-btn, .topic-chip, .nav-btn, .meta-pill, .nav-step, .cal-trigger, .dim-tab, .topbar-pill, .cal-day.has-report, .cal-wk.has-data, .cal-period-cell, .card-action-btn):not(:disabled):not(.is-disabled) {{
+:where(button, .tool-btn, .paper-action-btn, .topic-chip, .nav-btn, .nav-step, .cal-trigger, .dim-tab, .topbar-pill, .cal-day.has-report, .cal-wk.has-data, .cal-period-cell, .card-action-btn):not(:disabled):not(.is-disabled) {{
     transition-property: background-color, border-color, color, box-shadow, transform, opacity;
     transition-duration: var(--dur-press, 140ms);
     transition-timing-function: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }}
 @media (prefers-reduced-motion: no-preference) {{
-    :where(button, .tool-btn, .paper-action-btn, .topic-chip, .nav-btn, .meta-pill, .nav-step, .cal-trigger, .dim-tab, .topbar-pill, .cal-day.has-report, .cal-wk.has-data, .cal-period-cell, .card-action-btn):not(:disabled):not(.is-disabled):active {{
+    :where(button, .tool-btn, .paper-action-btn, .topic-chip, .nav-btn, .nav-step, .cal-trigger, .dim-tab, .topbar-pill, .cal-day.has-report, .cal-wk.has-data, .cal-period-cell, .card-action-btn):not(:disabled):not(.is-disabled):active {{
         transform: scale(0.97);
     }}
 }}
@@ -269,7 +470,7 @@ html, body, .mini-index, .matrix-scroll, .timeline-bars, .t-bars {{
 }}"""
 
 
-def ui_overlay_css() -> str:
+def render_ui_overlay_css() -> str:
     """Return CSS for anchored note popovers, toast stack, and confirm dialogs."""
     return """
 .ui-note-popover {
@@ -486,7 +687,7 @@ def ui_overlay_css() -> str:
 }"""
 
 
-def ui_overlay_js() -> str:
+def render_ui_overlay_js() -> str:
     """Return compact zero-dependency vanilla JS for ``window.ArxivUI``."""
     return """\
 (function() {

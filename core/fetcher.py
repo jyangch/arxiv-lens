@@ -16,6 +16,9 @@ import feedparser
 import holidays
 import pytz
 
+from core.fragments import extract_bare_arxiv_id
+from core.io_utils import atomic_write_text
+
 ARXIV_QUERY = 'cat:astro-ph.he'
 ARXIV_MAX_RESULTS = 500
 ARXIV_TZ = pytz.timezone('US/Eastern')
@@ -44,8 +47,7 @@ _PRE_FALL_2026_HOLIDAYS = frozenset(
 )
 _FULL_FEDERAL_HOLIDAYS_FROM = datetime.date(2026, 10, 1)
 
-# Abs-page metadata extraction patterns (see arxiv.org/abs/<id> markup).
-_ARXIV_ID_RE = re.compile(r'/abs/([^/?#]+?)(?:v\d+)?/?(?:[?#]|$)')
+# abs-page metadata extraction patterns (see arxiv.org/abs/<id> markup)
 _ABS_COMMENTS_RE = re.compile(r'<td class="tablecell comments[^"]*">([^<]+)</td>', re.IGNORECASE)
 _ABS_JREF_RE = re.compile(
     r'<td class="tablecell label">\s*Journal(?:&nbsp;|\s)+reference:\s*</td>\s*'
@@ -125,7 +127,7 @@ def get_arxiv_sync_window(
     return start_time, end_time
 
 
-def _arxiv_holiday_name(day: datetime.date) -> str | None:
+def _get_arxiv_holiday_name(day: datetime.date) -> str | None:
     """Return the arXiv-observed weekday holiday name for ``day``, or ``None``.
 
     Per ``info.arxiv.org/help/availability.html``, arXiv observes weekday US
@@ -153,7 +155,7 @@ def _arxiv_holiday_name(day: datetime.date) -> str | None:
     return name
 
 
-def _deferred_by_holiday(day: datetime.date) -> tuple[datetime.date, str] | None:
+def _find_holiday_deferral(day: datetime.date) -> tuple[datetime.date, str] | None:
     """Return ``(holiday_date, holiday_name)`` if ``day``'s listing was deferred.
 
     Each Mon-Fri listing is prepared on the preceding business day (Friday for
@@ -165,130 +167,21 @@ def _deferred_by_holiday(day: datetime.date) -> tuple[datetime.date, str] | None
     if day.weekday() >= 5:
         return None
     prep_day = day - timedelta(days=3 if day.weekday() == 0 else 1)
-    holiday = _arxiv_holiday_name(prep_day)
+    holiday = _get_arxiv_holiday_name(prep_day)
     return (prep_day, holiday) if holiday else None
 
 
-def _all_weekdays_holiday_deferred(after: datetime.date, through: datetime.date) -> bool:
-    """Return True if ``(after, through]`` has >=1 weekday and all are holiday-deferred."""
+def _are_all_weekdays_holiday_deferred(after: datetime.date, through: datetime.date) -> bool:
+    """Return True if weekdays in ``(after, through]`` are all holiday-deferred."""
     found = False
     cur = after + timedelta(days=1)
     while cur <= through:
         if cur.weekday() < 5:
-            if _deferred_by_holiday(cur) is None:
+            if _find_holiday_deferral(cur) is None:
                 return False
             found = True
         cur += timedelta(days=1)
     return found
-
-
-def describe_empty_window(as_of: datetime.datetime | None = None) -> str:
-    """Explain why the announcement date for ``as_of`` yielded no papers.
-
-    Classifies the announcement day (``as_of`` in ET) as a weekend, a listing
-    deferred by an arXiv holiday on the preceding business day, an ad-hoc
-    skipped listing, or an unexpected weekday miss.
-
-    Args:
-        as_of: Reference timestamp; defaults to ``now`` in the Eastern timezone.
-
-    Returns:
-        A one-line, human-readable reason suitable for UI display.
-    """
-    now_et = as_of.astimezone(ARXIV_TZ) if as_of else datetime.datetime.now(ARXIV_TZ)
-    day = now_et.date()
-    if day.weekday() >= 5:
-        return (
-            f'{day:%A} {day:%Y-%m-%d} has no arXiv listing -- arXiv announces '
-            'Sun-Thu 20:00 ET, so listings are dated Mon-Fri and never Sat/Sun.'
-        )
-    deferred = _deferred_by_holiday(day)
-    if deferred:
-        holiday_day, holiday_name = deferred
-        return (
-            f'arXiv published no listing dated {day:%Y-%m-%d} -- arXiv observed '
-            f'{holiday_name} ({holiday_day:%Y-%m-%d}) and deferred submissions '
-            'to the next announcement.'
-        )
-    if _listing_state(day, _fetch_listings()) == 'skipped':
-        return (
-            f'arXiv published no listing dated {day:%Y-%m-%d}; its submissions were '
-            'announced in the next listing instead.'
-        )
-    return (
-        f'No papers came back for {day:%Y-%m-%d}. That is unexpected for a weekday -- '
-        'arXiv was likely rate-limiting the fetch. Try generating again in a few minutes.'
-    )
-
-
-def _fmt_arxiv_date(dt: datetime.datetime) -> str:
-    """Format an aware datetime as UTC ``YYYYMMDDHHMM`` for arXiv submittedDate query."""
-    return dt.astimezone(pytz.UTC).strftime('%Y%m%d%H%M')
-
-
-def _cache_path(start_t: datetime.datetime, end_t: datetime.datetime) -> str:
-    """Build the per-window cache file path."""
-    key = f'{start_t.strftime("%Y%m%dT%H%M")}_{end_t.strftime("%Y%m%dT%H%M")}'
-    return os.path.join(ARXIV_CACHE_DIR, f'arxiv_{key}.json')
-
-
-def _load_cache(start_t: datetime.datetime, end_t: datetime.datetime) -> list[dict] | None:
-    """Return cached papers for this window, or None if absent/unreadable."""
-    p = _cache_path(start_t, end_t)
-    if not os.path.exists(p):
-        return None
-    try:
-        with open(p, encoding='utf-8') as f:
-            return json.load(f)
-    except (json.JSONDecodeError, OSError):
-        return None
-
-
-def _save_cache(start_t: datetime.datetime, end_t: datetime.datetime, papers: list[dict]) -> None:
-    """Persist papers for this window so same-day re-runs hit the cache."""
-    os.makedirs(ARXIV_CACHE_DIR, exist_ok=True)
-    with open(_cache_path(start_t, end_t), 'w', encoding='utf-8') as f:
-        json.dump(papers, f, ensure_ascii=False, indent=2)
-
-
-def _extract_arxiv_id(url: str) -> str | None:
-    """Extract the bare arXiv id (no version suffix) from an abs URL or entry id."""
-    m = _ARXIV_ID_RE.search(url or '')
-    return m.group(1) if m else None
-
-
-def _parse_abs_submitted(html: str) -> datetime.datetime | None:
-    """Return the v1 (original) submission time from abs-page HTML, or None.
-
-    arXiv renders submission-history timestamps in UTC; the returned datetime
-    is timezone-aware UTC. ``None`` means the timestamp could not be located.
-    """
-    m = _ABS_SUBMITTED_RE.search(html)
-    if not m:
-        return None
-    try:
-        naive = datetime.datetime.strptime(m.group(1), '%a, %d %b %Y %H:%M:%S')
-    except ValueError:
-        return None
-    return pytz.UTC.localize(naive)
-
-
-def _fetch_abs_metadata(
-    arxiv_id: str, timeout: float = 20.0, max_retries: int = 2
-) -> tuple[str, str, str, datetime.datetime | None]:
-    """Scrape (comment, journal_ref, doi, v1_submitted) from arxiv.org/abs/<id>.
-
-    Used to backfill fields missing in the RSS fallback and to recover each
-    paper's submission time (RSS exposes only the announcement date). The
-    arxiv.org/abs host is separate from export.arxiv.org/api and rarely 429s.
-    """
-    html = _fetch_html(f'https://arxiv.org/abs/{arxiv_id}', timeout, max_retries)
-    return (
-        _first_match(_ABS_COMMENTS_RE, html),
-        _first_match(_ABS_JREF_RE, html),
-        _first_match(_ABS_DOI_RE, html),
-        _parse_abs_submitted(html),
-    )
 
 
 def _fetch_html(url: str, timeout: float = 20.0, max_retries: int = 2) -> str:
@@ -303,8 +196,8 @@ def _fetch_html(url: str, timeout: float = 20.0, max_retries: int = 2) -> str:
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return resp.read().decode('utf-8', errors='replace')
-        except _UrllibHTTPError as e:
-            if 400 <= getattr(e, 'code', 0) < 500 or attempt >= max_retries:
+        except _UrllibHTTPError as exc:
+            if 400 <= getattr(exc, 'code', 0) < 500 or attempt >= max_retries:
                 raise
         except (TimeoutError, _UrllibURLError, OSError):
             if attempt >= max_retries:
@@ -313,30 +206,10 @@ def _fetch_html(url: str, timeout: float = 20.0, max_retries: int = 2) -> str:
     return ''
 
 
-def _first_match(regex: re.Pattern, html: str) -> str:
+def _extract_first_match(regex: re.Pattern, html: str) -> str:
     """Return the first capture group of ``regex`` in ``html``, unescaped and stripped."""
-    m = regex.search(html)
-    return _html_unescape(m.group(1)).strip() if m else ''
-
-
-def _parse_abs_paper(html: str, arxiv_id: str) -> dict:
-    """Build a paper dict (same keys as the API path) from abs-page HTML."""
-    versioned = _first_match(_ABS_VERSION_URL_RE, html) or arxiv_id
-    authors_m = _ABS_AUTHORS_RE.search(html)
-    authors = _ANCHOR_TEXT_RE.findall(authors_m.group(1)) if authors_m else []
-    subjects_m = _ABS_SUBJECTS_RE.search(html)
-    categories = _SUBJECT_CODE_RE.findall(subjects_m.group(1)) if subjects_m else []
-    return {
-        'title': ' '.join(_first_match(_ABS_TITLE_RE, html).split()),
-        'authors': ', '.join(_html_unescape(a).strip() for a in authors),
-        'summary': _first_match(_ABS_ABSTRACT_RE, html),
-        'url': f'http://arxiv.org/abs/{versioned}',
-        'pdf_url': f'https://arxiv.org/pdf/{versioned}',
-        'categories': categories,
-        'comment': _first_match(_ABS_COMMENTS_RE, html),
-        'journal_ref': _first_match(_ABS_JREF_RE, html),
-        'doi': _first_match(_ABS_DOI_RE, html),
-    }
+    match = regex.search(html)
+    return _html_unescape(match.group(1)).strip() if match else ''
 
 
 def _parse_listing(html: str) -> dict[datetime.date, list[str]]:
@@ -363,8 +236,8 @@ def _fetch_listings() -> dict[datetime.date, list[str]] | None:
         return _listing_memo['listings']
     try:
         listings = _parse_listing(_fetch_html(ARXIV_LISTING_URL))
-    except Exception as e:
-        print(f'⚠️  pastweek listing fetch failed: {e}')
+    except Exception as exc:
+        print(f'⚠️  pastweek listing fetch failed: {exc}')
         return None
     if not listings:
         print('⚠️  pastweek listing had no announcement headings; ignoring it.')
@@ -373,7 +246,7 @@ def _fetch_listings() -> dict[datetime.date, list[str]] | None:
     return listings
 
 
-def _listing_state(day: datetime.date, listings: dict | None) -> str:
+def _classify_listing_state(day: datetime.date, listings: dict | None) -> str:
     """Classify ``day`` against the pastweek page.
 
     Returns ``'listed'`` (an announcement dated ``day`` exists), ``'pending'``
@@ -388,7 +261,7 @@ def _listing_state(day: datetime.date, listings: dict | None) -> str:
         return 'listed'
     latest = max(listings)
     if day > latest:
-        if _all_weekdays_holiday_deferred(latest, day):
+        if _are_all_weekdays_holiday_deferred(latest, day):
             return 'skipped'
         return 'pending'
     if day > min(listings):
@@ -396,7 +269,129 @@ def _listing_state(day: datetime.date, listings: dict | None) -> str:
     return 'unknown'
 
 
-def _listing_cache_path(day: datetime.date) -> str:
+def describe_empty_window(as_of: datetime.datetime | None = None) -> str:
+    """Explain why the announcement date for ``as_of`` yielded no papers.
+
+    Classifies the announcement day (``as_of`` in ET) as a weekend, a listing
+    deferred by an arXiv holiday on the preceding business day, an ad-hoc
+    skipped listing, or an unexpected weekday miss.
+
+    Args:
+        as_of: Reference timestamp; defaults to ``now`` in the Eastern timezone.
+
+    Returns:
+        A one-line, human-readable reason suitable for UI display.
+    """
+    now_et = as_of.astimezone(ARXIV_TZ) if as_of else datetime.datetime.now(ARXIV_TZ)
+    day = now_et.date()
+    if day.weekday() >= 5:
+        return (
+            f'{day:%A} {day:%Y-%m-%d} has no arXiv listing -- arXiv announces '
+            'Sun-Thu 20:00 ET, so listings are dated Mon-Fri and never Sat/Sun.'
+        )
+    deferred = _find_holiday_deferral(day)
+    if deferred:
+        holiday_day, holiday_name = deferred
+        return (
+            f'arXiv published no listing dated {day:%Y-%m-%d} -- arXiv observed '
+            f'{holiday_name} ({holiday_day:%Y-%m-%d}) and deferred submissions '
+            'to the next announcement.'
+        )
+    if _classify_listing_state(day, _fetch_listings()) == 'skipped':
+        return (
+            f'arXiv published no listing dated {day:%Y-%m-%d}; its submissions were '
+            'announced in the next listing instead.'
+        )
+    return (
+        f'No papers came back for {day:%Y-%m-%d}. That is unexpected for a weekday -- '
+        'arXiv was likely rate-limiting the fetch. Try generating again in a few minutes.'
+    )
+
+
+def _fmt_arxiv_date(dt: datetime.datetime) -> str:
+    """Format an aware datetime as UTC ``YYYYMMDDHHMM`` for arXiv submittedDate query."""
+    return dt.astimezone(pytz.UTC).strftime('%Y%m%d%H%M')
+
+
+def _build_cache_path(start_t: datetime.datetime, end_t: datetime.datetime) -> str:
+    """Build the per-window cache file path."""
+    key = f'{start_t.strftime("%Y%m%dT%H%M")}_{end_t.strftime("%Y%m%dT%H%M")}'
+    return os.path.join(ARXIV_CACHE_DIR, f'arxiv_{key}.json')
+
+
+def _load_cache(start_t: datetime.datetime, end_t: datetime.datetime) -> list[dict] | None:
+    """Return cached papers for this window, or None if absent/unreadable."""
+    cache_path = _build_cache_path(start_t, end_t)
+    if not os.path.exists(cache_path):
+        return None
+    try:
+        with open(cache_path, encoding='utf-8') as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
+def _save_cache(start_t: datetime.datetime, end_t: datetime.datetime, papers: list[dict]) -> None:
+    """Persist papers for this window so same-day re-runs hit the cache."""
+    payload = json.dumps(papers, ensure_ascii=False, indent=2)
+    atomic_write_text(_build_cache_path(start_t, end_t), payload)
+
+
+def _parse_abs_submitted(html: str) -> datetime.datetime | None:
+    """Return the v1 (original) submission time from abs-page HTML, or None.
+
+    arXiv renders submission-history timestamps in UTC; the returned datetime
+    is timezone-aware UTC. ``None`` means the timestamp could not be located.
+    """
+    match = _ABS_SUBMITTED_RE.search(html)
+    if not match:
+        return None
+    try:
+        naive = datetime.datetime.strptime(match.group(1), '%a, %d %b %Y %H:%M:%S')
+    except ValueError:
+        return None
+    return pytz.UTC.localize(naive)
+
+
+def _fetch_abs_metadata(
+    arxiv_id: str, timeout: float = 20.0, max_retries: int = 2
+) -> tuple[str, str, str, datetime.datetime | None]:
+    """Scrape (comment, journal_ref, doi, v1_submitted) from arxiv.org/abs/<id>.
+
+    Used to backfill fields missing in the RSS fallback and to recover each
+    paper's submission time (RSS exposes only the announcement date). The
+    arxiv.org/abs host is separate from export.arxiv.org/api and rarely 429s.
+    """
+    html = _fetch_html(f'https://arxiv.org/abs/{arxiv_id}', timeout, max_retries)
+    return (
+        _extract_first_match(_ABS_COMMENTS_RE, html),
+        _extract_first_match(_ABS_JREF_RE, html),
+        _extract_first_match(_ABS_DOI_RE, html),
+        _parse_abs_submitted(html),
+    )
+
+
+def _parse_abs_paper(html: str, arxiv_id: str) -> dict:
+    """Build a paper dict (same keys as the API path) from abs-page HTML."""
+    versioned = _extract_first_match(_ABS_VERSION_URL_RE, html) or arxiv_id
+    authors_m = _ABS_AUTHORS_RE.search(html)
+    authors = _ANCHOR_TEXT_RE.findall(authors_m.group(1)) if authors_m else []
+    subjects_m = _ABS_SUBJECTS_RE.search(html)
+    categories = _SUBJECT_CODE_RE.findall(subjects_m.group(1)) if subjects_m else []
+    return {
+        'title': ' '.join(_extract_first_match(_ABS_TITLE_RE, html).split()),
+        'authors': ', '.join(_html_unescape(author).strip() for author in authors),
+        'summary': _extract_first_match(_ABS_ABSTRACT_RE, html),
+        'url': f'http://arxiv.org/abs/{versioned}',
+        'pdf_url': f'https://arxiv.org/pdf/{versioned}',
+        'categories': categories,
+        'comment': _extract_first_match(_ABS_COMMENTS_RE, html),
+        'journal_ref': _extract_first_match(_ABS_JREF_RE, html),
+        'doi': _extract_first_match(_ABS_DOI_RE, html),
+    }
+
+
+def _build_listing_cache_path(day: datetime.date) -> str:
     """Build the per-announcement cache file path."""
     return os.path.join(ARXIV_CACHE_DIR, f'arxiv_listing_{day:%Y%m%d}.json')
 
@@ -409,24 +404,28 @@ def _fetch_via_listing(
     Raises ``RuntimeError`` if any abs page fails, so a partial announcement is
     never returned (and therefore never cached).
     """
-    print(f'📰 Listing dated {day} has {len(arxiv_ids)} papers; fetching abs pages…')
+    print(f'📰 Listing dated {day} has {len(arxiv_ids)} papers; fetching abs pages...')
 
     def fetch_one(arxiv_id: str) -> dict | None:
         try:
             return _parse_abs_paper(_fetch_html(f'https://arxiv.org/abs/{arxiv_id}'), arxiv_id)
-        except Exception as e:
-            print(f'  ⚠️  abs-page fetch failed for {arxiv_id}: {e}')
+        except Exception as exc:
+            print(f'  ⚠️  abs-page fetch failed for {arxiv_id}: {exc}')
             return None
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
-        papers = list(ex.map(fetch_one, arxiv_ids))
-    missing = [i for i, p in zip(arxiv_ids, papers, strict=True) if p is None or not p['title']]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+        papers = list(executor.map(fetch_one, arxiv_ids))
+    missing = [
+        arxiv_id
+        for arxiv_id, paper in zip(arxiv_ids, papers, strict=True)
+        if paper is None or not paper['title']
+    ]
     if missing:
         raise RuntimeError(
             f'{len(missing)} of {len(arxiv_ids)} abs pages for the {day} listing failed '
             f'({", ".join(missing[:5])}); retry in a few minutes.'
         )
-    return [p for p in papers if p is not None]
+    return [paper for paper in papers if paper is not None]
 
 
 def _enrich_papers(papers: list[dict], max_workers: int = 5) -> None:
@@ -436,37 +435,42 @@ def _enrich_papers(papers: list[dict], max_workers: int = 5) -> None:
     """
 
     def enrich_one(paper: dict) -> None:
-        arxiv_id = _extract_arxiv_id(paper.get('url', ''))
+        arxiv_id = extract_bare_arxiv_id(paper.get('url', ''))
         if not arxiv_id:
             return
         try:
-            c, j, d, submitted = _fetch_abs_metadata(arxiv_id)
-        except Exception as e:
-            print(f'  ⚠️  abs-page fetch failed for {arxiv_id}: {e}')
+            comment, journal_ref, doi, submitted = _fetch_abs_metadata(arxiv_id)
+        except Exception as exc:
+            print(f'  ⚠️  abs-page fetch failed for {arxiv_id}: {exc}')
             return
-        paper['comment'] = c
-        paper['journal_ref'] = j
-        paper['doi'] = d
+        paper['comment'] = comment
+        paper['journal_ref'] = journal_ref
+        paper['doi'] = doi
         paper['_submitted_dt'] = submitted
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
-        list(ex.map(enrich_one, papers))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+        list(executor.map(enrich_one, papers))
+
+
+def get_cooldown_remaining() -> int:
+    """Return remaining arXiv API 429 cooldown seconds, or ``0`` if inactive."""
+    try:
+        with open(ARXIV_COOLDOWN_PATH, encoding='utf-8') as f:
+            until = float(f.read().strip())
+        return max(0, int(until - time.time()))
+    except (FileNotFoundError, ValueError, OSError):
+        return 0
 
 
 def _is_in_cooldown() -> bool:
-    """True if a recent 429 marked the api as off-limits for now."""
-    try:
-        return time.time() < float(open(ARXIV_COOLDOWN_PATH).read().strip())
-    except (FileNotFoundError, ValueError, OSError):
-        return False
+    """Return True if a recent 429 marked the arXiv API as off-limits."""
+    return get_cooldown_remaining() > 0
 
 
 def _mark_cooldown() -> None:
-    """Record that the api is off-limits until now + ARXIV_COOLDOWN_SECONDS."""
-    os.makedirs(ARXIV_CACHE_DIR, exist_ok=True)
+    """Record that the arXiv API is off-limits until now + ARXIV_COOLDOWN_SECONDS."""
     until = time.time() + ARXIV_COOLDOWN_SECONDS
-    with open(ARXIV_COOLDOWN_PATH, 'w') as f:
-        f.write(str(until))
+    atomic_write_text(ARXIV_COOLDOWN_PATH, str(until))
 
 
 def _fetch_via_api(start_t: datetime.datetime, end_t: datetime.datetime) -> list[dict]:
@@ -491,23 +495,41 @@ def _fetch_via_api(start_t: datetime.datetime, end_t: datetime.datetime) -> list
     )
 
     papers = []
-    for r in arxiv_client.results(search):
-        pub_et = r.published.astimezone(ARXIV_TZ)
+    for result in arxiv_client.results(search):
+        pub_et = result.published.astimezone(ARXIV_TZ)
         if start_t <= pub_et < end_t:
             papers.append(
                 {
-                    'title': r.title,
-                    'authors': ', '.join(a.name for a in r.authors),
-                    'summary': r.summary,
-                    'url': r.entry_id,
-                    'pdf_url': r.pdf_url,
-                    'categories': r.categories,
-                    'comment': r.comment or '',
-                    'journal_ref': r.journal_ref or '',
-                    'doi': r.doi or '',
+                    'title': result.title,
+                    'authors': ', '.join(author.name for author in result.authors),
+                    'summary': result.summary,
+                    'url': result.entry_id,
+                    'pdf_url': result.pdf_url,
+                    'categories': result.categories,
+                    'comment': result.comment or '',
+                    'journal_ref': result.journal_ref or '',
+                    'doi': result.doi or '',
                 }
             )
     return papers
+
+
+def _filter_to_window(
+    papers: list[dict], start_t: datetime.datetime, end_t: datetime.datetime
+) -> list[dict]:
+    """Keep papers whose v1 submission time lies in ``[start_t, end_t)``.
+
+    Inspects the transient ``_submitted_dt`` stashed by enrichment but leaves
+    it on the kept dicts so the caller can distinguish papers with a real
+    timestamp from fail-open passes (where enrichment failed). A paper with
+    no recovered timestamp is kept (fail-open).
+    """
+    kept = []
+    for paper in papers:
+        submitted = paper.get('_submitted_dt')
+        if submitted is None or start_t <= submitted < end_t:
+            kept.append(paper)
+    return kept
 
 
 def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list[dict]:
@@ -545,11 +567,13 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
         if not pdf_url and '/abs/' in link:
             pdf_url = link.replace('/abs/', '/pdf/')
 
-        # New RSS format puts authors as a comma-separated string in
+        # new RSS format puts authors as a comma-separated string in
         # ``dc:creator``; feedparser surfaces it as ``entry.author`` or
-        # populates ``entry.authors`` with one entry containing the joined name.
+        # populates ``entry.authors`` with one entry containing the joined name
         if entry.get('authors'):
-            authors = ', '.join(a.get('name', '') for a in entry.authors if a.get('name'))
+            authors = ', '.join(
+                author.get('name', '') for author in entry.authors if author.get('name')
+            )
         else:
             authors = entry.get('author', '')
 
@@ -560,7 +584,7 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
                 'summary': entry.get('summary', ''),
                 'url': link,
                 'pdf_url': pdf_url,
-                'categories': [t['term'] for t in entry.get('tags', []) if t.get('term')],
+                'categories': [tag['term'] for tag in entry.get('tags', []) if tag.get('term')],
                 'comment': '',
                 'journal_ref': '',
                 'doi': '',
@@ -568,16 +592,15 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
         )
 
     if papers:
-        print(f'🌐 Enriching {len(papers)} papers from abs pages…')
+        print(f'🌐 Enriching {len(papers)} papers from abs pages...')
         _enrich_papers(papers)
         papers = _filter_to_window(papers, start_t, end_t)
         print(f'🪟 {len(papers)} of the announcement fall within the sync window.')
 
-    if papers and not any(p.get('_submitted_dt') is not None for p in papers):
-        # Every kept paper passed the filter via fail-open (abs-page enrichment
+    if papers and not any(paper.get('_submitted_dt') is not None for paper in papers):
+        # every kept paper passed the filter via fail-open (abs-page enrichment
         # failed for all of them), so we cannot trust that any of them actually
-        # fall in the window. Treat as empty so the caller skips caching and
-        # the report file, letting the next scheduled retry re-fetch.
+        # fall in the window
         print(
             '⚠️  All RSS papers came through fail-open (abs-page enrichment '
             'failed for every one); discarding result so the next retry can re-fetch.'
@@ -587,24 +610,6 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
     for paper in papers:
         paper.pop('_submitted_dt', None)
     return papers
-
-
-def _filter_to_window(
-    papers: list[dict], start_t: datetime.datetime, end_t: datetime.datetime
-) -> list[dict]:
-    """Keep papers whose v1 submission time lies in ``[start_t, end_t)``.
-
-    Inspects the transient ``_submitted_dt`` stashed by enrichment but leaves
-    it on the kept dicts so the caller can distinguish papers with a real
-    timestamp from fail-open passes (where enrichment failed). A paper with
-    no recovered timestamp is kept (fail-open).
-    """
-    kept = []
-    for paper in papers:
-        submitted = paper.get('_submitted_dt')
-        if submitted is None or start_t <= submitted < end_t:
-            kept.append(paper)
-    return kept
 
 
 def fetch_arxiv_papers(as_of: datetime.datetime | None = None) -> list[dict]:
@@ -639,7 +644,7 @@ def fetch_arxiv_papers(as_of: datetime.datetime | None = None) -> list[dict]:
         return []
 
     day = (as_of.astimezone(ARXIV_TZ) if as_of else datetime.datetime.now(ARXIV_TZ)).date()
-    listing_cache = _listing_cache_path(day)
+    listing_cache = _build_listing_cache_path(day)
     if os.path.exists(listing_cache):
         with open(listing_cache, encoding='utf-8') as f:
             papers = json.load(f)
@@ -647,13 +652,11 @@ def fetch_arxiv_papers(as_of: datetime.datetime | None = None) -> list[dict]:
         return papers
 
     listings = _fetch_listings()
-    state = _listing_state(day, listings)
+    state = _classify_listing_state(day, listings)
     if state == 'listed' and listings:
         papers = _fetch_via_listing(day, listings[day]) if listings[day] else []
         if papers:
-            os.makedirs(ARXIV_CACHE_DIR, exist_ok=True)
-            with open(listing_cache, 'w', encoding='utf-8') as f:
-                json.dump(papers, f, ensure_ascii=False, indent=2)
+            atomic_write_text(listing_cache, json.dumps(papers, ensure_ascii=False, indent=2))
         print(f'✅ Found {len(papers)} papers in the listing dated {day}.')
         return papers
     if state == 'pending' and listings:
@@ -677,8 +680,7 @@ def fetch_arxiv_papers(as_of: datetime.datetime | None = None) -> list[dict]:
         print('⏭️  Skipping api (recent 429 cooldown active); going straight to RSS.')
         papers = _fetch_via_rss(start_t, end_t)
     elif _is_in_cooldown() and not window_is_recent:
-        # Historical windows have no RSS fallback, but we still respect the
-        # cooldown so repeat clicks don't hammer arXiv while it's throttling us.
+        # historical windows have no RSS fallback, but still respect the cooldown
         raise RuntimeError(
             f'arXiv API cooldown active (set after a recent HTTP 429); '
             f'retry in up to {ARXIV_COOLDOWN_SECONDS // 60} min.'
@@ -686,20 +688,19 @@ def fetch_arxiv_papers(as_of: datetime.datetime | None = None) -> list[dict]:
     else:
         try:
             papers = _fetch_via_api(start_t, end_t)
-        except (arxiv.HTTPError, _UrllibHTTPError) as e:
-            status = getattr(e, 'status', None) or getattr(e, 'code', None)
+        except (arxiv.HTTPError, _UrllibHTTPError) as exc:
+            status = getattr(exc, 'status', None) or getattr(exc, 'code', None)
             if status != 429:
                 raise
             _mark_cooldown()
             print(f'⚠️  api returned 429; cooldown set for {ARXIV_COOLDOWN_SECONDS // 60} min.')
             if not window_is_recent:
-                # No RSS fallback available for historical windows -- propagate.
                 raise
             papers = _fetch_via_rss(start_t, end_t)
 
-    papers.sort(key=lambda p: _extract_arxiv_id(p.get('url', '')) or '', reverse=True)
-    # Never cache an empty result: a degraded RSS fallback during a 429 can
-    # return [] and would otherwise mask the real window data on later runs.
+    papers.sort(key=lambda paper: extract_bare_arxiv_id(paper.get('url', '')) or '', reverse=True)
+    # never cache an empty result: a degraded RSS fallback during a 429 can
+    # return [] and would otherwise mask the real window data on later runs
     if papers:
         _save_cache(start_t, end_t, papers)
     print(f'✅ Found {len(papers)} papers within the sync window.')

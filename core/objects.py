@@ -41,7 +41,7 @@ _NAMED_RE = re.compile(
 )
 
 
-def canonical_object_token(name: str) -> str:
+def normalize_object_token(name: str) -> str:
     """Normalize a source designation into an ASCII identifier token.
 
     Args:
@@ -80,13 +80,13 @@ def extract_objects(text: str, max_items: int = 8) -> list[str]:
     found: list[tuple[int, str]] = []
     for pattern, template in _PREFIX_RULES:
         for match in pattern.finditer(text):
-            val = match.group(1)
+            designation = match.group(1)
             if template.startswith(('GRB ', 'FRB ', 'IceCube-')):
-                val = val.upper()
+                designation = designation.upper()
             elif template.startswith(('SN ', 'AT ')):
-                digits, letters = val[:4], val[4:]
-                val = digits + (letters.upper() if len(letters) == 1 else letters.lower())
-            found.append((match.start(), template.format(val)))
+                digits, letters = designation[:4], designation[4:]
+                designation = digits + (letters.upper() if len(letters) == 1 else letters.lower())
+            found.append((match.start(), template.format(designation)))
 
     for match in _CATALOG_RE.finditer(text):
         found.append((match.start(), f'{match.group(1)} {match.group(2)}'))
@@ -98,7 +98,7 @@ def extract_objects(text: str, max_items: int = 8) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
     for _, name in found:
-        tok = canonical_object_token(name)
+        tok = normalize_object_token(name)
         if not tok or tok in seen:
             continue
         seen.add(tok)

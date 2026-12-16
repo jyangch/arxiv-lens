@@ -11,20 +11,21 @@ import time
 
 from core import config
 from core.fragments import (
-    bare_arxiv_id,
-    display_arxiv_id,
+    extract_bare_arxiv_id,
+    extract_display_arxiv_id,
     extract_fragment_from_report_html,
     load_fragment,
     migrate_fragment_topics,
     parse_fragment,
     save_fragment,
 )
+from core.io_utils import REPORT_FILENAME_PREFIX, REPORT_FILENAME_RE, parse_json_list
 from core.objects import extract_objects
 from core.pub_status import classify_pub_status, is_report_number, normalize_status_label
+from core.topics import TOPIC_BY_SLUG
 
 _LISTING_CACHE_RE = re.compile(r'^arxiv_listing_(\d{8})\.json$')
 _WINDOW_CACHE_RE = re.compile(r'^arxiv_\d{8}T\d{4}_(\d{8})T\d{4}\.json$')
-_REPORT_FILE_RE = re.compile(r'arXiv_astro_ph_HE_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
 _FRAG_FILE_RE = re.compile(r'^(\d{4}-\d{2}-\d{2})\.html$')
 _VERSION_RE = re.compile(r'v(\d+)$', re.IGNORECASE)
 
@@ -85,7 +86,7 @@ CREATE INDEX IF NOT EXISTS idx_citations_count ON citations(citation_count DESC)
 """
 
 
-def default_db_path() -> str:
+def get_default_db_path() -> str:
     """Return the resolved SQLite corpus path under ``ARXIV_DATA_DIR``."""
     return os.path.join(config.ARXIV_DATA_DIR, 'papers.db')
 
@@ -99,7 +100,7 @@ def connect(db_path: str | None = None) -> sqlite3.Connection:
     Returns:
         Configured ``sqlite3.Connection`` with ``sqlite3.Row`` row factory.
     """
-    resolved = db_path or default_db_path()
+    resolved = db_path or get_default_db_path()
     os.makedirs(os.path.dirname(resolved) or '.', exist_ok=True)
     conn = sqlite3.connect(resolved, timeout=30.0)
     conn.row_factory = sqlite3.Row
@@ -128,8 +129,8 @@ def infer_listing_date_from_cache_filename(filename: str) -> str | None:
     base = os.path.basename(filename)
     m_list = _LISTING_CACHE_RE.match(base)
     if m_list:
-        d = datetime.datetime.strptime(m_list.group(1), '%Y%m%d').date()
-        return d.isoformat()
+        day = datetime.datetime.strptime(m_list.group(1), '%Y%m%d').date()
+        return day.isoformat()
     m_win = _WINDOW_CACHE_RE.match(base)
     if m_win:
         end_d = datetime.datetime.strptime(m_win.group(1), '%Y%m%d').date()
@@ -154,10 +155,10 @@ def _upsert_raw_with_conn(
         if not isinstance(paper, dict):
             continue
         url = str(paper.get('url') or '').strip()
-        pid = bare_arxiv_id(url) or bare_arxiv_id(str(paper.get('pdf_url') or ''))
+        pid = extract_bare_arxiv_id(url) or extract_bare_arxiv_id(str(paper.get('pdf_url') or ''))
         if not pid:
             continue
-        disp_id = display_arxiv_id(url) or pid
+        disp_id = extract_display_arxiv_id(url) or pid
         version = _parse_version(disp_id)
         title = str(paper.get('title') or '').strip()
         authors = str(paper.get('authors') or '').strip()
@@ -549,12 +550,12 @@ def bootstrap_corpus(
                     cache_files += 1
 
         seen_dates: set[str] = set()
-        report_pattern = os.path.join(reports_dir, 'arXiv_astro_ph_HE_daily_report_*.html')
+        report_pattern = os.path.join(reports_dir, f'{REPORT_FILENAME_PREFIX}*.html')
         for path in sorted(glob.glob(report_pattern)):
-            m = _REPORT_FILE_RE.search(os.path.basename(path))
-            if not m:
+            match = REPORT_FILENAME_RE.search(os.path.basename(path))
+            if not match:
                 continue
-            date_str = m.group(1)
+            date_str = match.group(1)
             seen_dates.add(date_str)
             loaded = load_fragment(date_str, reports_dir)
             if loaded is not None:
@@ -612,8 +613,15 @@ def ensure_bootstrapped(
         bootstrap_corpus(reports_dir=reports_dir, db_path=db_path)
 
 
-def corpus_stats(db_path: str | None = None) -> dict:
-    """Compute summary statistics over the indexed paper corpus."""
+def get_corpus_stats(db_path: str | None = None) -> dict:
+    """Compute summary statistics over the indexed paper corpus.
+
+    Args:
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        Summary dictionary of paper counts, date bounds, topics, and methods.
+    """
     ensure_bootstrapped(db_path=db_path)
     with closing(connect(db_path)) as conn:
         agg = conn.execute(
@@ -628,7 +636,8 @@ def corpus_stats(db_path: str | None = None) -> dict:
             """
         ).fetchone()
         method_rows = conn.execute(
-            'SELECT method_tag, COUNT(*) AS c FROM papers WHERE method_tag != "" GROUP BY method_tag ORDER BY c DESC'
+            'SELECT method_tag, COUNT(*) AS cnt FROM papers WHERE method_tag != "" '
+            'GROUP BY method_tag ORDER BY cnt DESC'
         ).fetchall()
         slug_rows = conn.execute(
             'SELECT topic_slugs_json FROM papers WHERE topic_slugs_json != "[]"'
@@ -636,11 +645,7 @@ def corpus_stats(db_path: str | None = None) -> dict:
 
     topic_counts: dict[str, int] = {}
     for row in slug_rows:
-        try:
-            slugs = json.loads(row['topic_slugs_json'])
-        except json.JSONDecodeError:
-            continue
-        for slug in slugs:
+        for slug in parse_json_list(row['topic_slugs_json']):
             topic_counts[slug] = topic_counts.get(slug, 0) + 1
 
     return {
@@ -650,19 +655,137 @@ def corpus_stats(db_path: str | None = None) -> dict:
         'max_date': agg['max_date'] or '',
         'report_days': int(agg['report_days'] or 0),
         'topic_counts': dict(sorted(topic_counts.items(), key=lambda kv: kv[1], reverse=True)),
-        'method_counts': {r['method_tag']: int(r['c']) for r in method_rows},
+        'method_counts': {row['method_tag']: int(row['cnt']) for row in method_rows},
     }
+
+
+def _read_col_str(row, key: str) -> str:
+    try:
+        return str(row[key] or '')
+    except (KeyError, IndexError):
+        return ''
+
+
+def row_to_card(row, cite_info: dict | None = None) -> dict:
+    """Convert a SQLite ``papers`` row into a template-ready card dictionary.
+
+    Args:
+        row: ``sqlite3.Row`` or mapping containing ``papers`` table columns.
+        cite_info: Optional pre-fetched citation metadata mapping for the row.
+
+    Returns:
+        Normalized paper card dictionary shared by search, rollups, and citations.
+    """
+    from core.citations import build_scix_abs_url
+
+    slugs = parse_json_list(row['topic_slugs_json'])
+    topics = parse_json_list(row['topics_json'])
+    objects = parse_json_list(row['objects_json'])
+    topic_chips = []
+    for slug in slugs:
+        spec = TOPIC_BY_SLUG.get(slug)
+        if spec:
+            topic_chips.append(
+                {
+                    'slug': spec.slug,
+                    'short': spec.short,
+                    'label': spec.label,
+                    'label_en': spec.label_en,
+                }
+            )
+    disp_id = row['arxiv_id'] or row['pid']
+    report_date = row['report_date'] or ''
+    has_report = bool(row['has_report'])
+    number = int(row['number'] or 0)
+    report_href = f'/r/{report_date}#p{number}' if has_report and report_date and number else ''
+    return {
+        'pid': row['pid'],
+        'arxiv_id': disp_id,
+        'title': row['title'] or '',
+        'title_zh': row['title_zh'] or '',
+        'authors': row['authors'] or '',
+        'summary': row['summary'] or '',
+        'question_zh': row['question_zh'] or '',
+        'question_en': _read_col_str(row, 'question_en'),
+        'method_zh': row['method_zh'] or '',
+        'method_en': _read_col_str(row, 'method_en'),
+        'method_tag': row['method_tag'] or '',
+        'result_zh': row['result_zh'] or '',
+        'result_en': _read_col_str(row, 'result_en'),
+        'caveat_zh': row['caveat_zh'] or '',
+        'caveat_en': _read_col_str(row, 'caveat_en'),
+        'topics': topics,
+        'topic_slugs': slugs,
+        'topic_chips': topic_chips,
+        'objects': objects,
+        'categories': row['categories'] or '',
+        'pub_status': row['pub_status'] or 'submitted',
+        'status_label': normalize_status_label(row['status_label'] or ''),
+        'is_highlight': bool(row['is_highlight']),
+        'highlight_zh': row['highlight_zh'] or '',
+        'highlight_en': _read_col_str(row, 'highlight_en'),
+        'url': row['url'] or f'https://arxiv.org/abs/{disp_id}',
+        'pdf_url': row['pdf_url'] or f'https://arxiv.org/pdf/{disp_id}',
+        'report_date': report_date,
+        'number': number,
+        'has_report': has_report,
+        'report_href': report_href,
+        'scix_url': cite_info['scix_url'] if cite_info else build_scix_abs_url(row['pid'], ''),
+        'citation_count': cite_info['citation_count'] if cite_info else None,
+        'read_count': cite_info['read_count'] if cite_info else 0,
+        'bibcode': cite_info['bibcode'] if cite_info else '',
+        'cite_source': cite_info['source'] if cite_info else '',
+    }
+
+
+def enrich_cards_with_citations(cards: list[dict], db_path: str | None = None) -> list[dict]:
+    """Attach cached citation metadata and SciX URLs to rendered card dicts.
+
+    Args:
+        cards: List of card dictionaries (mutated in place and returned).
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        The input ``cards`` list with citation fields populated.
+    """
+    from core.citations import get_citation_map
+
+    pids = [card['pid'] for card in cards if card.get('pid')]
+    if not pids:
+        return cards
+    cite_map = get_citation_map(pids, db_path=db_path)
+    if not cite_map:
+        return cards
+    for card in cards:
+        pid = card.get('pid') or ''
+        info = cite_map.get(pid)
+        if not info:
+            continue
+        card['scix_url'] = info['scix_url']
+        card['citation_count'] = info['citation_count']
+        card['read_count'] = info['read_count']
+        card['bibcode'] = info['bibcode']
+        card['cite_source'] = info['source']
+    return cards
 
 
 def get_status_map(
     pids: list[str],
     db_path: str | None = None,
 ) -> dict[str, tuple[str, str]]:
-    """Return ``{pid: (pub_status, status_label)}`` for requested arXiv IDs."""
-    clean_pids = [p for p in dict.fromkeys(pids) if p]
+    """Return ``{pid: (pub_status, status_label)}`` for requested arXiv IDs.
+
+    Args:
+        pids: Bare arXiv identifiers to look up.
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        Mapping from bare arXiv ID to ``(pub_status, status_label)``.
+    """
+    clean_pids = [pid for pid in dict.fromkeys(pids) if pid]
     if not clean_pids:
         return {}
-    path = db_path or default_db_path()
+    path = db_path or get_default_db_path()
     if not os.path.exists(path):
         return {}
     placeholders = ','.join('?' for _ in clean_pids)
@@ -672,65 +795,12 @@ def get_status_map(
             clean_pids,
         ).fetchall()
     return {
-        str(r['pid']): (
-            str(r['pub_status'] or 'submitted'),
-            normalize_status_label(str(r['status_label'] or '')),
+        str(row['pid']): (
+            str(row['pub_status'] or 'submitted'),
+            normalize_status_label(str(row['status_label'] or '')),
         )
-        for r in rows
+        for row in rows
     }
-
-
-def refresh_pub_statuses(db_path: str | None = None) -> dict[str, int]:
-    """Recompute canonical publication status for all rows in SQLite.
-
-    Strips mis-scraped institutional report numbers from ``journal_ref``,
-    reclassifies every paper with arXiv metadata via ``classify_pub_status``,
-    and normalizes legacy cacheless labels.
-
-    Args:
-        db_path: Optional SQLite corpus path override.
-
-    Returns:
-        Dict with ``total``, ``updated``, and ``report_refs_cleared`` counts.
-    """
-    path = db_path or default_db_path()
-    updated = 0
-    cleared = 0
-    with closing(connect(path)) as conn:
-        rows = conn.execute(
-            'SELECT pid, comment, journal_ref, doi, pub_status, status_label FROM papers'
-        ).fetchall()
-        now_ts = time.time()
-        with conn:
-            for r in rows:
-                cmt = str(r['comment'] or '').strip()
-                raw_jref = str(r['journal_ref'] or '').strip()
-                doi_s = str(r['doi'] or '').strip()
-                if raw_jref and is_report_number(raw_jref):
-                    clean_jref = ''
-                    cleared += 1
-                else:
-                    clean_jref = raw_jref
-
-                if cmt or clean_jref or doi_s or raw_jref:
-                    raw_st, new_label = classify_pub_status(cmt, clean_jref, doi_s)
-                    new_status = 'submitted' if raw_st == 'preprint' else raw_st
-                else:
-                    new_status = str(r['pub_status'] or 'submitted')
-                    new_label = normalize_status_label(str(r['status_label'] or ''))
-
-                if (
-                    clean_jref != raw_jref
-                    or new_status != (r['pub_status'] or '')
-                    or new_label != (r['status_label'] or '')
-                ):
-                    conn.execute(
-                        'UPDATE papers SET journal_ref = ?, pub_status = ?, '
-                        'status_label = ?, updated_ts = ? WHERE pid = ?',
-                        (clean_jref, new_status, new_label, now_ts, r['pid']),
-                    )
-                    updated += 1
-    return {'total': len(rows), 'updated': updated, 'report_refs_cleared': cleared}
 
 
 def migrate_all_fragments(
@@ -742,6 +812,14 @@ def migrate_all_fragments(
     Updates ``fragments/<date>.html`` in place without calling an LLM, refreshes
     ``topics_json`` and ``topic_slugs_json`` in SQLite, and returns summary
     counts.
+
+    Args:
+        reports_dir: Directory containing daily reports and fragments.
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        Count dict with ``fragments_migrated``, ``fragments_changed``, and
+        ``papers_updated``.
     """
     ensure_bootstrapped(db_path=db_path, reports_dir=reports_dir)
 
@@ -751,14 +829,14 @@ def migrate_all_fragments(
 
     with closing(connect(db_path)) as conn:
         meta_rows = conn.execute('SELECT pid, title, summary, categories FROM papers').fetchall()
-        paper_meta_by_pid = {r['pid']: dict(r) for r in meta_rows}
+        paper_meta_by_pid = {row['pid']: dict(row) for row in meta_rows}
 
-        report_pattern = os.path.join(reports_dir, 'arXiv_astro_ph_HE_daily_report_*.html')
+        report_pattern = os.path.join(reports_dir, f'{REPORT_FILENAME_PREFIX}*.html')
         for path in sorted(glob.glob(report_pattern)):
-            m = _REPORT_FILE_RE.search(os.path.basename(path))
-            if not m:
+            match = REPORT_FILENAME_RE.search(os.path.basename(path))
+            if not match:
                 continue
-            date_str = m.group(1)
+            date_str = match.group(1)
             if load_fragment(date_str, reports_dir) is not None:
                 continue
             try:

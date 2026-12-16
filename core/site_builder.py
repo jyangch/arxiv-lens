@@ -1,39 +1,44 @@
 """Privacy-safe static site exporter sharing Jinja2 templates and static JS/CSS."""
 
-from contextlib import closing, suppress
-import datetime
+from contextlib import closing
 import glob
 from html import unescape as _html_unescape
 import json
 import os
-from pathlib import Path
 import re
 from urllib.parse import quote, unquote_plus
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from core import config, rollups
-from core.citations import get_citation_map
-from core.corpus import connect, default_db_path, ensure_bootstrapped
+from core.citations import build_scix_abs_url, get_citation_map
+from core.config import STARRED_REPORT
+from core.corpus import connect, ensure_bootstrapped
 from core.fragments import (
     extract_fragment_from_report_html,
     iter_paper_item_spans,
     load_fragment,
     parse_fragment,
 )
-from core.pub_status import normalize_status_label
-from core.render import (
-    STARRED_REPORT,
-    _write_starred_html,
-    render_report_html,
+from core.io_utils import (
+    REPORT_FILENAME_PREFIX,
+    REPORT_FILENAME_RE,
+    atomic_write_text,
+    build_report_filename,
+    build_report_path,
+    parse_json_list,
+    resolve_db_path,
+    safe_inline_json,
 )
-from core.sanity import _parse_json_list
+from core.nav import build_static_nav_meta
+from core.pub_status import normalize_status_label
+from core.render import render_report_html, write_starred_html
 from core.topics import TOPICS
-from core.ui_tokens import FAVICON_SVG, asset_version, brand_icon_svg
+from core.ui_assets import FAVICON_SVG, get_asset_version, render_brand_icon_svg
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
-_STATIC_DIR = _PROJECT_ROOT / 'static'
-_TEMPLATES_DIR = _PROJECT_ROOT / 'templates'
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_STATIC_DIR = os.path.join(_PROJECT_ROOT, 'static')
+_TEMPLATES_DIR = os.path.join(_PROJECT_ROOT, 'templates')
 _SHARED_STATIC_ASSETS = (
     'style.css',
     'ui_shell.js',
@@ -41,13 +46,12 @@ _SHARED_STATIC_ASSETS = (
     'static_spa.js',
 )
 _JINJA_ENV = Environment(
-    loader=FileSystemLoader(str(_TEMPLATES_DIR)),
+    loader=FileSystemLoader(_TEMPLATES_DIR),
     autoescape=select_autoescape(['html', 'xml']),
 )
-_JINJA_ENV.globals['brand_icon_svg'] = brand_icon_svg
-_JINJA_ENV.globals['asset_version'] = asset_version
+_JINJA_ENV.globals['render_brand_icon_svg'] = render_brand_icon_svg
+_JINJA_ENV.globals['get_asset_version'] = get_asset_version
 
-_REPORT_FILE_RE = re.compile(r'arXiv_astro_ph_HE_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
 _HEAD_TAG_RE = re.compile(r'<head[^>]*>', re.IGNORECASE)
 _STATIC_OBJ_LINK_RE = re.compile(
     r'(<a\b[^>]*\bclass="[^"]*\bobj-tag\b[^"]*"[^>]*\bhref=")/search\?q=([^"]+)(")',
@@ -56,24 +60,6 @@ _STATIC_OBJ_LINK_RE = re.compile(
 _STATIC_FLAGS_SCRIPT = (
     '<script>window.__ARXIV_CAN_WRITE__ = false; window.__ARXIV_STATIC_SITE__ = true;</script>'
 )
-
-
-def _write_atomic(path: str, text: str, encoding: str = 'utf-8') -> None:
-    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-    tmp_path = f'{path}.tmp'
-    with open(tmp_path, 'w', encoding=encoding) as f:
-        f.write(text)
-    os.replace(tmp_path, path)
-
-
-def _safe_inline_json(payload: dict) -> str:
-    """Serialize ``payload`` to JSON safe for embedding inside an HTML ``<script>`` tag."""
-    return (
-        json.dumps(payload, ensure_ascii=False)
-        .replace('&', '\\u0026')
-        .replace('<', '\\u003c')
-        .replace('>', '\\u003e')
-    )
 
 
 def _inject_static_flags(html_text: str) -> str:
@@ -86,7 +72,7 @@ def _inject_static_flags(html_text: str) -> str:
 
 
 def _rewrite_static_obj_links(html_text: str) -> str:
-    """Rewrite root-relative ``/search?q=...`` object-tag hrefs for subpath static hosts."""
+    """Rewrite root-relative ``/search?q=...`` object-tag hrefs for subpath hosts."""
 
     def _replace(match: re.Match[str]) -> str:
         raw_query = unquote_plus(_html_unescape(match.group(2)))
@@ -96,23 +82,13 @@ def _rewrite_static_obj_links(html_text: str) -> str:
     return _STATIC_OBJ_LINK_RE.sub(_replace, html_text)
 
 
-def _resolve_db_path(reports_dir: str, db_path: str | None) -> str | None:
-    if db_path:
-        return db_path
-    if os.path.normpath(reports_dir) != 'reports':
-        return os.path.join(reports_dir, '.data', 'papers.db')
-    return default_db_path()
-
-
 def _export_shared_assets(out_dir: str) -> None:
     """Copy shared CSS and JS modules from ``static/`` into the static bundle root."""
     for asset_name in _SHARED_STATIC_ASSETS:
-        src = _STATIC_DIR / asset_name
-        _write_atomic(
-            os.path.join(out_dir, asset_name),
-            src.read_text(encoding='utf-8'),
-            encoding='utf-8',
-        )
+        src_path = os.path.join(_STATIC_DIR, asset_name)
+        with open(src_path, encoding='utf-8') as f:
+            content = f.read()
+        atomic_write_text(os.path.join(out_dir, asset_name), content, encoding='utf-8')
 
 
 def _export_daily_reports(
@@ -123,18 +99,18 @@ def _export_daily_reports(
     dates_set: set[str] = set()
     frag_dir = os.path.join(reports_dir, 'fragments')
     if os.path.isdir(frag_dir):
-        for p in glob.glob(os.path.join(frag_dir, '*.html')):
-            base = os.path.basename(p)
+        for path in glob.glob(os.path.join(frag_dir, '*.html')):
+            base = os.path.basename(path)
             if base.endswith('.meta.json'):
                 continue
             stem = os.path.splitext(base)[0]
             if re.match(r'^\d{4}-\d{2}-\d{2}$', stem):
                 dates_set.add(stem)
 
-    for p in glob.glob(os.path.join(reports_dir, 'arXiv_astro_ph_HE_daily_report_*.html')):
-        m = _REPORT_FILE_RE.search(os.path.basename(p))
-        if m:
-            dates_set.add(m.group(1))
+    for path in glob.glob(os.path.join(reports_dir, f'{REPORT_FILENAME_PREFIX}*.html')):
+        match = REPORT_FILENAME_RE.search(os.path.basename(path))
+        if match:
+            dates_set.add(match.group(1))
 
     exported_files: set[str] = set()
     exported_dates: list[str] = []
@@ -143,9 +119,7 @@ def _export_daily_reports(
         if loaded is not None:
             frag_html, provider = loaded
         else:
-            src_report = os.path.join(
-                reports_dir, f'arXiv_astro_ph_HE_daily_report_{date_str}.html'
-            )
+            src_report = build_report_path(date_str, reports_dir)
             if not os.path.exists(src_report):
                 continue
             with open(src_report, encoding='utf-8-sig') as f:
@@ -160,15 +134,16 @@ def _export_daily_reports(
             provider=provider,
             body_content=frag_html,
             db_path=resolved_db,
+            reports_dir=reports_dir,
         )
         full_html = _inject_static_flags(full_html)
         full_html = _rewrite_static_obj_links(full_html)
-        fname = f'arXiv_astro_ph_HE_daily_report_{date_str}.html'
-        _write_atomic(os.path.join(out_dir, fname), full_html, encoding='utf-8-sig')
+        fname = build_report_filename(date_str)
+        atomic_write_text(os.path.join(out_dir, fname), full_html, encoding='utf-8-sig')
         exported_files.add(fname)
         exported_dates.append(date_str)
 
-    for stale in glob.glob(os.path.join(out_dir, 'arXiv_astro_ph_HE_daily_report_*.html')):
+    for stale in glob.glob(os.path.join(out_dir, f'{REPORT_FILENAME_PREFIX}*.html')):
         if os.path.basename(stale) not in exported_files:
             os.remove(stale)
 
@@ -176,11 +151,11 @@ def _export_daily_reports(
 
 
 def _export_starred_page(out_dir: str) -> None:
-    starred_path = _write_starred_html('local', reports_dir=out_dir)
+    starred_path = write_starred_html('local', reports_dir=out_dir)
 
     with open(starred_path, encoding='utf-8-sig') as f:
         raw_html = f.read()
-    _write_atomic(starred_path, _inject_static_flags(raw_html), encoding='utf-8-sig')
+    atomic_write_text(starred_path, _inject_static_flags(raw_html), encoding='utf-8-sig')
 
 
 def _prepare_static_card(card: dict) -> dict:
@@ -320,7 +295,7 @@ def _export_rollups(
                 rollup=data,
             )
             fname = f'{kind}-{key}.html'
-            _write_atomic(os.path.join(rollups_dir, fname), rendered, encoding='utf-8')
+            atomic_write_text(os.path.join(rollups_dir, fname), rendered, encoding='utf-8')
             wanted.add(fname)
 
     for stale in glob.glob(os.path.join(rollups_dir, '*.html')):
@@ -344,38 +319,38 @@ def _export_search_index(out_dir: str, db_path: str | None) -> int:
             'objects_json, is_highlight, url, report_date, number '
             'FROM papers ORDER BY report_date DESC, has_report DESC, number ASC, pid DESC'
         ).fetchall()
-    cite_map = get_citation_map([r['pid'] for r in rows], db_path=db_path)
+    cite_map = get_citation_map([row['pid'] for row in rows], db_path=db_path)
 
     entries: list[dict] = []
-    for r in rows:
-        pid = r['pid']
-        disp_id = r['arxiv_id'] or pid
-        slugs = _parse_json_list(r['topic_slugs_json'])
-        objs = _parse_json_list(r['objects_json'])
-        q_zh = (r['question_zh'] or '').strip()
-        q_en = (r['question_en'] or '').strip()
-        m_zh = (r['method_zh'] or '').strip()
-        m_en = (r['method_en'] or '').strip()
-        r_zh = (r['result_zh'] or '').strip()
-        r_en = (r['result_en'] or '').strip()
-        c_zh = (r['caveat_zh'] or '').strip()
-        c_en = (r['caveat_en'] or '').strip()
+    for row in rows:
+        pid = row['pid']
+        disp_id = row['arxiv_id'] or pid
+        slugs = parse_json_list(row['topic_slugs_json'])
+        objs = parse_json_list(row['objects_json'])
+        q_zh = (row['question_zh'] or '').strip()
+        q_en = (row['question_en'] or '').strip()
+        m_zh = (row['method_zh'] or '').strip()
+        m_en = (row['method_en'] or '').strip()
+        r_zh = (row['result_zh'] or '').strip()
+        r_en = (row['result_en'] or '').strip()
+        c_zh = (row['caveat_zh'] or '').strip()
+        c_en = (row['caveat_en'] or '').strip()
         has_en_digest = bool(q_en or m_en or r_en or c_en)
-        s_raw = str(r['summary'] or '').strip()
-        sum_fallback = s_raw if not has_en_digest else ''
+        summary_raw = str(row['summary'] or '').strip()
+        sum_fallback = summary_raw if not has_en_digest else ''
         cinfo = cite_map.get(pid)
         entries.append(
             {
                 'pid': pid,
                 'arxiv_id': disp_id,
-                'date': r['report_date'] or '',
-                'number': int(r['number'] or 0),
-                'title': r['title'] or '',
-                'title_zh': r['title_zh'] or '',
-                'authors': r['authors'] or '',
-                'method': r['method_tag'] or '',
-                'status': r['pub_status'] or 'submitted',
-                'status_label': normalize_status_label(r['status_label'] or ''),
+                'date': row['report_date'] or '',
+                'number': int(row['number'] or 0),
+                'title': row['title'] or '',
+                'title_zh': row['title_zh'] or '',
+                'authors': row['authors'] or '',
+                'method': row['method_tag'] or '',
+                'status': row['pub_status'] or 'submitted',
+                'status_label': normalize_status_label(row['status_label'] or ''),
                 'topics': slugs,
                 'objects': objs,
                 'q': q_zh,
@@ -387,88 +362,19 @@ def _export_search_index(out_dir: str, db_path: str | None) -> int:
                 'c': c_zh,
                 'ce': c_en,
                 'sum': sum_fallback,
-                'is_highlight': bool(r['is_highlight']),
+                'is_highlight': bool(row['is_highlight']),
                 'citation_count': cinfo['citation_count'] if cinfo else 0,
-                'scix_url': cinfo['scix_url']
-                if cinfo
-                else f'https://scixplorer.org/abs/arXiv:{pid}/abstract',
-                'url': r['url'] or f'https://arxiv.org/abs/{disp_id}',
+                'scix_url': cinfo['scix_url'] if cinfo else build_scix_abs_url(pid),
+                'url': row['url'] or f'https://arxiv.org/abs/{disp_id}',
             }
         )
 
-    _write_atomic(
+    atomic_write_text(
         os.path.join(out_dir, 'search_index.json'),
         json.dumps(entries, ensure_ascii=False, separators=(',', ':')),
         encoding='utf-8',
     )
     return len(entries)
-
-
-def _build_static_nav_meta(
-    dates: list[str],
-    periods: dict[str, list[str]],
-    db_path: str | None,
-) -> dict:
-    """Build per-day weekday labels and period counts matching ``server._build_nav_context``."""
-    day_counts: dict[str, int] = {}
-    with suppress(Exception), closing(connect(db_path)) as conn:
-        for r in conn.execute(
-            'SELECT report_date, COUNT(*) AS total, SUM(has_report) AS digested '
-            'FROM papers WHERE report_date != "" GROUP BY report_date'
-        ).fetchall():
-            d_str = str(r['report_date'] or '')
-            if d_str:
-                day_counts[d_str] = int(r['total'] or r['digested'] or 0)
-
-    day_meta: dict[str, dict] = {}
-    week_counts: dict[str, int] = {}
-    month_counts: dict[str, int] = {}
-    year_counts: dict[str, int] = {}
-
-    for d_str in dates:
-        sub = ''
-        wk_key = ''
-        with suppress(ValueError):
-            sub = f'{datetime.date.fromisoformat(d_str):%a}'
-            wk_key = rollups.iso_week_key(d_str)
-        cnt = day_counts.get(d_str, 0)
-        day_meta[d_str] = {'sub': sub, 'count': cnt, 'week': wk_key}
-
-    for d_str, cnt in day_counts.items():
-        with suppress(ValueError):
-            wk = rollups.iso_week_key(d_str)
-            week_counts[wk] = week_counts.get(wk, 0) + cnt
-        if len(d_str) >= 7:
-            mk = d_str[:7]
-            month_counts[mk] = month_counts.get(mk, 0) + cnt
-        if len(d_str) >= 4:
-            yk = d_str[:4]
-            year_counts[yk] = year_counts.get(yk, 0) + cnt
-
-    week_meta = {
-        wk: {
-            'label': rollups.format_period_label('week', wk) or wk,
-            'count': week_counts.get(wk, 0),
-        }
-        for wk in periods.get('weeks', [])
-    }
-    month_meta = {
-        mk: {
-            'label': rollups.format_period_label('month', mk) or mk,
-            'count': month_counts.get(mk, 0),
-        }
-        for mk in periods.get('months', [])
-    }
-    year_meta = {
-        yk: {'label': yk, 'count': year_counts.get(yk, 0)} for yk in periods.get('years', [])
-    }
-
-    return {
-        'days': day_meta,
-        'weeks': week_meta,
-        'months': month_meta,
-        'years': year_meta,
-    }
 
 
 def _render_static_index_html(
@@ -495,9 +401,7 @@ def _render_static_index_html(
         'latest_year': latest_year,
         'current_label': latest_day or 'Archive',
         'current_label_sub': latest_sub,
-        'standalone_href': f'arXiv_astro_ph_HE_daily_report_{latest_day}.html'
-        if latest_day
-        else '',
+        'standalone_href': build_report_filename(latest_day) if latest_day else '',
     }
     nav_payload = {
         'mode': nav_ctx['mode'],
@@ -508,14 +412,16 @@ def _render_static_index_html(
         'monthOrder': periods.get('months', []),
         'yearOrder': periods.get('years', []),
         'days': {
-            d: {'count': info['count'], 'week': info['week']}
-            for d, info in nav_meta.get('days', {}).items()
+            date_key: {'count': info['count'], 'week': info['week']}
+            for date_key, info in nav_meta.get('days', {}).items()
         },
         'weeks': nav_meta.get('weeks', {}),
         'months': nav_meta.get('months', {}),
         'years': nav_meta.get('years', {}),
     }
-    topic_meta = [{'slug': t.slug, 'short': t.short, 'label': t.label_en} for t in TOPICS]
+    topic_meta = [
+        {'slug': topic.slug, 'short': topic.short, 'label': topic.label_en} for topic in TOPICS
+    ]
     site_boot_payload = {
         'dates': dates,
         'periods': periods,
@@ -531,8 +437,8 @@ def _render_static_index_html(
         site_title=site_title,
         repo_url=repo_url,
         nav=nav_ctx,
-        nav_json=_safe_inline_json(nav_payload),
-        site_boot_json=_safe_inline_json(site_boot_payload),
+        nav_json=safe_inline_json(nav_payload),
+        site_boot_json=safe_inline_json(site_boot_payload),
         topics=topic_meta,
     )
 
@@ -567,7 +473,7 @@ def build_static_site(
     if os.path.abspath(target_out) == os.path.abspath(reports_dir):
         raise ValueError('SITE_OUTPUT_DIR must not equal reports_dir')
 
-    resolved_db = _resolve_db_path(reports_dir, db_path)
+    resolved_db = resolve_db_path(reports_dir, db_path)
     ensure_bootstrapped(db_path=resolved_db, reports_dir=reports_dir)
     resolved_title = site_title or config.SITE_TITLE
     resolved_repo_url = (config.SITE_REPO_URL if repo_url is None else repo_url).strip()
@@ -583,7 +489,7 @@ def build_static_site(
         exported_dates=set(dates),
     )
     paper_count = _export_search_index(target_out, resolved_db)
-    nav_meta = _build_static_nav_meta(dates, periods, resolved_db)
+    nav_meta = build_static_nav_meta(dates, periods, resolved_db)
 
     index_html = _render_static_index_html(
         site_title=resolved_title,
@@ -593,18 +499,18 @@ def build_static_site(
         nav_meta=nav_meta,
         repo_url=resolved_repo_url,
     )
-    _write_atomic(os.path.join(target_out, 'index.html'), index_html, encoding='utf-8')
-    _write_atomic(os.path.join(target_out, 'favicon.svg'), FAVICON_SVG, encoding='utf-8')
+    atomic_write_text(os.path.join(target_out, 'index.html'), index_html, encoding='utf-8')
+    atomic_write_text(os.path.join(target_out, 'favicon.svg'), FAVICON_SVG, encoding='utf-8')
 
-    latest_target = f'arXiv_astro_ph_HE_daily_report_{dates[0]}.html' if dates else 'index.html'
+    latest_target = build_report_filename(dates[0]) if dates else 'index.html'
     latest_html = (
         '<!DOCTYPE html><meta charset="utf-8">'
         f'<meta http-equiv="refresh" content="0; url={latest_target}">'
         f'<link rel="canonical" href="{latest_target}">'
         f'<a href="{latest_target}">Latest report</a>\n'
     )
-    _write_atomic(os.path.join(target_out, 'latest.html'), latest_html, encoding='utf-8')
-    _write_atomic(os.path.join(target_out, '.nojekyll'), '', encoding='utf-8')
+    atomic_write_text(os.path.join(target_out, 'latest.html'), latest_html, encoding='utf-8')
+    atomic_write_text(os.path.join(target_out, '.nojekyll'), '', encoding='utf-8')
 
     return {
         'out_dir': target_out,

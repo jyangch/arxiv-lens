@@ -1,48 +1,8 @@
 """Prompt construction: build the per-paper input block and the full LLM prompt."""
 
-import re
-
+from core.fragments import extract_display_arxiv_id
 from core.pub_status import classify_pub_status
-from core.topics import TOPICS, prompt_topic_lines
-
-_ARXIV_DISPLAY_ID_RE = re.compile(r'/abs/([^/?#]+)')
-
-
-def _arxiv_display_id(url: str) -> str:
-    """Extract arxiv id WITH version suffix for display, e.g. '2605.13799v1'."""
-    m = _ARXIV_DISPLAY_ID_RE.search(url or '')
-    return m.group(1) if m else url or ''
-
-
-def _render_status_badge(paper: dict) -> str:
-    """Pre-render the status <span> so the LLM can paste it verbatim into the <h3>."""
-    status_class, label = classify_pub_status(
-        paper.get('comment', ''),
-        paper.get('journal_ref', ''),
-        paper.get('doi', ''),
-    )
-    if status_class == 'preprint':
-        return ''
-    return f'<span class="status-tag status-{status_class}">{label}</span>'
-
-
-def _build_input_text(papers: list[dict], start_index: int = 1) -> str:
-    """Concatenate the per-paper input blocks fed into the prompt template."""
-    blocks = []
-    for i, p in enumerate(papers):
-        idx = start_index + i
-        badge = _render_status_badge(p)
-        blocks.append(
-            f'[{idx}] arXiv ID: {_arxiv_display_id(p["url"])}\n'
-            f'URL: {p["url"]}\n'
-            f'Title: {p["title"]}\n'
-            f'Authors: {p["authors"]}\n'
-            f'Categories: {", ".join(p["categories"])}\n'
-            f'Status badge HTML: {badge or "(none)"}\n'
-            f'Abstract: {p["summary"]}\n\n'
-        )
-    return ''.join(blocks)
-
+from core.topics import TOPICS, format_prompt_topic_lines
 
 _PROMPT_TEMPLATE = """\
 你是一名资深高能天体物理学家，正在为同行整理 arXiv 日报。
@@ -160,19 +120,59 @@ _PROMPT_TEMPLATE = """\
 """
 
 
+def _render_status_badge(paper: dict) -> str:
+    """Pre-render the status ``<span>`` so the LLM pastes it verbatim into ``<h3>``."""
+    status_class, label = classify_pub_status(
+        paper.get('comment', ''),
+        paper.get('journal_ref', ''),
+        paper.get('doi', ''),
+    )
+    if status_class == 'preprint':
+        return ''
+    return f'<span class="status-tag status-{status_class}">{label}</span>'
+
+
+def _build_input_text(papers: list[dict], start_index: int = 1) -> str:
+    """Concatenate the per-paper input blocks fed into the prompt template."""
+    blocks = []
+    for i, paper in enumerate(papers):
+        idx = start_index + i
+        badge = _render_status_badge(paper)
+        display_id = extract_display_arxiv_id(paper['url']) or paper['url']
+        blocks.append(
+            f'[{idx}] arXiv ID: {display_id}\n'
+            f'URL: {paper["url"]}\n'
+            f'Title: {paper["title"]}\n'
+            f'Authors: {paper["authors"]}\n'
+            f'Categories: {", ".join(paper["categories"])}\n'
+            f'Status badge HTML: {badge or "(none)"}\n'
+            f'Abstract: {paper["summary"]}\n\n'
+        )
+    return ''.join(blocks)
+
+
 def build_prompt(
     papers: list[dict],
     start_index: int = 1,
     max_highlights: int = 3,
 ) -> str:
-    """Render the full prompt sent to the LLM."""
+    """Render the full bilingual digest prompt sent to the LLM.
+
+    Args:
+        papers: Ordered list of fetched paper metadata dicts.
+        start_index: 1-based global index of the first paper in this chunk.
+        max_highlights: Maximum number of highlights requested from this chunk.
+
+    Returns:
+        Formatted prompt string.
+    """
     end_index = start_index + len(papers) - 1 if papers else start_index
     return _PROMPT_TEMPLATE.format(
         paper_count=len(papers),
         start_index=start_index,
         end_index=end_index,
         max_highlights=max_highlights,
-        topic_lines=prompt_topic_lines(),
+        topic_lines=format_prompt_topic_lines(),
         topic_count=len(TOPICS),
         input_text=_build_input_text(papers, start_index=start_index),
     )

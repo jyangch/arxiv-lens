@@ -2,13 +2,11 @@
 line-length = 100
 indent-width = 4
 target-version = "py312"
-extend-include = ["*.ipynb"]
 extend-exclude = [
     ".venv",
     "venv",
     "build",
     "dist",
-    "migrations",
     "__pycache__",
 ]
 
@@ -27,8 +25,6 @@ unfixable = ["F841", "F601", "F811", "B006", "RUF100"]
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401", "I001"]
 "tests/**/*.py" = ["B011"]
-"**/conftest.py" = ["F401"]
-"*.ipynb" = ["E402", "E501", "F401", "F403", "F405", "F811", "T201", "B018"]
 
 [tool.ruff.lint.isort]
 combine-as-imports = true

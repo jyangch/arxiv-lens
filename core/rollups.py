@@ -3,36 +3,43 @@
 from collections import Counter
 from contextlib import closing, suppress
 import datetime
-import json
 from urllib.parse import quote_plus
 
 from core.citations import get_citation_map
-from core.corpus import connect, ensure_bootstrapped
-from core.sanity import _parse_json_list, _row_to_card
+from core.corpus import connect, ensure_bootstrapped, row_to_card
+from core.io_utils import parse_json_list, safe_inline_json
 from core.topics import TOPICS
 
 
-def iso_week_key(date_str: str) -> str:
+def date_to_iso_week(date_str: str) -> str:
     """Convert ``YYYY-MM-DD`` into ISO week identifier ``YYYY-Www``."""
-    d = datetime.date.fromisoformat(date_str)
-    iso_y, iso_w, _ = d.isocalendar()
-    return f'{iso_y}-W{iso_w:02d}'
+    day = datetime.date.fromisoformat(date_str)
+    iso_year, iso_week, _ = day.isocalendar()
+    return f'{iso_year}-W{iso_week:02d}'
 
 
-def week_date_span(week_key: str) -> tuple[datetime.date, datetime.date]:
+def iso_week_to_date_span(week_key: str) -> tuple[datetime.date, datetime.date]:
     """Return ``(monday, sunday)`` dates for an ISO week key ``YYYY-Www``."""
-    year_s, week_s = week_key.split('-W')
-    monday = datetime.date.fromisocalendar(int(year_s), int(week_s), 1)
+    year_str, week_str = week_key.split('-W')
+    monday = datetime.date.fromisocalendar(int(year_str), int(week_str), 1)
     return monday, monday + datetime.timedelta(days=6)
 
 
 def format_period_label(kind: str, key: str) -> str:
-    """Return a concise human-readable label for a week, month, or year key."""
+    """Return a concise human-readable label for a week, month, or year key.
+
+    Args:
+        kind: One of ``'week'``, ``'month'``, or ``'year'``.
+        key: Period identifier string.
+
+    Returns:
+        Formatted display label (falling back to ``key`` on parse failure).
+    """
     if not key:
         return ''
     if kind == 'week':
         try:
-            mon, sun = week_date_span(key)
+            mon, sun = iso_week_to_date_span(key)
             if mon.year != sun.year:
                 return f'{mon:%b} {mon.day}, {mon:%Y} \u2013 {sun:%b} {sun.day}, {sun:%Y}'
             return f'{mon:%b} {mon.day} \u2013 {sun:%b} {sun.day}, {sun:%Y}'
@@ -40,9 +47,9 @@ def format_period_label(kind: str, key: str) -> str:
             return key
     if kind == 'month':
         try:
-            y_s, m_s = key.split('-')
-            d = datetime.date(int(y_s), int(m_s), 1)
-            return f'{d:%B %Y}'
+            year_str, month_str = key.split('-')
+            first_day = datetime.date(int(year_str), int(month_str), 1)
+            return f'{first_day:%B %Y}'
         except ValueError:
             return key
     return key
@@ -56,17 +63,17 @@ def list_periods(db_path: str | None = None) -> dict:
             'SELECT DISTINCT report_date FROM papers '
             'WHERE report_date != "" ORDER BY report_date DESC'
         ).fetchall()
-    dates = [r['report_date'] for r in rows]
+    dates = [row['report_date'] for row in rows]
     weeks_set: set[str] = set()
     months_set: set[str] = set()
     years_set: set[str] = set()
-    for d in dates:
+    for date_str in dates:
         with suppress(ValueError):
-            weeks_set.add(iso_week_key(d))
-        if len(d) >= 7:
-            months_set.add(d[:7])
-        if len(d) >= 4:
-            years_set.add(d[:4])
+            weeks_set.add(date_to_iso_week(date_str))
+        if len(date_str) >= 7:
+            months_set.add(date_str[:7])
+        if len(date_str) >= 4:
+            years_set.add(date_str[:4])
 
     weeks = sorted(weeks_set, reverse=True)
     months = sorted(months_set, reverse=True)
@@ -88,7 +95,7 @@ def _fetch_period_rows(kind: str, key: str, db_path: str | None) -> list[dict]:
         return []
     with closing(connect(db_path)) as conn:
         if kind == 'week':
-            mon, sun = week_date_span(key)
+            mon, sun = iso_week_to_date_span(key)
             rows = conn.execute(
                 'SELECT * FROM papers WHERE report_date >= ? AND report_date <= ? '
                 'ORDER BY report_date DESC, has_report DESC, number ASC, pid DESC',
@@ -102,7 +109,7 @@ def _fetch_period_rows(kind: str, key: str, db_path: str | None) -> list[dict]:
             ).fetchall()
         else:
             raise ValueError(f'Unsupported rollup kind: {kind!r}')
-    return [dict(r) for r in rows]
+    return [dict(row) for row in rows]
 
 
 def build_rollup(
@@ -166,53 +173,53 @@ def build_rollup(
     by_week: dict[str, dict] = {}
     by_month: dict[str, dict] = {}
 
-    for r in rows:
-        d_str = r.get('report_date') or ''
+    for row in rows:
+        date_str = row.get('report_date') or ''
         col_key = ''
-        if d_str:
+        if date_str:
             if kind == 'week':
-                col_key = d_str
+                col_key = date_str
             elif kind == 'month':
                 with suppress(ValueError):
-                    col_key = iso_week_key(d_str)
+                    col_key = date_to_iso_week(date_str)
             else:
-                col_key = d_str[:7]
+                col_key = date_str[:7]
 
-        for slug in _parse_json_list(r.get('topic_slugs_json')):
+        for slug in parse_json_list(row.get('topic_slugs_json')):
             topic_counts[slug] += 1
             if col_key:
                 matrix_counts.setdefault(slug, Counter())[col_key] += 1
-        mtag = (r.get('method_tag') or '').strip()
+        mtag = (row.get('method_tag') or '').strip()
         if mtag:
             method_counts[mtag] += 1
-        for obj in _parse_json_list(r.get('objects_json')):
+        for obj in parse_json_list(row.get('objects_json')):
             object_counts[obj] += 1
 
-        if d_str:
-            day_bucket = by_day.setdefault(d_str, {'total': 0, 'digested': 0, 'highlights': 0})
+        if date_str:
+            day_bucket = by_day.setdefault(date_str, {'total': 0, 'digested': 0, 'highlights': 0})
             day_bucket['total'] += 1
-            if r.get('has_report'):
+            if row.get('has_report'):
                 day_bucket['digested'] += 1
-            if r.get('is_highlight'):
+            if row.get('is_highlight'):
                 day_bucket['highlights'] += 1
 
             with suppress(ValueError):
-                w_str = iso_week_key(d_str)
-                w_bucket = by_week.setdefault(w_str, {'total': 0, 'digested': 0})
-                w_bucket['total'] += 1
-                if r.get('has_report'):
-                    w_bucket['digested'] += 1
+                week_str = date_to_iso_week(date_str)
+                week_bucket = by_week.setdefault(week_str, {'total': 0, 'digested': 0})
+                week_bucket['total'] += 1
+                if row.get('has_report'):
+                    week_bucket['digested'] += 1
 
-            m_str = d_str[:7]
-            m_bucket = by_month.setdefault(
-                m_str, {'total': 0, 'digested': 0, 'highlights': 0, 'days': set()}
+            month_str = date_str[:7]
+            month_bucket = by_month.setdefault(
+                month_str, {'total': 0, 'digested': 0, 'highlights': 0, 'days': set()}
             )
-            m_bucket['total'] += 1
-            if r.get('has_report'):
-                m_bucket['digested'] += 1
-                m_bucket['days'].add(d_str)
-            if r.get('is_highlight'):
-                m_bucket['highlights'] += 1
+            month_bucket['total'] += 1
+            if row.get('has_report'):
+                month_bucket['digested'] += 1
+                month_bucket['days'].add(date_str)
+            if row.get('is_highlight'):
+                month_bucket['highlights'] += 1
 
     max_topic = max(topic_counts.values(), default=0) or 1
     denom_digest = digest_papers or total_papers or 1
@@ -300,13 +307,15 @@ def build_rollup(
         ),
         reverse=True,
     )
-    top_cited = [_row_to_card(r, cite_info=ci) for r, ci in cited_rows[:15]]
+    top_cited = [row_to_card(row, cite_info=cite_info) for row, cite_info in cited_rows[:15]]
 
     highlight_rows.sort(
-        key=lambda r: (r.get('report_date') or '', -int(r.get('number') or 0)),
+        key=lambda row: (row.get('report_date') or '', -int(row.get('number') or 0)),
         reverse=True,
     )
-    highlights = [_row_to_card(r, cite_info=cite_map.get(r['pid'])) for r in highlight_rows[:50]]
+    highlights = [
+        row_to_card(row, cite_info=cite_map.get(row['pid'])) for row in highlight_rows[:50]
+    ]
 
     matrix_columns: list[dict] = []
     if kind == 'week':
@@ -351,23 +360,25 @@ def build_rollup(
                 }
             )
 
-    max_cell = max((cnt for c in matrix_counts.values() for cnt in c.values()), default=0) or 1
+    max_cell = (
+        max((cnt for counter in matrix_counts.values() for cnt in counter.values()), default=0) or 1
+    )
     matrix_rows: list[dict] = []
-    for t in topic_breakdown:
-        per_col = matrix_counts.get(t['slug'], {})
+    for topic_item in topic_breakdown:
+        per_col = matrix_counts.get(topic_item['slug'], {})
         cells: list[dict] = []
         for col in matrix_columns:
-            c = int(per_col.get(col['key'], 0))
-            lvl = 0 if c == 0 else 1 + min(3, int(3 * c / max_cell))
-            cells.append({'key': col['key'], 'count': c, 'level': lvl})
+            count = int(per_col.get(col['key'], 0))
+            level = 0 if count == 0 else 1 + min(3, int(3 * count / max_cell))
+            cells.append({'key': col['key'], 'count': count, 'level': level})
         matrix_rows.append(
             {
-                'slug': t['slug'],
-                'short': t['short'],
-                'label': t['label'],
-                'label_en': t['label_en'],
-                'search_href': t['search_href'],
-                'total': t['count'],
+                'slug': topic_item['slug'],
+                'short': topic_item['short'],
+                'label': topic_item['label'],
+                'label_en': topic_item['label_en'],
+                'search_href': topic_item['search_href'],
+                'total': topic_item['count'],
                 'cells': cells,
             }
         )
@@ -404,8 +415,5 @@ def build_rollup(
         'top_cited': top_cited,
         'highlights': highlights,
         'highlights_total': len(highlight_rows),
-        'meta_json': json.dumps(
-            {'kind': kind, 'key': resolved_key},
-            ensure_ascii=False,
-        ),
+        'meta_json': safe_inline_json({'kind': kind, 'key': resolved_key}),
     }

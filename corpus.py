@@ -1,8 +1,8 @@
-"""CLI tool for bootstrapping, searching, and ranking the local paper corpus."""
+"""CLI tool for bootstrapping, searching, and ranking the local arXiv Lens corpus."""
 
 import argparse
 
-from core import corpus, render, sanity
+from core import corpus, discovery, render
 from core.features import get_feature_index
 
 
@@ -31,7 +31,7 @@ def _print_cards(items: list[dict], show_score: bool = True) -> None:
 
 def main() -> int:
     """Dispatch CLI subcommands for corpus management and exploration."""
-    parser = argparse.ArgumentParser(description='arXiv astro-ph.HE corpus & recommender CLI')
+    parser = argparse.ArgumentParser(description='arXiv Lens corpus & recommendation CLI')
     sub = parser.add_subparsers(dest='cmd', required=True)
 
     p_boot = sub.add_parser(
@@ -89,21 +89,21 @@ def main() -> int:
         return 0
 
     if args.cmd == 'stats':
-        st = corpus.corpus_stats()
-        pos = sanity.collect_owner_positives()
+        stats = corpus.get_corpus_stats()
+        pos = discovery.collect_owner_positives()
         print(
-            f'Corpus: {st["total_papers"]} papers ({st["digest_papers"]} digested across '
-            f'{st["report_days"]} report days, {st["min_date"]} .. {st["max_date"]})'
+            f'Corpus: {stats["total_papers"]} papers ({stats["digest_papers"]} digested across '
+            f'{stats["report_days"]} report days, {stats["min_date"]} .. {stats["max_date"]})'
         )
         print(
             f'Owner positives: {pos["combined_count"]} unique '
             f'(starred={pos["starred_count"]}, obsidian={pos["obsidian_count"]})'
         )
-        print('Methods:', st['method_counts'])
+        print('Methods:', stats['method_counts'])
         return 0
 
     if args.cmd == 'search':
-        res = sanity.search_papers(
+        res = discovery.search_papers(
             args.query,
             days=args.days,
             topic=args.topic,
@@ -116,7 +116,7 @@ def main() -> int:
         return 0
 
     if args.cmd == 'similar':
-        res = sanity.similar_papers(args.arxiv_id, days=args.days, limit=args.limit)
+        res = discovery.find_similar_papers(args.arxiv_id, days=args.days, limit=args.limit)
         if not res['seed']:
             print(f'Seed paper {args.arxiv_id} not found in corpus.')
             return 1
@@ -127,7 +127,7 @@ def main() -> int:
         return 0
 
     if args.cmd == 'recommend':
-        res = sanity.recommend_papers(
+        res = discovery.recommend_papers(
             source=args.source,
             days=args.days,
             exclude_positives=not args.include_positives,
@@ -140,7 +140,8 @@ def main() -> int:
         )
         if res['top_positive_features']:
             top_w = ', '.join(
-                f'{f["term"]}({f["weight"]:+.2f})' for f in res['top_positive_features'][:8]
+                f'{feat["term"]}({feat["weight"]:+.2f})'
+                for feat in res['top_positive_features'][:8]
             )
             print(f'Top interest terms: {top_w}')
         _print_cards(res['items'])

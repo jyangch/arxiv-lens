@@ -4,13 +4,13 @@ from collections.abc import Callable, Sequence
 import datetime
 import glob
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import threading
 
 from core import citations, config, site_builder
+from core.io_utils import REPORT_FILENAME_PREFIX, REPORT_FILENAME_RE, resolve_db_path
 
 _ROOT_ALLOWED_FILES = frozenset(
     {
@@ -26,7 +26,6 @@ _ROOT_ALLOWED_FILES = frozenset(
         'search_index.json',
     }
 )
-_DAILY_REPORT_FILE_RE = re.compile(r'^arXiv_astro_ph_HE_daily_report_\d{4}-\d{2}-\d{2}\.html$')
 _FRAGMENT_DATE_FILE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}\.html$')
 _ROLLUP_FILE_RE = re.compile(r'^(week-\d{4}-W\d{2}|month-\d{4}-\d{2}|year-\d{4})\.html$')
 _OBSIDIAN_SAVED_ASSIGN_RE = re.compile(r'window\.__OBSIDIAN_SAVED_IDS__\s*=')
@@ -48,6 +47,8 @@ _SECRET_CONFIG_KEYS = (
 _GIT_FLAGS_WITH_VALUE = frozenset({'-c', '-C', '--git-dir', '--work-tree', '--namespace'})
 _MIN_SECRET_LITERAL_LEN = 6
 _GIT_TIMEOUT_SECONDS = 180
+_DEFAULT_AUTHOR_NAME = 'arXiv Lens Publisher'
+_DEFAULT_AUTHOR_EMAIL = 'publisher@arxiv-lens.invalid'
 
 _PUBLISH_LOCK = threading.Lock()
 _SCHED_LOCK = threading.Lock()
@@ -60,7 +61,7 @@ _sched_next_log: Callable[[str], None] | None = None
 def _is_allowed_rel_path(rel_posix: str) -> bool:
     """Return True if ``rel_posix`` matches the strict static bundle allowlist."""
     if '/' not in rel_posix:
-        return rel_posix in _ROOT_ALLOWED_FILES or bool(_DAILY_REPORT_FILE_RE.match(rel_posix))
+        return rel_posix in _ROOT_ALLOWED_FILES or bool(REPORT_FILENAME_RE.fullmatch(rel_posix))
     parts = rel_posix.split('/')
     if len(parts) == 2 and parts[0] == 'rollups':
         return bool(_ROLLUP_FILE_RE.match(parts[1]))
@@ -78,13 +79,12 @@ def _collect_forbidden_literals(
     seen_literals: set[str] = {lit for _, lit in pairs}
 
     def _add(label: str, raw: str, min_len: int = _MIN_SECRET_LITERAL_LEN) -> None:
-        val = str(raw or '').strip()
-        if len(val) >= min_len and val not in seen_literals:
-            seen_literals.add(val)
-            pairs.append((label, val))
+        literal = str(raw or '').strip()
+        if len(literal) >= min_len and literal not in seen_literals:
+            seen_literals.add(literal)
+            pairs.append((label, literal))
 
-    home_str = str(Path.home())
-    _add('home_path', home_str)
+    _add('home_path', os.path.expanduser('~'))
 
     for label, attr in _SECRET_CONFIG_KEYS:
         _add(label, getattr(config, attr, ''))
@@ -267,12 +267,8 @@ def resolve_remote_url(remote: str = 'origin', *, repo_dir: str | None = None) -
     return url
 
 
-_DEFAULT_AUTHOR_NAME = 'arXiv Lens Publisher'
-_DEFAULT_AUTHOR_EMAIL = 'publisher@arxiv-lens.invalid'
-
-
 def _resolve_commit_author(*, repo_dir: str | None = None) -> tuple[str, str]:
-    """Return ``(name, email)`` from repo git config or an unroutable RFC 2606 fallback."""
+    """Return ``(name, email)`` from git config or an RFC 2606 fallback."""
     name = ''
     email = ''
     try:
@@ -371,8 +367,9 @@ def _has_exportable_reports(reports_dir: str) -> bool:
     """Return True if ``reports_dir`` contains at least one report or dated fragment."""
     if not reports_dir or not os.path.isdir(reports_dir):
         return False
-    for path in glob.glob(os.path.join(reports_dir, 'arXiv_astro_ph_HE_daily_report_*.html')):
-        if _DAILY_REPORT_FILE_RE.match(os.path.basename(path)):
+    pattern = os.path.join(reports_dir, f'{REPORT_FILENAME_PREFIX}*.html')
+    for path in glob.glob(pattern):
+        if REPORT_FILENAME_RE.fullmatch(os.path.basename(path)):
             return True
     frag_dir = os.path.join(reports_dir, 'fragments')
     if os.path.isdir(frag_dir):
@@ -430,7 +427,7 @@ def publish_static_site(
         raise ValueError(
             f'refusing to publish empty static site (0 report days in {reports_dir!r})'
         )
-    resolved_db = site_builder._resolve_db_path(reports_dir, db_path)
+    resolved_db = resolve_db_path(reports_dir, db_path)
 
     with _PUBLISH_LOCK:
         if do_refresh:

@@ -1,4 +1,4 @@
-"""CLI entry point for the arXiv daily report generator."""
+"""CLI entry point for generating a single daily arXiv Lens digest."""
 
 import argparse
 import datetime
@@ -14,18 +14,18 @@ def _parse_as_of(date_str: str | None) -> datetime.datetime | None:
         return None
     try:
         naive = datetime.datetime.strptime(date_str, '%Y-%m-%d')
-    except ValueError as e:
-        raise SystemExit(f'❌ Invalid --date format: {date_str!r}. Use YYYY-MM-DD.') from e
+    except ValueError as exc:
+        raise SystemExit(f'❌ Invalid --date format: {date_str!r}. Use YYYY-MM-DD.') from exc
     return ARXIV_TZ.localize(naive.replace(hour=12))
 
 
 def main() -> int:
-    """Run the report generation flow once and exit.
+    """Run the daily digest generation flow once and exit.
 
     Returns:
         ``0`` on success, ``1`` if every LLM provider failed.
     """
-    parser = argparse.ArgumentParser(description='Generate arXiv astro-ph.HE daily report.')
+    parser = argparse.ArgumentParser(description='Generate an arXiv Lens daily digest.')
     parser.add_argument(
         '--date',
         default=None,

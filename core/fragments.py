@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from html import escape as _html_escape, unescape as _html_unescape
+from html.parser import HTMLParser
 import os
 import re
 
@@ -13,6 +14,37 @@ from core.topics import (
     reclassify_paper_topics,
     resolve_topic,
 )
+
+_ALLOWED_FRAGMENT_TAGS = frozenset(
+    {
+        'a',
+        'b',
+        'br',
+        'code',
+        'details',
+        'div',
+        'em',
+        'h3',
+        'i',
+        'li',
+        'ol',
+        'p',
+        'span',
+        'strong',
+        'sub',
+        'summary',
+        'sup',
+        'ul',
+    }
+)
+_VOID_FRAGMENT_TAGS = frozenset({'br'})
+_DROP_CONTENT_TAGS = frozenset(
+    {'script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'textarea', 'svg'}
+)
+_ALLOWED_FRAGMENT_ATTRS = frozenset(
+    {'class', 'id', 'href', 'target', 'rel', 'title', 'data-lang', 'data-topics', 'data-en-label'}
+)
+_SAFE_HREF_RE = re.compile(r'^(?:https?://|#)', re.IGNORECASE)
 
 _ARXIV_BARE_RE = re.compile(r'(\d{4}\.\d{4,5}|[a-z-]+/\d{7})', re.IGNORECASE)
 _ARXIV_ABS_RE = re.compile(r'/abs/([^/?#]+)')
@@ -75,16 +107,100 @@ def extract_display_arxiv_id(raw: str) -> str:
     return re.sub(r'^arXiv:', '', (raw or '').strip(), flags=re.IGNORECASE)
 
 
+class _FragmentSanitizer(HTMLParser):
+    """Strip unsafe tags, event attributes, and non-HTTP(S)/fragment hrefs from LLM HTML."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self._parts: list[str] = []
+        self._drop_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        if lower in _DROP_CONTENT_TAGS:
+            self._drop_depth += 1
+            return
+        if self._drop_depth > 0 or lower not in _ALLOWED_FRAGMENT_TAGS:
+            return
+        safe_attrs: list[str] = []
+        for raw_name, raw_value in attrs:
+            name = (raw_name or '').lower()
+            if not name or name.startswith('on') or name not in _ALLOWED_FRAGMENT_ATTRS:
+                continue
+            value = '' if raw_value is None else raw_value
+            if name == 'href':
+                cleaned_href = _html_unescape(value).strip()
+                if not _SAFE_HREF_RE.match(cleaned_href):
+                    continue
+                value = cleaned_href
+            safe_attrs.append(f' {name}="{_html_escape(value, quote=True)}"')
+        self._parts.append(f'<{lower}{"".join(safe_attrs)}>')
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        if lower in _DROP_CONTENT_TAGS:
+            return
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        lower = tag.lower()
+        if lower in _DROP_CONTENT_TAGS:
+            if self._drop_depth > 0:
+                self._drop_depth -= 1
+            return
+        if self._drop_depth > 0 or lower not in _ALLOWED_FRAGMENT_TAGS:
+            return
+        if lower in _VOID_FRAGMENT_TAGS:
+            return
+        self._parts.append(f'</{lower}>')
+
+    def handle_data(self, data: str) -> None:
+        if self._drop_depth == 0:
+            self._parts.append(data)
+
+    def handle_entityref(self, name: str) -> None:
+        if self._drop_depth == 0:
+            self._parts.append(f'&{name};')
+
+    def handle_charref(self, name: str) -> None:
+        if self._drop_depth == 0:
+            self._parts.append(f'&#{name};')
+
+    def get_html(self) -> str:
+        """Return the sanitized HTML string."""
+        return ''.join(self._parts)
+
+
+def sanitize_fragment_html(raw_html: str) -> str:
+    """Sanitize LLM-generated HTML to the report tag, attribute, and URL whitelist.
+
+    Args:
+        raw_html: Unsanitized HTML fragment.
+
+    Returns:
+        HTML containing only whitelisted tags, safe attributes, and ``http(s)``
+        or ``#`` anchor links.
+    """
+    if not raw_html:
+        return ''
+    parser = _FragmentSanitizer()
+    parser.feed(raw_html)
+    parser.close()
+    return parser.get_html()
+
+
 def _clean_text(raw_html: str) -> str:
+    """Strip HTML tags, unescape entities, and collapse whitespace."""
     text = _HTML_TAG_RE.sub('', raw_html or '')
     return _WS_RE.sub(' ', _html_unescape(text)).strip()
 
 
 def _detect_hl_lang(attrs: str, body: str) -> str:
-    attrs_l = (attrs or '').lower()
-    if 'data-lang="en"' in attrs_l or "data-lang='en'" in attrs_l or 'hl-en' in attrs_l:
+    """Infer whether a highlight paragraph is English (``'en'``) or Chinese (``'zh'``)."""
+    attrs_lower = (attrs or '').lower()
+    if 'data-lang="en"' in attrs_lower or "data-lang='en'" in attrs_lower or 'hl-en' in attrs_lower:
         return 'en'
-    if 'data-lang="zh"' in attrs_l or "data-lang='zh'" in attrs_l or 'hl-zh' in attrs_l:
+    if 'data-lang="zh"' in attrs_lower or "data-lang='zh'" in attrs_lower or 'hl-zh' in attrs_lower:
         return 'zh'
     return 'zh' if _CJK_RE.search(_clean_text(body)) else 'en'
 
@@ -107,11 +223,11 @@ def iter_paper_item_spans(html: str) -> list[tuple[int, int, int]]:
     spans: list[tuple[int, int, int]] = []
     pos = 0
     while True:
-        m = _PAPER_ITEM_START_RE.search(html, pos)
-        if not m:
+        match = _PAPER_ITEM_START_RE.search(html, pos)
+        if not match:
             break
-        num = int(m.group(1))
-        start = m.start()
+        num = int(match.group(1))
+        start = match.start()
         depth = 0
         end = -1
         for tok in _DIV_TOKEN_RE.finditer(html, start):
@@ -162,9 +278,9 @@ def extract_fragment_from_report_html(full_html: str) -> tuple[str, str]:
     chunk = full_html[start : (script_idx if script_idx != -1 else len(full_html))].rstrip()
     if chunk.endswith('</div>'):
         # strip the single closing tag belonging to <div class="container">
-        cand = chunk[:-6].rstrip()
-        if cand.endswith('</div>'):
-            chunk = cand
+        candidate = chunk[:-6].rstrip()
+        if candidate.endswith('</div>'):
+            chunk = candidate
     return strip_paper_tags(chunk), provider
 
 
@@ -176,10 +292,9 @@ def get_fragments_dir(reports_dir: str) -> str:
     ``<reports_dir>/fragments/<category_slug>`` to prevent cross-category bleed.
     """
     base_dir = os.path.join(reports_dir, 'fragments')
-    active = config.ARXIV_CATEGORIES
-    if len(active) == 1 and active[0].lower() == 'astro-ph.he':
+    if config.is_legacy_he_categories():
         return base_dir
-    return os.path.join(base_dir, category_to_slug(active))
+    return os.path.join(base_dir, category_to_slug())
 
 
 def save_fragment(date_str: str, fragment_html: str, provider: str, reports_dir: str) -> str:
@@ -197,7 +312,10 @@ def save_fragment(date_str: str, fragment_html: str, provider: str, reports_dir:
     frag_dir = get_fragments_dir(reports_dir)
     path = os.path.join(frag_dir, f'{date_str}.html')
     clean_body = strip_paper_tags(fragment_html).strip()
-    content = f'<!-- provider: {provider} -->\n{clean_body}\n'
+    safe_provider = (
+        str(provider or 'unknown').replace('--', '-').replace('\r', '').replace('\n', '')
+    )
+    content = f'<!-- provider: {safe_provider} -->\n{clean_body}\n'
     atomic_write_text(path, content)
     return path
 
@@ -218,10 +336,10 @@ def load_fragment(date_str: str, reports_dir: str) -> tuple[str, str] | None:
     with open(path, encoding='utf-8-sig') as f:
         raw = f.read()
     provider = 'unknown'
-    m = _PROVIDER_COMMENT_RE.match(raw)
-    if m:
-        provider = m.group(1).strip() or 'unknown'
-        raw = raw[m.end() :]
+    match = _PROVIDER_COMMENT_RE.match(raw)
+    if match:
+        provider = match.group(1).strip() or 'unknown'
+        raw = raw[match.end() :]
     return strip_paper_tags(raw.strip()), provider
 
 
@@ -250,15 +368,17 @@ def sync_card_status_badge(card_html: str, status_class: str, label: str) -> str
 
 
 def _build_fallback_card(number: int, paper: dict) -> str:
-    url = str(paper.get('url') or '').strip()
-    disp_id = extract_display_arxiv_id(url) or str(number)
+    """Build a minimal HTML card from raw arXiv metadata when the LLM omits a paper."""
+    raw_url = str(paper.get('url') or '').strip()
+    url = raw_url if _SAFE_HREF_RE.match(raw_url) else '#'
+    disp_id = extract_display_arxiv_id(raw_url) or str(number)
     status_class, label = classify_pub_status(
         str(paper.get('comment') or ''),
         str(paper.get('journal_ref') or ''),
         str(paper.get('doi') or ''),
     )
     badge = ''
-    if status_class != 'preprint':
+    if status_class != 'preprint' and label:
         badge = f' <span class="status-tag status-{status_class}">{_html_escape(label)}</span>'
     title = _html_escape(str(paper.get('title') or ''))
     authors = _html_escape(str(paper.get('authors') or 'Unknown'))
@@ -299,7 +419,7 @@ def finalize_fragment(
         text = text[first_tag:]
     if last_div != -1 and last_div + 6 < len(text):
         text = text[: last_div + 6]
-    text = strip_paper_tags(normalize_fn(text)).strip()
+    text = sanitize_fragment_html(strip_paper_tags(normalize_fn(text))).strip()
 
     if papers and '<div class="index-box">' not in text:
         warnings.append('Report fragment is missing <div class="index-box">.')
@@ -314,7 +434,8 @@ def finalize_fragment(
         m_idx = _INDEX_BOX_RE.search(text)
         if m_idx:
             idx_body = m_idx.group(1)
-            unindexed = [idx for idx in missing_nums if f'#p{idx}' not in idx_body]
+            indexed_nums = {int(num) for num in re.findall(r'href="#p(\d+)"', idx_body)}
+            unindexed = [idx for idx in missing_nums if idx not in indexed_nums]
             if unindexed:
                 links = ', '.join(f'<a href="#p{idx}">[{idx}]</a>' for idx in unindexed)
                 extra_line = f'<p><strong>Auto-completed:</strong> {links}</p>'
@@ -349,14 +470,32 @@ def finalize_fragment(
                             m_link.group(1)
                         )
                 if pid and pid in status_by_pid:
-                    st_cls, st_lbl = status_by_pid[pid]
-                    card = sync_card_status_badge(card, st_cls, st_lbl)
+                    status_cls, status_lbl = status_by_pid[pid]
+                    card = sync_card_status_badge(card, status_cls, status_lbl)
                 rebuilt.append(card)
                 cursor = end
             rebuilt.append(text[cursor:])
             text = ''.join(rebuilt)
 
     return text, warnings
+
+
+def _extract_raw_index_labels(fragment_html: str) -> dict[int, list[str]]:
+    """Extract ordered raw topic labels per paper number from ``.index-box``."""
+    out: dict[int, list[str]] = {}
+    m_idx = _INDEX_BOX_RE.search(fragment_html)
+    if not m_idx:
+        return out
+    for m_p in _INDEX_PARAGRAPH_RE.finditer(m_idx.group(1)):
+        raw_label = _clean_text(m_p.group(1)).rstrip('：: ')
+        if not raw_label:
+            continue
+        for num_str in re.findall(r'#p(\d+)', m_p.group(2)):
+            num = int(num_str)
+            labels = out.setdefault(num, [])
+            if raw_label not in labels:
+                labels.append(raw_label)
+    return out
 
 
 def parse_fragment(fragment_html: str) -> dict:
@@ -371,24 +510,17 @@ def parse_fragment(fragment_html: str) -> dict:
     """
     topics_by_num: dict[int, list[str]] = {}
     slugs_by_num: dict[int, list[str]] = {}
-    m_idx = _INDEX_BOX_RE.search(fragment_html)
-    if m_idx:
-        for line in re.findall(r'<p(?:\s+[^>]*)?>(.*?)</p>', m_idx.group(1), re.DOTALL):
-            m_lbl = re.search(r'<strong>([^<]+)</strong>', line)
-            if not m_lbl:
-                continue
-            raw_label = _clean_text(m_lbl.group(1)).rstrip('：:').strip()
+    for num, raw_labels in _extract_raw_index_labels(fragment_html).items():
+        for raw_label in raw_labels:
             spec = resolve_topic(raw_label)
             canonical_label = spec.label if spec else raw_label
-            for num_s in re.findall(r'href="#p(\d+)"', line):
-                num = int(num_s)
-                topics_by_num.setdefault(num, [])
-                if canonical_label not in topics_by_num[num]:
-                    topics_by_num[num].append(canonical_label)
-                if spec:
-                    slugs_by_num.setdefault(num, [])
-                    if spec.slug not in slugs_by_num[num]:
-                        slugs_by_num[num].append(spec.slug)
+            topics_by_num.setdefault(num, [])
+            if canonical_label not in topics_by_num[num]:
+                topics_by_num[num].append(canonical_label)
+            if spec:
+                slugs_by_num.setdefault(num, [])
+                if spec.slug not in slugs_by_num[num]:
+                    slugs_by_num[num].append(spec.slug)
 
     highlights_zh_by_num: dict[int, str] = {}
     highlights_en_by_num: dict[int, str] = {}
@@ -408,8 +540,8 @@ def parse_fragment(fragment_html: str) -> dict:
             else:
                 highlights_zh_by_num[num] = stripped
     highlights_by_num: dict[int, str] = {
-        n: highlights_zh_by_num.get(n) or highlights_en_by_num.get(n, '')
-        for n in sorted(set(highlights_zh_by_num) | set(highlights_en_by_num))
+        paper_num: highlights_zh_by_num.get(paper_num) or highlights_en_by_num.get(paper_num, '')
+        for paper_num in sorted(set(highlights_zh_by_num) | set(highlights_en_by_num))
     }
 
     items: dict[int, dict] = {}
@@ -497,32 +629,18 @@ def format_index_box(nums_by_slug: dict[str, list[int]]) -> str:
     lines = ['<div class="index-box">', '<h3>领域索引</h3>']
     for spec in topics.get_topics():
         nums = sorted(
-            dict.fromkeys(int(n) for n in (nums_by_slug.get(spec.slug) or []) if int(n) > 0)
+            dict.fromkeys(
+                int(paper_num)
+                for paper_num in (nums_by_slug.get(spec.slug) or [])
+                if int(paper_num) > 0
+            )
         )
         if not nums:
             continue
-        links = ', '.join(f'<a href="#p{n}">[{n}]</a>' for n in nums)
+        links = ', '.join(f'<a href="#p{paper_num}">[{paper_num}]</a>' for paper_num in nums)
         lines.append(f'<p><strong>{_html_escape(spec.label)}：</strong> {links}</p>')
     lines.append('</div>')
     return '\n'.join(lines)
-
-
-def _extract_raw_index_labels(fragment_html: str) -> dict[int, list[str]]:
-    """Extract ordered raw topic labels per paper number from ``.index-box``."""
-    out: dict[int, list[str]] = {}
-    m_idx = _INDEX_BOX_RE.search(fragment_html)
-    if not m_idx:
-        return out
-    for m_p in _INDEX_PARAGRAPH_RE.finditer(m_idx.group(1)):
-        raw_label = _clean_text(m_p.group(1)).rstrip('：: ')
-        if not raw_label:
-            continue
-        for num_s in re.findall(r'#p(\d+)', m_p.group(2)):
-            num = int(num_s)
-            labels = out.setdefault(num, [])
-            if raw_label not in labels:
-                labels.append(raw_label)
-    return out
 
 
 def _remap_card_numbers(card_html: str, old_num: int, new_num: int) -> str:
@@ -531,13 +649,22 @@ def _remap_card_numbers(card_html: str, old_num: int, new_num: int) -> str:
         return card_html
     updated = re.sub(rf'id="p{old_num}"', f'id="p{new_num}"', card_html, count=1)
     updated = re.sub(rf'href="#p{old_num}"', f'href="#p{new_num}"', updated)
-    updated = re.sub(
-        rf'(<h3\b[^>]*>.*?<a[^>]*>)\s*\[{old_num}\]\s*(</a>)',
-        rf'\g<1>[{new_num}]\g<2>',
+    # handle canonical <h3>[N] <a href="...">id</a></h3> as well as <h3><a ...>[N]</a></h3>
+    updated, replaced = re.subn(
+        rf'(<h3\b[^>]*>\s*)\[{old_num}\]',
+        rf'\g<1>[{new_num}]',
         updated,
         count=1,
         flags=re.DOTALL,
     )
+    if replaced == 0:
+        updated = re.sub(
+            rf'(<h3\b[^>]*>.*?<a[^>]*>\s*)\[{old_num}\]',
+            rf'\g<1>[{new_num}]',
+            updated,
+            count=1,
+            flags=re.DOTALL,
+        )
     return updated
 
 
@@ -580,10 +707,14 @@ def merge_chunk_fragments(
 
         delta = 0
         if start_index > 1:
-            raw_nums = [n for n, _, _ in spans]
+            raw_nums = [paper_num for paper_num, _, _ in spans]
             if not raw_nums:
                 raw_nums = list(_extract_raw_index_labels(cleaned).keys())
-            if raw_nums and all(1 <= n <= count for n in raw_nums):
+            if (
+                raw_nums
+                and all(1 <= num <= count for num in raw_nums)
+                and max(raw_nums) < start_index
+            ):
                 delta = start_index - 1
 
         for raw_num, labels in _extract_raw_index_labels(cleaned).items():
@@ -591,9 +722,6 @@ def merge_chunk_fragments(
             bucket = paper_slugs.setdefault(num, [])
             for raw_label in labels:
                 spec = resolve_topic(raw_label)
-                if spec is None:
-                    key = classify_legacy_key(raw_label)
-                    spec = topics.get_topic_by_slug().get(key)
                 if spec and spec.slug not in bucket and len(bucket) < 2:
                     bucket.append(spec.slug)
 
@@ -633,7 +761,10 @@ def merge_chunk_fragments(
         if max_highlights > 0 and len(selected_nums) > max_highlights:
             ranked = sorted(
                 selected_nums,
-                key=lambda n: (-max(_score_highlight(v) for v in highlights[n].values()), n),
+                key=lambda paper_num: (
+                    -max(_score_highlight(hl_text) for hl_text in highlights[paper_num].values()),
+                    paper_num,
+                ),
             )
             selected_nums = sorted(ranked[:max_highlights])
         hl_lines = ['<div class="highlight-box">', '<h3>今日重点</h3>']
@@ -662,7 +793,7 @@ def migrate_fragment_topics(
     fragment_html: str,
     paper_meta_by_pid: dict[str, dict] | None = None,
 ) -> str:
-    """Reclassify legacy topic labels inside a fragment into 16 canonical slugs.
+    """Reclassify legacy topic labels inside a fragment into the active topic taxonomy.
 
     Parses raw ``.index-box`` headings before canonical collapse so legacy buckets
     such as ``SNe/TDE``, ``BH/Jet``, and ``Theory/Inst`` can be accurately split
@@ -689,25 +820,25 @@ def migrate_fragment_topics(
 
         title = item.get('title_en') or meta.get('title', '')
         summary = meta.get('summary') or ' '.join(
-            s
-            for s in (
+            part
+            for part in (
                 item.get('question_en', ''),
                 item.get('method_en', ''),
                 item.get('result_en', ''),
                 item.get('caveat_en', ''),
             )
-            if s
+            if part
         )
         zh_text = ' '.join(
-            s
-            for s in (
+            part
+            for part in (
                 item.get('title_zh', ''),
                 item.get('question_zh', ''),
                 item.get('method_zh', ''),
                 item.get('result_zh', ''),
                 item.get('caveat_zh', ''),
             )
-            if s
+            if part
         )
         slugs = reclassify_paper_topics(
             raw_topics=raw_keys,
@@ -722,5 +853,5 @@ def migrate_fragment_topics(
 
     new_index_box = format_index_box(nums_by_slug)
     if _INDEX_BOX_RE.search(cleaned):
-        return _INDEX_BOX_RE.sub(lambda _m: new_index_box, cleaned, count=1)
+        return _INDEX_BOX_RE.sub(lambda _match: new_index_box, cleaned, count=1)
     return new_index_box + '\n\n' + cleaned

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,10 +7,12 @@ name = "arxiv-lens"
 version = "0.5.0"
 description = "Bilingual (Chinese / English) daily arXiv literature workbench and privacy-safe static digest."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    "pydantic>=2.0",
     "uvicorn[standard]>=0.30",
     "jinja2>=3.1",
     "python-multipart>=0.0.9",
@@ -18,9 +20,9 @@ dependencies = [
     "feedparser",
     "holidays",
     "pytz",
-    "anthropic",
-    "google-genai",
-    "openai",
+    "anthropic>=0.40",
+    "google-genai>=1.0",
+    "openai>=1.0",
     "numpy>=1.26",
     "scipy>=1.12",
     "scikit-learn>=1.5",
@@ -33,13 +35,19 @@ dev = [
     "ruff>=0.8",
 ]
 
+[tool.setuptools]
+py-modules = ["citations", "corpus", "lens", "pages", "report", "server"]
+
 [tool.setuptools.packages.find]
 include = ["core*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
 indent-width = 4
-target-version = "py312"
+target-version = "py311"
 extend-exclude = [
     ".venv",
     "venv",

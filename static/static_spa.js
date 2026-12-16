@@ -16,7 +16,7 @@
   var cvSort = document.getElementById('cv-sort');
   var cvFilters = document.getElementById('cv-filters');
   var cvReset = document.getElementById('cv-reset');
-  var cvSeed = document.getElementById('cv-seed');
+  var cvSimControls = document.getElementById('cv-sim-controls');
   var cvTitle = document.getElementById('cv-title');
   var cvDesc = document.getElementById('cv-desc');
   var cvSub = document.getElementById('cv-sub');
@@ -61,6 +61,32 @@
       return decodeURIComponent(String(s || ''));
     } catch (_e) {
       return String(s || '');
+    }
+  }
+
+  function isSafeHttpUrl(url) {
+    return /^https?:\/\//i.test(String(url || '').trim());
+  }
+
+  function getPostMessageOrigin() {
+    if (window.location && window.location.origin && window.location.origin !== 'null') {
+      return window.location.origin;
+    }
+    return '*';
+  }
+
+  function normalizeArxivId(raw) {
+    return String(raw || '').trim().replace(/^arXiv:/i, '').replace(/v\d+$/i, '');
+  }
+
+  function getReportPrefix() {
+    return String(DATA.reportPrefix || '');
+  }
+
+  function updateDocumentTitle(viewTitle) {
+    var baseTitle = String(DATA.siteTitle || 'arXiv Lens');
+    if (typeof document !== 'undefined') {
+      document.title = viewTitle ? (viewTitle + ' \u00b7 ' + baseTitle) : baseTitle;
     }
   }
 
@@ -166,7 +192,7 @@
     if (navStandalone) {
       if (curMode === 'day' && curKey) {
         navStandalone.hidden = false;
-        navStandalone.href = (DATA.reportPrefix || 'arXiv_astro_ph_HE_daily_report_') + curKey + '.html';
+        navStandalone.href = getReportPrefix() + curKey + '.html';
       } else if ((curMode === 'week' || curMode === 'month' || curMode === 'year') && curKey) {
         navStandalone.hidden = false;
         navStandalone.href = 'rollups/' + curMode + '-' + curKey + '.html';
@@ -176,6 +202,22 @@
       } else {
         navStandalone.hidden = true;
       }
+    }
+    if (curMode === 'day' && curKey) {
+      updateDocumentTitle(curKey);
+      if (viewer) viewer.title = 'Daily digest ' + curKey;
+    } else if ((curMode === 'week' || curMode === 'month' || curMode === 'year') && curKey) {
+      updateDocumentTitle(lbl);
+      if (viewer) viewer.title = lbl + ' rollup';
+    } else if (curMode === 'starred') {
+      updateDocumentTitle('Starred Papers');
+      if (viewer) viewer.title = 'Starred Papers';
+    } else if (curMode === 'search') {
+      updateDocumentTitle('Search Corpus');
+    } else if (curMode === 'similar') {
+      updateDocumentTitle(curSimPid ? ('Similar to ' + curSimPid) : 'Similar Papers');
+    } else {
+      updateDocumentTitle('');
     }
   }
 
@@ -198,6 +240,9 @@
     return [it.q, it.qe, it.m, it.me, it.r, it.re, it.c, it.ce, it.sum].filter(Boolean).join(' ').toLowerCase();
   }
 
+  var TOPIC_META = {};
+  (DATA.topics || []).forEach(function(t) { TOPIC_META[t.slug] = t; });
+
   function scoreSearch(item, tokens) {
     if (!tokens.length) return 1;
     var pid = (item.pid || '').toLowerCase();
@@ -207,17 +252,23 @@
     var tZh = (item.title_zh || '').toLowerCase();
     var auth = (item.authors || '').toLowerCase();
     var objs = (item.objects || []).join(' ').toLowerCase();
+    var topicsText = (item.topics || []).map(function(slug) {
+      var spec = TOPIC_META[slug];
+      return spec ? (slug + ' ' + (spec.short || '') + ' ' + (spec.label || '')) : slug;
+    }).join(' ').toLowerCase();
     var body = itemDigestBlob(item);
     var hits = 0;
     var score = 0;
     tokens.forEach(function(tok) {
+      var normTok = tok.replace(/^arxiv:/i, '');
       var s = 0;
-      if (tok === pid || tok === aid) s += 100;
-      if (dateStr && dateStr.indexOf(tok) !== -1) s += 30;
-      if (objs.indexOf(tok) !== -1) s += 40;
-      if (tEn.indexOf(tok) !== -1 || tZh.indexOf(tok) !== -1) s += 20;
-      if (auth.indexOf(tok) !== -1) s += 12;
-      if (body.indexOf(tok) !== -1) s += 6;
+      if (normTok === pid || normTok === aid) s += 100;
+      if (dateStr && dateStr.indexOf(normTok) !== -1) s += 30;
+      if (objs.indexOf(normTok) !== -1) s += 40;
+      if (topicsText.indexOf(normTok) !== -1) s += 24;
+      if (tEn.indexOf(normTok) !== -1 || tZh.indexOf(normTok) !== -1) s += 20;
+      if (auth.indexOf(normTok) !== -1) s += 12;
+      if (body.indexOf(normTok) !== -1) s += 6;
       if (s > 0) {
         hits += 1;
         score += s;
@@ -237,23 +288,30 @@
   function cardHtml(item, simPct, rankIdx, sharedTerms) {
     var dayHash = '#day/' + esc(item.date) + (item.number ? '/p' + item.number : '');
     var simHash = '#similar/' + encodeURIComponent(item.pid);
-    var topicMeta = {};
-    (DATA.topics || []).forEach(function(t) { topicMeta[t.slug] = t.short; });
     var tHtml = (item.topics || []).map(function(s) {
-      return '<a class="card-topic-pill" data-topic="' + esc(s) + '" href="#search/?topic=' + encodeURIComponent(s) + '">' + esc(topicMeta[s] || s) + '</a>';
+      var spec = TOPIC_META[s];
+      return '<a class="card-topic-pill" data-topic="' + esc(s) + '" href="#search/?topic=' + encodeURIComponent(s) + '">' + esc((spec && spec.short) || s) + '</a>';
     }).join('');
-    var oHtml = (item.objects || []).map(function(o) {
+    var oHtml = (DATA.objectsEnabled !== false ? (item.objects || []) : []).map(function(o) {
       return '<a class="obj-tag" href="#search/' + encodeURIComponent(o) + '">' + esc(o) + '</a>';
     }).join('');
     var citeHtml = '';
-    if (item.scix_url) {
-      citeHtml = item.citation_count > 0
-        ? '<a class="scix-tag is-cited" href="' + esc(item.scix_url) + '" target="_blank" rel="noopener noreferrer" title="Cited ' + item.citation_count + ' times · Open in NASA SciX"><span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>' + item.citation_count + '</span></a>'
-        : '<a class="scix-tag" href="' + esc(item.scix_url) + '" target="_blank" rel="noopener noreferrer" title="Open in NASA SciX / ADS">SciX</a>';
+    var citeSrc = String(item.cite_source || 'scix').trim().toLowerCase();
+    var isInspire = citeSrc === 'inspire';
+    var citeLabel = isInspire ? 'INSPIRE' : 'SciX';
+    var citeProvider = isInspire ? 'INSPIRE-HEP' : 'NASA SciX';
+    var safeCiteUrl = (DATA.citationsEnabled !== false && isSafeHttpUrl(item.scix_url)) ? item.scix_url : '';
+    if (safeCiteUrl) {
+      var cCount = Number(item.citation_count || 0);
+      var timesWord = cCount === 1 ? 'time' : 'times';
+      citeHtml = cCount > 0
+        ? '<a class="scix-tag is-cited" href="' + esc(safeCiteUrl) + '" target="_blank" rel="noopener noreferrer" data-cite-source="' + esc(citeSrc) + '" title="Cited ' + cCount + ' ' + timesWord + ' (' + esc(citeSrc.toUpperCase()) + ') \u00b7 Open in ' + citeProvider + '"><span>' + citeLabel + '</span><span class="ui-sep" aria-hidden="true"></span><span>' + cCount + '</span></a>'
+        : '<a class="scix-tag" href="' + esc(safeCiteUrl) + '" target="_blank" rel="noopener noreferrer" data-cite-source="' + esc(citeSrc) + '" title="Open in ' + citeProvider + '">' + citeLabel + '</a>';
     }
+    var safePaperUrl = isSafeHttpUrl(item.url) ? item.url : '#';
 
     var payload = esc(JSON.stringify({
-      url: item.url || '',
+      url: safePaperUrl === '#' ? '' : safePaperUrl,
       arxivId: item.arxiv_id || item.pid || '',
       titleEn: item.title || '',
       titleZh: item.title_zh || '',
@@ -267,6 +325,7 @@
       resultEn: item.re || '',
       caveat: item.c || '',
       caveatEn: item.ce || '',
+      summary: item.sum || '',
       status: item.status || 'submitted',
       statusLabel: item.status_label || '',
       reportDate: item.date || '',
@@ -274,9 +333,9 @@
       number: item.number ? String(item.number) : '',
       topics: Array.isArray(item.topics) ? item.topics : [],
       objects: Array.isArray(item.objects) ? item.objects : [],
-      scixUrl: item.scix_url || '',
+      scixUrl: safeCiteUrl,
       citationCount: Number(item.citation_count || 0),
-      citeSource: 'scix'
+      citeSource: citeSrc
     }));
 
     var ledger = '';
@@ -289,9 +348,9 @@
     } else if (item.date) {
       ledger += '<span class="ledger-text">' + esc(item.date) + '</span><span class="ui-sep" aria-hidden="true"></span>';
     }
-    ledger += '<a class="ledger-arxiv" href="' + esc(item.url) + '" target="_blank" rel="noopener noreferrer">' + esc(item.arxiv_id) + '</a>';
-    if (item.status_label && item.status && item.status !== 'submitted') {
-      ledger += '<span class="ledger-status status-' + esc(item.status) + '">' + esc(item.status_label) + '</span>';
+    ledger += '<a class="ledger-arxiv" href="' + esc(safePaperUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(item.arxiv_id) + '</a>';
+    if (item.status_label && item.status_label !== 'Submitted') {
+      ledger += '<span class="ledger-status status-' + esc(item.status || 'submitted') + '">' + esc(item.status_label) + '</span>';
     }
     if (item.is_highlight) {
       ledger += '<span class="ledger-highlight">★ Highlight</span>';
@@ -332,6 +391,9 @@
       sharedHtml = '<div class="rec-reason"><span class="rec-reason-kicker">Shared</span><span class="rec-reason-text">' + termHtml + '</span></div>';
     }
 
+    var tagsBody = tHtml + oHtml + citeHtml;
+    var tagsHtml = tagsBody ? ('<div class="corpus-tags">' + tagsBody + '</div>') : '';
+
     return '<article class="corpus-card" data-paper="' + payload + '">'
       + '<header class="corpus-card-head">'
       + '<div class="corpus-card-ledger">' + ledger + '</div>'
@@ -346,7 +408,7 @@
       + (item.authors ? '<p class="corpus-authors">' + esc(item.authors) + '</p>' : '')
       + fields
       + sharedHtml
-      + '<div class="corpus-tags">' + tHtml + oHtml + citeHtml + '</div>'
+      + tagsHtml
       + '</article>';
   }
 
@@ -359,12 +421,34 @@
     if (cvSort) cvSort.value = 'relevance';
   }
 
-  function runSearch() {
+  function syncSearchHash() {
+    if (curMode !== 'search' || !window.history || typeof window.history.replaceState !== 'function') return;
+    var params = [];
+    var q = cvQ ? cvQ.value.trim() : '';
+    var d = cvDays ? cvDays.value : '0';
+    var t = cvTopic ? cvTopic.value : '';
+    var m = cvMethod ? cvMethod.value : '';
+    var s = cvStatus ? cvStatus.value : '';
+    var sort = cvSort ? cvSort.value : 'relevance';
+    if (q) params.push('q=' + encodeURIComponent(q));
+    if (d && d !== '0') params.push('days=' + encodeURIComponent(d));
+    if (t) params.push('topic=' + encodeURIComponent(t));
+    if (m) params.push('method=' + encodeURIComponent(m));
+    if (s) params.push('status=' + encodeURIComponent(s));
+    if (sort && sort !== 'relevance') params.push('sort=' + encodeURIComponent(sort));
+    var nextHash = params.length ? ('#search/?' + params.join('&')) : '#search';
+    if (window.location && window.location.hash !== nextHash) {
+      try { window.history.replaceState(null, '', nextHash); } catch (_e) {}
+    }
+  }
+
+  function runSearch(updateHash) {
     var t0 = Date.now();
+    if (updateHash) syncSearchHash();
     if (cvFilters) cvFilters.style.display = 'flex';
-    if (cvSeed) {
-      cvSeed.hidden = true;
-      cvSeed.innerHTML = '';
+    if (cvSimControls) {
+      cvSimControls.hidden = true;
+      cvSimControls.innerHTML = '';
     }
     if (cvIcon) cvIcon.innerHTML = ICON_SEARCH;
     loadIndex(function(items) {
@@ -392,9 +476,10 @@
         return b.score - a.score || (b.item.date || '').localeCompare(a.item.date || '');
       });
       var elapsed = Math.max(1, Date.now() - t0);
+      var matchWord = out.length === 1 ? 'match' : 'matches';
       if (cvTitle) cvTitle.textContent = 'Search Corpus';
       if (cvDesc) cvDesc.textContent = 'Cross-day bilingual archive';
-      if (cvSub) cvSub.innerHTML = '<span>' + out.length + ' matches</span><span class="ui-sep" aria-hidden="true"></span><span>' + elapsed + ' ms</span>';
+      if (cvSub) cvSub.innerHTML = '<span>' + out.length + ' ' + matchWord + '</span><span class="ui-sep" aria-hidden="true"></span><span>' + elapsed + ' ms</span>';
       if (cvResults) {
         cvResults.innerHTML = out.length
           ? '<div class="corpus-list">' + out.slice(0, 80).map(function(p, idx) { return cardHtml(p.item, null, idx + 1); }).join('') + '</div>'
@@ -404,31 +489,38 @@
     });
   }
 
-  function runSimilar(pid, daysWindow) {
-    curSimPid = pid;
+  function runSimilar(rawPid, daysWindow) {
+    var cleanPid = normalizeArxivId(rawPid);
+    curSimPid = cleanPid || String(rawPid || '').trim();
     curSimDays = parseInt(daysWindow, 10) || 0;
+    updateDocumentTitle(curSimPid ? ('Similar to ' + curSimPid) : 'Similar Papers');
     if (cvFilters) cvFilters.style.display = 'none';
     if (cvIcon) cvIcon.innerHTML = ICON_SIMILAR;
     loadIndex(function(items) {
-      var seed = items.filter(function(it) { return it.pid === pid || it.arxiv_id === pid; })[0];
+      var seed = items.filter(function(it) {
+        return it.pid === cleanPid
+          || normalizeArxivId(it.pid) === cleanPid
+          || normalizeArxivId(it.arxiv_id) === cleanPid;
+      })[0];
       if (!seed) {
         if (cvTitle) cvTitle.textContent = 'Similar Papers';
-        if (cvDesc) cvDesc.textContent = 'arXiv:' + pid;
+        if (cvDesc) cvDesc.textContent = 'arXiv:' + curSimPid;
         if (cvSub) cvSub.textContent = '0 similar papers';
-        if (cvSeed) {
-          cvSeed.hidden = true;
-          cvSeed.innerHTML = '';
+        if (cvSimControls) {
+          cvSimControls.hidden = true;
+          cvSimControls.innerHTML = '';
         }
         if (cvResults) {
-          cvResults.innerHTML = '<div class="corpus-empty"><p><code>' + esc(pid) + '</code> was not found in the corpus.</p><p><a href="#search">Browse corpus search &rarr;</a></p></div>';
+          cvResults.innerHTML = '<div class="corpus-empty"><p><code>' + esc(curSimPid) + '</code> was not found in the corpus.</p><p><a href="#search">Browse corpus search &rarr;</a></p></div>';
         }
         return;
       }
       var seedWords = tokenize((seed.title || '') + ' ' + (seed.title_zh || '') + ' ' + itemDigestBlob(seed));
       var seedSet = {};
-      seedWords.forEach(function(w) { if (w.length > 2) seedSet[w] = true; });
-      var topicShortMap = {};
-      (DATA.topics || []).forEach(function(t) { topicShortMap[t.slug] = t.short; });
+      seedWords.forEach(function(w) {
+        var cleanW = w.replace(/^[^a-z0-9\u4e00-\u9fff]+|[^a-z0-9\u4e00-\u9fff]+$/g, '');
+        if (cleanW.length > 2) seedSet[cleanW] = true;
+      });
       var seedTopics = seed.topics || [];
       var seedObjs = seed.objects || [];
       var STOPWORDS = {
@@ -482,7 +574,7 @@
         (it.topics || []).forEach(function(t) {
           if (seedTopics.indexOf(t) !== -1) {
             sc += 3;
-            var shortLbl = topicShortMap[t] || t;
+            var shortLbl = (TOPIC_META[t] && TOPIC_META[t].short) || t;
             pushSignal(shortLbl, false);
             shortLbl.toLowerCase().split(/[\/\s]+/).forEach(function(part) {
               if (part.length >= 2) seenSignals[signalStem(part)] = true;
@@ -502,10 +594,10 @@
         var seenW = {};
         var sharedWords = [];
         tokenize((it.title || '') + ' ' + (it.title_zh || '') + ' ' + itemDigestBlob(it)).forEach(function(w) {
-          if (seedSet[w] && !seenW[w]) {
-            seenW[w] = true;
+          var cleanW = w.replace(/^[^a-z0-9\u4e00-\u9fff]+|[^a-z0-9\u4e00-\u9fff]+$/g, '');
+          if (cleanW.length > 2 && seedSet[cleanW] && !seenW[cleanW]) {
+            seenW[cleanW] = true;
             sc += 1;
-            var cleanW = w.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
             var stem = signalStem(cleanW);
             if (
               /^[a-z]{3,}$/.test(cleanW)
@@ -523,22 +615,22 @@
         if (sc > 0) scored.push({ item: it, score: sc, shared: shared.slice(0, 4) });
       });
       scored.sort(function(a, b) { return b.score - a.score; });
-      var topScore = scored.length ? scored[0].score : 1;
       var shownCount = Math.min(40, scored.length);
+      var paperWord = shownCount === 1 ? 'similar paper' : 'similar papers';
       if (cvTitle) cvTitle.textContent = 'Similar Papers';
       if (cvDesc) cvDesc.textContent = 'arXiv:' + seed.pid;
-      if (cvSub) cvSub.textContent = shownCount + ' similar papers';
-      if (cvSeed) {
+      if (cvSub) cvSub.textContent = shownCount + ' ' + paperWord;
+      if (cvSimControls) {
         var winTabs = [[0, 'All dates'], [30, 'Last 30d'], [90, 'Last 90d'], [180, 'Last 180d']].map(function(pair) {
           return '<button type="button" class="seg-item' + (curSimDays === pair[0] ? ' is-active' : '') + '" data-sim-days="' + pair[0] + '">' + pair[1] + '</button>';
         }).join('');
-        cvSeed.innerHTML = '<div class="recommend-controls"><div class="seg-group" aria-label="Time window">' + winTabs + '</div></div>';
-        cvSeed.hidden = false;
+        cvSimControls.innerHTML = '<div class="recommend-controls"><div class="seg-group" aria-label="Time window">' + winTabs + '</div></div>';
+        cvSimControls.hidden = false;
       }
       if (cvResults) {
         cvResults.innerHTML = scored.length
           ? '<div class="corpus-list">' + scored.slice(0, 40).map(function(x, idx) {
-              var pct = Math.max(10, Math.min(99, Math.round((x.score / Math.max(topScore, 1)) * 95)));
+              var pct = Math.max(10, Math.min(98, Math.round((x.score / (x.score + 8)) * 100)));
               return cardHtml(x.item, pct, idx + 1, x.shared);
             }).join('') + '</div>'
           : '<div class="corpus-empty"><p>No similar papers found.</p></div>';
@@ -625,7 +717,7 @@
       curMode = 'day';
       curKey = validDay;
       pendingTarget = /^p\d+$/.test(parts[1] || '') ? parts[1] : '';
-      var reportFile = (DATA.reportPrefix || 'arXiv_astro_ph_HE_daily_report_') + curKey + '.html';
+      var reportFile = getReportPrefix() + curKey + '.html';
       var frag = pendingTarget ? ('#' + pendingTarget) : '';
       syncNavBridge();
       updateSubbarUi();
@@ -635,7 +727,7 @@
           viewer.src = reportFile + frag;
         } else if (pendingTarget && viewer.contentWindow) {
           try {
-            viewer.contentWindow.postMessage({type: 'arxiv-scroll-target', targetId: pendingTarget}, '*');
+            viewer.contentWindow.postMessage({type: 'arxiv-scroll-target', targetId: pendingTarget}, getPostMessageOrigin());
           } catch (_e) {}
         } else if (!pendingTarget) {
           viewer.src = reportFile;
@@ -675,18 +767,47 @@
     }
 
     if (h.indexOf('similar/') === 0) {
+      var simRaw = h.slice(8);
+      var qIdx = simRaw.indexOf('?');
+      var simPidPart = qIdx === -1 ? simRaw : simRaw.slice(0, qIdx);
+      var simDays = 0;
+      if (qIdx !== -1) {
+        simRaw.slice(qIdx + 1).split('&').forEach(function(pair) {
+          var eq = pair.indexOf('=');
+          if (eq !== -1 && safeDecode(pair.slice(0, eq)) === 'days') {
+            simDays = parseInt(safeDecode(pair.slice(eq + 1)), 10) || 0;
+          }
+        });
+      }
       curMode = 'similar';
       curKey = 'Similar';
       syncNavBridge();
       updateSubbarUi();
       if (viewer) viewer.style.display = 'none';
       if (corpusView) corpusView.classList.add('is-visible');
-      runSimilar(safeDecode(h.slice(8)), 0);
+      runSimilar(safeDecode(simPidPart), simDays);
       return;
     }
 
     if (h === 'search' || h.indexOf('search/') === 0) {
       openSearchView(h.indexOf('search/') === 0 ? h.slice(7) : '');
+      return;
+    }
+
+    // unknown hash fallback: load latest report or corpus search instead of blank frame
+    var fallbackDay = (DATA.dates || [])[0] || '';
+    if (fallbackDay) {
+      curMode = 'day';
+      curKey = fallbackDay;
+      var fallbackFile = getReportPrefix() + fallbackDay + '.html';
+      syncNavBridge();
+      updateSubbarUi();
+      if (viewer) {
+        loadedReportFile = fallbackFile;
+        viewer.src = fallbackFile;
+      }
+    } else {
+      openSearchView('');
     }
   }
 
@@ -694,7 +815,7 @@
     viewer.addEventListener('load', function() {
       if (pendingTarget && viewer.contentWindow) {
         try {
-          viewer.contentWindow.postMessage({type: 'arxiv-scroll-target', targetId: pendingTarget}, '*');
+          viewer.contentWindow.postMessage({type: 'arxiv-scroll-target', targetId: pendingTarget}, getPostMessageOrigin());
         } catch (_e) {}
       }
     });
@@ -711,7 +832,7 @@
   if (cvFilters) {
     cvFilters.addEventListener('submit', function(e) {
       e.preventDefault();
-      runSearch();
+      runSearch(true);
     });
   }
 
@@ -721,7 +842,7 @@
       resetSearchControls();
       if (searchInput) searchInput.value = '';
       window.location.hash = '#search';
-      runSearch();
+      runSearch(false);
     });
   }
 
@@ -747,15 +868,20 @@
 
   [cvQ, cvDays, cvTopic, cvMethod, cvStatus, cvSort].forEach(function(node) {
     if (!node) return;
-    node.addEventListener('input', runSearch);
-    node.addEventListener('change', runSearch);
+    node.addEventListener('input', function() { runSearch(true); });
+    node.addEventListener('change', function() { runSearch(true); });
   });
 
-  if (cvSeed) {
-    cvSeed.addEventListener('click', function(e) {
+  if (cvSimControls) {
+    cvSimControls.addEventListener('click', function(e) {
       var btn = e.target && e.target.closest ? e.target.closest('[data-sim-days]') : null;
       if (btn && curSimPid) {
-        runSimilar(curSimPid, parseInt(btn.dataset.simDays, 10) || 0);
+        var nextDays = parseInt(btn.dataset.simDays, 10) || 0;
+        var nextHash = '#similar/' + encodeURIComponent(curSimPid) + (nextDays > 0 ? ('?days=' + nextDays) : '');
+        if (window.history && typeof window.history.replaceState === 'function') {
+          try { window.history.replaceState(null, '', nextHash); } catch (_err) {}
+        }
+        runSimilar(curSimPid, nextDays);
       }
     });
   }

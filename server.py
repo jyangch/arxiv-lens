@@ -8,7 +8,10 @@ Then open http://localhost:8080.
 """
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 import datetime
+import hashlib
 import hmac
 import html as _html
 import ipaddress
@@ -16,6 +19,7 @@ import os
 import re
 import threading
 import time
+from urllib.parse import urlparse
 import uuid
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -28,7 +32,7 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from core import (
     citations,
@@ -40,19 +44,6 @@ from core import (
     publisher,
     rollups,
     topics,
-)
-from core.config import (
-    ALLOWED_NETS,
-    CLAUDE_BACKEND,
-    FALLBACK_ORDER,
-    GEMINI_BACKEND,
-    OBSIDIAN_ARXIV_FOLDER,
-    OBSIDIAN_VAULT_PATH,
-    OPENAI_BACKEND,
-    PREFERRED_PROVIDER,
-    REPORTS_DIR,
-    STARRED_REPORT,
-    UI_TOKEN,
 )
 from core.fetcher import (
     ARXIV_COOLDOWN_SECONDS,
@@ -68,28 +59,57 @@ from core.io_utils import (
     safe_inline_json,
 )
 from core.providers import generate_report
-from core.render import save_html, write_starred_html
+from core.render import render_starred_html, save_html
 from core.ui_assets import (
     get_asset_version,
     render_brand_icon_svg,
     render_shell_topic_dot_css,
 )
 
+_PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 _NO_STORE_HEADERS = {
     'Cache-Control': 'no-store, max-age=0',
     'Pragma': 'no-cache',
     'Expires': '0',
 }
-_tasks: dict[str, dict] = {}
+_MAX_TASKS = 50
+_UNLOCK_RATE_LIMIT_MAX = 5
+_UNLOCK_RATE_LIMIT_WINDOW_S = 60.0
 
-app = FastAPI(title='arXiv Lens')
-templates = Jinja2Templates(directory='templates')
+_tasks: dict[str, dict] = {}
+_tasks_lock = threading.Lock()
+_unlock_failures: dict[str, list[float]] = {}
+_unlock_lock = threading.Lock()
+_allowed_nets_cache: (
+    tuple[
+        tuple[str, ...],
+        tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+    ]
+    | None
+) = None
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Validate configuration before serving any requests."""
+    app_config.require_valid_config()
+    yield
+
+
+app = FastAPI(title='arXiv Lens', lifespan=_lifespan)
+templates = Jinja2Templates(directory=os.path.join(_PROJECT_ROOT, 'templates'))
 templates.env.globals['render_brand_icon_svg'] = render_brand_icon_svg
 templates.env.globals['get_asset_version'] = get_asset_version
 templates.env.globals['render_shell_topic_dot_css'] = render_shell_topic_dot_css
 templates.env.globals['get_active_method_tags'] = topics.get_active_method_tags
 templates.env.globals['is_astro_objects_enabled'] = app_config.is_astro_objects_enabled
-app.mount('/static', StaticFiles(directory='static'), name='static')
+templates.env.globals['is_citations_enabled'] = lambda: app_config.get_citation_mode() != 'off'
+templates.env.globals['is_legacy_he_categories'] = app_config.is_legacy_he_categories
+app.mount(
+    '/static',
+    StaticFiles(directory=os.path.join(_PROJECT_ROOT, 'static')),
+    name='static',
+)
 
 
 # ---- Request schemas ----
@@ -98,25 +118,25 @@ app.mount('/static', StaticFiles(directory='static'), name='static')
 class RecommendRequest(BaseModel):
     """Request payload for client-side positive-ID recommendations."""
 
-    pids: list[str] = []
-    days: int = 30
+    pids: list[str] = Field(default_factory=list, max_length=500)
+    days: int = Field(default=30, ge=0)
     exclude_positives: bool = True
-    limit: int = 30
+    limit: int = Field(default=30, ge=1, le=200)
 
 
 class CitationRefreshRequest(BaseModel):
     """Parameters for owner-initiated citation refresh requests."""
 
-    days: int = 30
-    max_requests: int = 10
+    days: int = Field(default=30, ge=0)
+    max_requests: int = Field(default=10, ge=0, le=50)
     provider: str = 'auto'
 
 
 class PaperStatePatch(BaseModel):
     """Represent one batch of ``localStorage`` writes mirrored from the browser."""
 
-    set: dict[str, str] = {}
-    remove: list[str] = []
+    set: dict[str, str] = Field(default_factory=dict)
+    remove: list[str] = Field(default_factory=list)
 
 
 class ObsidianSaveRequest(BaseModel):
@@ -140,26 +160,85 @@ class ObsidianSaveRequest(BaseModel):
 # ---- Access control & middleware ----
 
 
+def _unwrap_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """Parse an IP literal and unwrap IPv4-mapped IPv6 addresses."""
+    addr = ipaddress.ip_address(host)
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped
+    return addr
+
+
+def _get_parsed_allowed_nets(
+    raw_nets: tuple[str, ...],
+) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    """Return cached parsed CIDR networks for ``raw_nets``."""
+    global _allowed_nets_cache
+    key = tuple(raw_nets)
+    if _allowed_nets_cache is not None and _allowed_nets_cache[0] == key:
+        return _allowed_nets_cache[1]
+    parsed = tuple(ipaddress.ip_network(cidr, strict=False) for cidr in key)
+    _allowed_nets_cache = (key, parsed)
+    return parsed
+
+
+def _derive_session_cookie(token: str) -> str:
+    """Derive a domain-separated HMAC cookie digest from ``UI_TOKEN``."""
+    return hmac.new(
+        token.encode('utf-8'),
+        b'arxiv-lens:ui-session:v1',
+        hashlib.sha256,
+    ).hexdigest()
+
+
 def _is_local_owner_host(host: str) -> bool:
+    """Return True if ``host`` resolves to the local loopback interface."""
     if host in ('127.0.0.1', '::1', 'localhost', 'testclient'):
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        return _unwrap_ip(host).is_loopback
     except ValueError:
         return False
 
 
 def _can_write(request: Request) -> bool:
     """Return True if this request holds owner write authority."""
-    token = UI_TOKEN
+    token = app_config.UI_TOKEN
     if token:
-        supplied = request.cookies.get('ui_token', '') or request.headers.get('X-UI-Token', '')
-        return bool(supplied) and hmac.compare_digest(supplied, token)
+        header_token = request.headers.get('X-UI-Token', '')
+        if header_token and hmac.compare_digest(header_token, token):
+            return True
+        cookie_val = request.cookies.get('ui_token', '')
+        expected_cookie = _derive_session_cookie(token)
+        return bool(cookie_val) and hmac.compare_digest(cookie_val, expected_cookie)
     host = request.client.host if request.client else ''
     return _is_local_owner_host(host)
 
 
-def _require_write(request: Request) -> None:
+def _require_same_origin(request: Request) -> None:
+    """Reject cross-site browser mutations via Fetch Metadata and Origin/Referer."""
+    sec_fetch_site = (request.headers.get('sec-fetch-site') or '').strip().lower()
+    if sec_fetch_site == 'cross-site':
+        raise HTTPException(status_code=403, detail='Cross-site requests are not allowed.')
+
+    expected_host = (request.headers.get('host') or request.url.netloc or '').strip().lower()
+    origin = (request.headers.get('origin') or '').strip()
+    if origin:
+        parsed = urlparse(origin)
+        if not parsed.netloc or parsed.netloc.lower() != expected_host:
+            raise HTTPException(status_code=403, detail='Cross-origin request rejected.')
+        return
+
+    referer = (request.headers.get('referer') or '').strip()
+    if referer:
+        parsed = urlparse(referer)
+        if not parsed.netloc or parsed.netloc.lower() != expected_host:
+            raise HTTPException(status_code=403, detail='Cross-origin referer rejected.')
+
+
+def _require_write(request: Request, *, check_origin: bool = False) -> None:
+    """Enforce owner write authority and optional same-origin CSRF verification."""
+    if check_origin:
+        _require_same_origin(request)
     if not _can_write(request):
         raise HTTPException(
             status_code=403,
@@ -167,15 +246,55 @@ def _require_write(request: Request) -> None:
         )
 
 
+def _check_unlock_rate_limit(client_ip: str) -> bool:
+    """Return True if ``client_ip`` is currently rate-limited on ``POST /unlock``."""
+    now = time.monotonic()
+    with _unlock_lock:
+        recent = [
+            ts
+            for ts in _unlock_failures.get(client_ip, [])
+            if now - ts < _UNLOCK_RATE_LIMIT_WINDOW_S
+        ]
+        if recent:
+            _unlock_failures[client_ip] = recent
+        else:
+            _unlock_failures.pop(client_ip, None)
+        return len(recent) >= _UNLOCK_RATE_LIMIT_MAX
+
+
+def _record_unlock_failure(client_ip: str) -> None:
+    """Record a failed owner unlock attempt for ``client_ip``."""
+    now = time.monotonic()
+    with _unlock_lock:
+        recent = [
+            ts
+            for ts in _unlock_failures.get(client_ip, [])
+            if now - ts < _UNLOCK_RATE_LIMIT_WINDOW_S
+        ]
+        recent.append(now)
+        _unlock_failures[client_ip] = recent
+
+
+def _clear_unlock_failures(client_ip: str) -> None:
+    """Clear failed unlock timestamps after a successful login."""
+    with _unlock_lock:
+        _unlock_failures.pop(client_ip, None)
+
+
 @app.middleware('http')
 async def _enforce_allowed_nets(request: Request, call_next):
-    nets = ALLOWED_NETS
+    if app_config.STARTUP_ERROR:
+        return PlainTextResponse(
+            f'Invalid server configuration: {app_config.STARTUP_ERROR}',
+            status_code=503,
+        )
+    nets = app_config.ALLOWED_NETS
     if nets:
         host = request.client.host if request.client else ''
         check_ip = '127.0.0.1' if host in ('testclient', 'localhost') else host
         try:
-            addr = ipaddress.ip_address(check_ip)
-            parsed_nets = [ipaddress.ip_network(cidr, strict=False) for cidr in nets]
+            addr = _unwrap_ip(check_ip)
+            parsed_nets = _get_parsed_allowed_nets(nets)
             if not any(addr in net for net in parsed_nets):
                 return PlainTextResponse('Forbidden', status_code=403)
         except ValueError:
@@ -194,27 +313,38 @@ def _get_file_version(path: str) -> str:
         return str(int(time.time() * 1000))
 
 
-def _build_raw_html_response(
-    path: str,
+def _inject_raw_html_head(
+    html: str,
     can_write: bool = True,
     extra_head: str = '',
 ) -> HTMLResponse:
-    """Serve generated HTML without caching stale iframe content.
-
-    Injects the write-capability flag and ``paper_state.js`` sync script at the
-    top of ``<head>`` so it runs before the page's own scripts read ``localStorage``.
-    """
-    with open(path, encoding='utf-8-sig') as f:
-        html = f.read()
+    """Inject write-capability state and ``paper_state.js`` into raw HTML."""
     guard = f'<script>window.__ARXIV_CAN_WRITE__ = {"true" if can_write else "false"};</script>'
     tag = (
         f'{guard}{extra_head}'
         f'<script src="/static/paper_state.js?v={get_asset_version("paper_state.js")}"></script>'
     )
-    html, replaced = re.subn(r'<head[^>]*>', lambda m: m.group(0) + tag, html, count=1)
+    injected, replaced = re.subn(
+        r'<head[^>]*>',
+        lambda match: match.group(0) + tag,
+        html,
+        count=1,
+        flags=re.IGNORECASE,
+    )
     if replaced == 0:
-        html = tag + html
-    return HTMLResponse(html, headers=_NO_STORE_HEADERS)
+        injected = tag + html
+    return HTMLResponse(injected, headers=_NO_STORE_HEADERS)
+
+
+def _build_raw_html_response(
+    path: str,
+    can_write: bool = True,
+    extra_head: str = '',
+) -> HTMLResponse:
+    """Serve generated HTML from disk without caching stale iframe content."""
+    with open(path, encoding='utf-8-sig') as f:
+        html = f.read()
+    return _inject_raw_html_head(html, can_write=can_write, extra_head=extra_head)
 
 
 def _render_partial(name: str, **ctx) -> str:
@@ -251,13 +381,13 @@ def _render_home(
 ) -> HTMLResponse:
     """Render ``home.html`` with the given main-area content."""
     can_write = _can_write(request)
-    token_configured = bool(UI_TOKEN)
+    token_configured = bool(app_config.UI_TOKEN)
     nav, nav_json = nav_mod.build_nav_context(
         selected_date=selected_date,
         active_nav=active_nav,
         rollup_kind=rollup_kind,
         rollup_key=rollup_key,
-        reports_dir=REPORTS_DIR,
+        reports_dir=app_config.REPORTS_DIR,
     )
     return templates.TemplateResponse(
         request=request,
@@ -267,6 +397,8 @@ def _render_home(
             'main_content': main_content,
             'active_nav': active_nav,
             'page_title': page_title,
+            'site_title': app_config.SITE_TITLE,
+            'repo_url': app_config.SITE_REPO_URL,
             'quick_q': request.query_params.get('q', ''),
             'can_write': can_write,
             'token_configured': token_configured,
@@ -293,6 +425,18 @@ def _humanize_fetch_error(exc: Exception) -> str:
     return msg
 
 
+def _prune_finished_tasks_locked() -> None:
+    """Trim oldest finished tasks when ``_tasks`` exceeds ``_MAX_TASKS``."""
+    if len(_tasks) < _MAX_TASKS:
+        return
+    finished_ids = [
+        tid for tid, entry in _tasks.items() if entry.get('status') in ('done', 'error')
+    ]
+    overflow = len(_tasks) - _MAX_TASKS + 1
+    for tid in finished_ids[:overflow]:
+        _tasks.pop(tid, None)
+
+
 def _run_generation_task(task_id: str, as_of: datetime.datetime, date_str: str) -> None:
     """Run fetch -> LLM -> save for ``task_id`` and update ``_tasks[task_id]``.
 
@@ -300,58 +444,69 @@ def _run_generation_task(task_id: str, as_of: datetime.datetime, date_str: str) 
     ``date``, ``messages``, ``report_path``, ``provider``, ``error``, and
     optional ``empty_reason``.
     """
-    task = _tasks[task_id]
-    task['messages'].append(f'Task: {task_id[:8]} | Date: {date_str}')
-    task['messages'].append(
-        'Provider preference: '
-        f'{PREFERRED_PROVIDER}; fallback: {", ".join(FALLBACK_ORDER) or "none"}; '
-        f'Gemini backend: {GEMINI_BACKEND}; Claude backend: {CLAUDE_BACKEND}; '
-        f'OpenAI backend: {OPENAI_BACKEND}'
-    )
-    task['messages'].append(f'Fetch anchor: {as_of.isoformat()}')
-    task['messages'].append('Fetching arXiv papers...')
-    try:
-        papers = fetch_arxiv_papers(as_of=as_of)
-    except Exception as exc:
-        clean = _humanize_fetch_error(exc)
-        task['error'] = clean
-        task['status'] = 'error'
-        task['messages'].append(f'Fetch failed: {clean}')
+    with _tasks_lock:
+        task = _tasks.get(task_id)
+    if task is None:
         return
 
-    task['messages'].append(f'Found {len(papers)} papers')
-    if not papers:
-        reason = describe_empty_window(as_of=as_of)
-        task['empty_reason'] = reason
+    try:
+        task['messages'].append(f'Task: {task_id[:8]} | Date: {date_str}')
+        task['messages'].append(
+            'Provider preference: '
+            f'{app_config.PREFERRED_PROVIDER}; '
+            f'fallback: {", ".join(app_config.FALLBACK_ORDER) or "none"}; '
+            f'Gemini backend: {app_config.GEMINI_BACKEND}; '
+            f'Claude backend: {app_config.CLAUDE_BACKEND}; '
+            f'OpenAI backend: {app_config.OPENAI_BACKEND}'
+        )
+        task['messages'].append(f'Fetch anchor: {as_of.isoformat()}')
+        task['messages'].append('Fetching arXiv papers...')
+        try:
+            papers = fetch_arxiv_papers(as_of=as_of)
+        except Exception as exc:
+            clean = _humanize_fetch_error(exc)
+            task['error'] = clean
+            task['status'] = 'error'
+            task['messages'].append(f'Fetch failed: {clean}')
+            return
+
+        task['messages'].append(f'Found {len(papers)} papers')
+        if not papers:
+            reason = describe_empty_window(as_of=as_of)
+            task['empty_reason'] = reason
+            task['status'] = 'done'
+            task['messages'].append(f'No papers: {reason}')
+            return
+
+        task['messages'].append('Calling LLM (may take several minutes)...')
+        try:
+            report, provider = generate_report(papers, on_progress=task['messages'].append)
+        except Exception as exc:
+            task['error'] = str(exc)
+            task['status'] = 'error'
+            task['messages'].append(f'LLM failed: {exc}')
+            return
+
+        task['provider'] = provider
+        task['messages'].append(f'Provider: {provider}')
+        task['report_path'] = save_html(papers, report, provider, as_of=as_of)
+        task['messages'].append(f'Output: {task["report_path"]}')
+        if app_config.AUTO_PUBLISH_SITE:
+            try:
+                publisher.schedule_background_publish(
+                    on_log=lambda msg: print(f'[auto-publish] {msg}', flush=True)
+                )
+                task['messages'].append('Auto-publish queued for GitHub Pages.')
+            except Exception as exc:
+                warn_msg = f'Auto-publish warning: {exc}'
+                print(f'[auto-publish] {warn_msg}', flush=True)
+                task['messages'].append(warn_msg)
         task['status'] = 'done'
-        task['messages'].append(f'No papers: {reason}')
-        return
-
-    task['messages'].append('Calling LLM (may take several minutes)...')
-    try:
-        report, provider = generate_report(papers, on_progress=task['messages'].append)
+        task['messages'].append('Done.')
     except Exception as exc:
         task['error'] = str(exc)
         task['status'] = 'error'
-        task['messages'].append(f'LLM failed: {exc}')
-        return
-
-    task['provider'] = provider
-    task['messages'].append(f'Provider: {provider}')
-    task['report_path'] = save_html(papers, report, provider, as_of=as_of)
-    task['messages'].append(f'Output: {task["report_path"]}')
-    if app_config.AUTO_PUBLISH_SITE:
-        try:
-            publisher.schedule_background_publish(
-                on_log=lambda msg: print(f'[auto-publish] {msg}', flush=True)
-            )
-            task['messages'].append('Auto-publish queued for GitHub Pages.')
-        except Exception as exc:
-            warn_msg = f'Auto-publish warning: {exc}'
-            print(f'[auto-publish] {warn_msg}', flush=True)
-            task['messages'].append(warn_msg)
-    task['status'] = 'done'
-    task['messages'].append('Done.')
+        task['messages'].append(f'Task failed: {exc}')
 
 
 def _render_terminal_fragment(task: dict) -> str:
@@ -375,7 +530,7 @@ def _render_terminal_fragment(task: dict) -> str:
 
 def _pack_sse_fragment(event: str, html: str) -> str:
     """Encode a possibly multiline HTML fragment as a single SSE event."""
-    lines = html.replace('\r\n', '\n').split('\n')
+    lines = html.replace('\r\n', '\n').replace('\r', '\n').split('\n')
     data_block = '\n'.join(f'data: {line}' for line in lines)
     return f'event: {event}\n{data_block}\n\n'
 
@@ -386,10 +541,14 @@ def _pack_sse_fragment(event: str, html: str) -> str:
 @app.get('/', response_model=None)
 def index(request: Request) -> HTMLResponse | RedirectResponse:
     """Redirect to the latest report, or render a placeholder if none exist."""
-    dates = list_report_dates(REPORTS_DIR, limit=1)
+    dates = list_report_dates(app_config.REPORTS_DIR, limit=1)
     if dates:
         return RedirectResponse(url=f'/r/{dates[0]}')
-    main = _render_partial('partials/placeholder_panel.html', date='any date')
+    main = _render_partial(
+        'partials/placeholder_panel.html',
+        date='',
+        can_write=_can_write(request),
+    )
     return _render_home(request, None, main)
 
 
@@ -399,7 +558,7 @@ def report_page(date: str, request: Request) -> HTMLResponse:
     parsed = parse_iso_date(date)
     if parsed is None:
         raise HTTPException(status_code=400, detail='Invalid date')
-    path = build_report_path(parsed, REPORTS_DIR)
+    path = build_report_path(parsed, app_config.REPORTS_DIR)
     if os.path.exists(path):
         main = _render_partial(
             'partials/report_frame.html',
@@ -407,7 +566,11 @@ def report_page(date: str, request: Request) -> HTMLResponse:
             raw_version=_get_file_version(path),
         )
     else:
-        main = _render_partial('partials/placeholder_panel.html', date=parsed.isoformat())
+        main = _render_partial(
+            'partials/placeholder_panel.html',
+            date=parsed.isoformat(),
+            can_write=_can_write(request),
+        )
     return _render_home(request, parsed, main)
 
 
@@ -417,7 +580,7 @@ def report_raw(date: str, request: Request) -> HTMLResponse:
     parsed = parse_iso_date(date)
     if parsed is None:
         raise HTTPException(status_code=400, detail='Invalid date')
-    path = build_report_path(parsed, REPORTS_DIR)
+    path = build_report_path(parsed, app_config.REPORTS_DIR)
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail='Report not found')
     return _build_raw_html_response(path, can_write=_can_write(request))
@@ -426,17 +589,15 @@ def report_raw(date: str, request: Request) -> HTMLResponse:
 @app.get('/starred', response_class=HTMLResponse)
 def starred_page(request: Request) -> HTMLResponse:
     """Render the shell page for the starred / Obsidian collection."""
-    path = os.path.join(REPORTS_DIR, STARRED_REPORT)
+    path = os.path.join(app_config.REPORTS_DIR, app_config.STARRED_REPORT)
     main = _render_partial('partials/starred_frame.html', raw_version=_get_file_version(path))
-    return _render_home(request, None, main, active_nav='starred', page_title='Starred paper list')
+    return _render_home(request, None, main, active_nav='starred', page_title='Starred Papers')
 
 
 @app.get('/starred/raw')
 def starred_raw(request: Request) -> HTMLResponse:
     """Serve the standalone starred / Obsidian collection page."""
-    path = os.path.join(REPORTS_DIR, STARRED_REPORT)
-    if not os.path.exists(path):
-        write_starred_html(provider='local', reports_dir=REPORTS_DIR)
+    path = os.path.join(app_config.REPORTS_DIR, app_config.STARRED_REPORT)
     can_write = _can_write(request)
     extra_head = ''
     if can_write:
@@ -444,7 +605,13 @@ def starred_raw(request: Request) -> HTMLResponse:
         if meta_map:
             payload = safe_inline_json(meta_map)
             extra_head = f'<script>window.__ARXIV_STARRED_META__ = {payload};</script>'
-    return _build_raw_html_response(path, can_write=can_write, extra_head=extra_head)
+    if os.path.exists(path):
+        return _build_raw_html_response(path, can_write=can_write, extra_head=extra_head)
+    return _inject_raw_html_head(
+        render_starred_html('local'),
+        can_write=can_write,
+        extra_head=extra_head,
+    )
 
 
 # ---- Session & owner access routes ----
@@ -454,21 +621,17 @@ def starred_raw(request: Request) -> HTMLResponse:
 def session_status(request: Request) -> JSONResponse:
     """Report current visitor write capability and token lock configuration."""
     return JSONResponse(
-        {'can_write': _can_write(request), 'token_configured': bool(UI_TOKEN)},
+        {'can_write': _can_write(request), 'token_configured': bool(app_config.UI_TOKEN)},
         headers=_NO_STORE_HEADERS,
     )
 
 
 @app.get('/unlock', response_model=None)
-def unlock_page(request: Request, token: str = ''):
-    """Render owner unlock form or accept ``?token=...`` shortcut."""
-    if token and UI_TOKEN and hmac.compare_digest(token, UI_TOKEN):
-        resp = RedirectResponse(url='/', status_code=303)
-        resp.set_cookie('ui_token', token, httponly=True, samesite='lax', max_age=90 * 86400)
-        return resp
+def unlock_page(request: Request) -> HTMLResponse:
+    """Render owner unlock form (token submission requires ``POST /unlock``)."""
     main = _render_partial(
         'partials/unlock_panel.html',
-        token_configured=bool(UI_TOKEN),
+        token_configured=bool(app_config.UI_TOKEN),
         can_write=_can_write(request),
         error='',
     )
@@ -476,28 +639,55 @@ def unlock_page(request: Request, token: str = ''):
 
 
 @app.post('/unlock', response_model=None)
-def unlock_submit(request: Request, token: str = Form(...)):
-    """Validate owner token form submission and set auth cookie."""
-    if not UI_TOKEN or not hmac.compare_digest(token.strip(), UI_TOKEN):
+def unlock_submit(request: Request, token: str = Form(...)) -> HTMLResponse | RedirectResponse:
+    """Validate owner token form submission and set HMAC auth cookie."""
+    _require_same_origin(request)
+    client_ip = request.client.host if request.client else 'unknown'
+    if _check_unlock_rate_limit(client_ip):
         main = _render_partial(
             'partials/unlock_panel.html',
-            token_configured=bool(UI_TOKEN),
+            token_configured=bool(app_config.UI_TOKEN),
+            can_write=False,
+            error='Too many failed unlock attempts. Wait a minute and try again.',
+        )
+        resp = _render_home(
+            request, None, main, active_nav='unlock', page_title='Unlock Owner Mode'
+        )
+        resp.status_code = 429
+        return resp
+
+    configured = app_config.UI_TOKEN
+    if not configured or not hmac.compare_digest(token.strip(), configured):
+        _record_unlock_failure(client_ip)
+        main = _render_partial(
+            'partials/unlock_panel.html',
+            token_configured=bool(configured),
             can_write=False,
             error='Invalid token (or UI_TOKEN is not configured on the server).'
-            if not UI_TOKEN
+            if not configured
             else 'Invalid owner token.',
         )
         return _render_home(
             request, None, main, active_nav='unlock', page_title='Unlock Owner Mode'
         )
+
+    _clear_unlock_failures(client_ip)
     resp = RedirectResponse(url='/', status_code=303)
-    resp.set_cookie('ui_token', token.strip(), httponly=True, samesite='lax', max_age=90 * 86400)
+    resp.set_cookie(
+        'ui_token',
+        _derive_session_cookie(configured),
+        httponly=True,
+        samesite='lax',
+        secure=(request.url.scheme == 'https'),
+        max_age=90 * 86400,
+    )
     return resp
 
 
 @app.post('/lock')
-def lock_session() -> RedirectResponse:
+def lock_session(request: Request) -> RedirectResponse:
     """Clear the owner unlock cookie."""
+    _require_same_origin(request)
     resp = RedirectResponse(url='/', status_code=303)
     resp.delete_cookie('ui_token')
     return resp
@@ -517,15 +707,20 @@ def search_page(
     sort: str = 'relevance',
 ) -> HTMLResponse:
     """Render cross-day bilingual corpus search results."""
-    result = discovery.search_papers(
-        q,
-        days=days,
-        topic=topic,
-        method=method,
-        status=status,
-        sort=sort,
-        limit=100,
-    )
+    if days < 0:
+        raise HTTPException(status_code=400, detail='days must be >= 0')
+    try:
+        result = discovery.search_papers(
+            q,
+            days=days,
+            topic=topic,
+            method=method,
+            status=status,
+            sort=sort,
+            limit=100,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     main = _render_partial(
         'partials/search_panel.html',
         result=result,
@@ -550,21 +745,30 @@ def search_api(
     limit: int = 100,
 ) -> JSONResponse:
     """Return bilingual corpus search results as JSON."""
-    res = discovery.search_papers(
-        q,
-        days=days,
-        topic=topic,
-        method=method,
-        status=status,
-        sort=sort,
-        limit=limit,
-    )
+    if days < 0:
+        raise HTTPException(status_code=400, detail='days must be >= 0')
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=400, detail='limit must be between 1 and 200')
+    try:
+        res = discovery.search_papers(
+            q,
+            days=days,
+            topic=topic,
+            method=method,
+            status=status,
+            sort=sort,
+            limit=limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return JSONResponse(res, headers=_NO_STORE_HEADERS)
 
 
 @app.get('/similar/{arxiv_id:path}', response_class=HTMLResponse)
 def similar_page(request: Request, arxiv_id: str, days: int = 0) -> HTMLResponse:
     """Render papers most similar to ``arxiv_id`` using TF-IDF cosine similarity."""
+    if days < 0:
+        raise HTTPException(status_code=400, detail='days must be >= 0')
     res = discovery.find_similar_papers(arxiv_id, days=days, limit=40)
     main = _render_partial(
         'partials/similar_panel.html',
@@ -580,6 +784,8 @@ def similar_page(request: Request, arxiv_id: str, days: int = 0) -> HTMLResponse
 @app.get('/recommend', response_class=HTMLResponse)
 def recommend_page(request: Request, days: int = 30) -> HTMLResponse:
     """Render personalized LinearSVC recommendations for unseen papers."""
+    if days < 0:
+        raise HTTPException(status_code=400, detail='days must be >= 0')
     can_write = _can_write(request)
     visitor_mode = not can_write
     if visitor_mode:
@@ -646,9 +852,12 @@ def summary_page(request: Request, kind: str = 'month', key: str = '') -> HTMLRe
     """Render week, month, or year rollup statistics and top papers."""
     if kind not in ('week', 'month', 'year'):
         raise HTTPException(status_code=400, detail='Invalid rollup period kind')
-    data = rollups.build_rollup(kind=kind, key=key)
+    try:
+        data = rollups.build_rollup(kind=kind, key=key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     main = _render_partial('partials/summary_panel.html', rollup=data)
-    title = f'{kind.title()} Rollup · {data["key"]}' if data['key'] else 'Period Rollups'
+    title = f'{kind.title()} Rollup \u00b7 {data["key"]}' if data['key'] else 'Period Rollups'
     return _render_home(
         request,
         None,
@@ -665,9 +874,12 @@ def summary_raw(request: Request, kind: str, key: str) -> HTMLResponse:
     """Render a standalone week, month, or year rollup document without app chrome."""
     if kind not in ('week', 'month', 'year'):
         raise HTTPException(status_code=400, detail='Invalid rollup period kind')
-    data = rollups.build_rollup(kind=kind, key=key)
+    try:
+        data = rollups.build_rollup(kind=kind, key=key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     title = (
-        f'{data["label"]} · {kind.title()} Rollup'
+        f'{data["label"]} \u00b7 {kind.title()} Rollup'
         if data.get('label')
         else f'{kind.title()} Rollup'
     )
@@ -677,6 +889,7 @@ def summary_raw(request: Request, kind: str, key: str) -> HTMLResponse:
         context={
             'rollup': data,
             'page_title': title,
+            'site_title': app_config.SITE_TITLE,
             'standalone_rollup': True,
             'can_write': _can_write(request),
         },
@@ -689,20 +902,29 @@ def summary_api(kind: str = 'month', key: str = '') -> JSONResponse:
     """Return JSON week, month, or year rollup aggregation."""
     if kind not in ('week', 'month', 'year'):
         raise HTTPException(status_code=400, detail='Invalid rollup period kind')
-    data = rollups.build_rollup(kind=kind, key=key)
+    try:
+        data = rollups.build_rollup(kind=kind, key=key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return JSONResponse(data, headers=_NO_STORE_HEADERS)
 
 
 @app.post('/api/citations/refresh')
 async def citations_refresh_api(request: Request) -> JSONResponse:
     """Refresh NASA SciX / INSPIRE-HEP citation counts for owner sessions."""
-    _require_write(request)
+    _require_write(request, check_origin=True)
     days = 30
     max_requests = 10
     provider = 'auto'
 
     raw_body = (await request.body()).strip()
     if raw_body:
+        content_type = (request.headers.get('content-type') or '').lower()
+        if 'application/json' not in content_type:
+            raise HTTPException(
+                status_code=415,
+                detail='Content-Type must be application/json when supplying a body.',
+            )
         try:
             payload = CitationRefreshRequest.model_validate_json(raw_body)
         except ValidationError as exc:
@@ -724,8 +946,14 @@ async def citations_refresh_api(request: Request) -> JSONResponse:
     if 'provider' in request.query_params:
         provider = request.query_params['provider']
 
+    if days < 0:
+        raise HTTPException(status_code=400, detail='days must be >= 0')
+    if max_requests < 0 or max_requests > 50:
+        raise HTTPException(status_code=400, detail='max_requests must be between 0 and 50')
+
     try:
-        res = citations.refresh_citations(
+        res = await asyncio.to_thread(
+            citations.refresh_citations,
             provider=provider,
             days=days,
             max_requests=max_requests,
@@ -743,26 +971,26 @@ def paper_state_get(request: Request) -> JSONResponse:
     """Return every stored starred / Obsidian key with its paper snapshot."""
     if not _can_write(request):
         return JSONResponse({}, headers=_NO_STORE_HEADERS)
-    return JSONResponse(paper_state.load_state(paper_state.STATE_PATH), headers=_NO_STORE_HEADERS)
+    return JSONResponse(paper_state.load_state(), headers=_NO_STORE_HEADERS)
 
 
 @app.post('/api/paper-state')
 def paper_state_post(patch: PaperStatePatch, request: Request) -> JSONResponse:
     """Apply mirrored starred / Obsidian writes and report the stored key count."""
-    _require_write(request)
-    state = paper_state.apply_changes(patch.set, patch.remove, paper_state.STATE_PATH)
+    _require_write(request, check_origin=True)
+    state = paper_state.apply_changes(patch.set, patch.remove)
     return JSONResponse({'count': len(state)}, headers=_NO_STORE_HEADERS)
 
 
 @app.post('/api/obsidian/save')
 def obsidian_save(req: ObsidianSaveRequest, request: Request) -> JSONResponse:
     """Write or safely append a paper note in the local Obsidian vault folder."""
-    _require_write(request)
+    _require_write(request, check_origin=True)
     try:
         result = obsidian.save_obsidian_note(
             req.model_dump(),
-            vault_path=OBSIDIAN_VAULT_PATH,
-            folder_name=OBSIDIAN_ARXIV_FOLDER,
+            vault_path=app_config.OBSIDIAN_VAULT_PATH,
+            folder_name=app_config.OBSIDIAN_ARXIV_FOLDER,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -783,7 +1011,10 @@ def obsidian_saved(request: Request) -> JSONResponse:
     """Return sorted arXiv IDs already saved in the local Obsidian folder."""
     if not _can_write(request):
         return JSONResponse({'arxiv_ids': []}, headers=_NO_STORE_HEADERS)
-    ids = obsidian.list_saved_arxiv_ids(OBSIDIAN_VAULT_PATH, OBSIDIAN_ARXIV_FOLDER)
+    ids = obsidian.list_saved_arxiv_ids(
+        app_config.OBSIDIAN_VAULT_PATH,
+        app_config.OBSIDIAN_ARXIV_FOLDER,
+    )
     return JSONResponse({'arxiv_ids': ids}, headers=_NO_STORE_HEADERS)
 
 
@@ -793,62 +1024,78 @@ def obsidian_saved(request: Request) -> JSONResponse:
 @app.post('/generate', response_class=HTMLResponse)
 def generate(request: Request, date: str = Form(...), force: str = Form('')) -> HTMLResponse:
     """Spawn a background generation task and return the running panel."""
-    _require_write(request)
+    _require_write(request, check_origin=True)
     parsed = parse_iso_date(date)
     if parsed is None:
         raise HTTPException(status_code=400, detail='Invalid date')
 
-    existing_path = build_report_path(parsed, REPORTS_DIR)
+    date_iso = parsed.isoformat()
+    existing_path = build_report_path(parsed, app_config.REPORTS_DIR)
     if os.path.exists(existing_path) and force.strip().lower() not in ('1', 'true', 'yes'):
         return HTMLResponse(
-            _render_partial('partials/generate_exists_panel.html', date=parsed.isoformat())
+            _render_partial('partials/generate_exists_panel.html', date=date_iso),
+            headers=_NO_STORE_HEADERS,
         )
 
     cooldown_s = get_cooldown_remaining()
     if cooldown_s > 0:
         mins = (cooldown_s + 59) // 60
         msg = f'arXiv API is rate-limiting requests. Cooldown active; retry in ~{mins} min.'
-        return HTMLResponse(_render_partial('partials/error_panel.html', message=msg))
+        return HTMLResponse(
+            _render_partial('partials/error_panel.html', message=msg),
+            headers=_NO_STORE_HEADERS,
+        )
+
+    with _tasks_lock:
+        for active_id, active_task in _tasks.items():
+            if active_task.get('date') == date_iso and active_task.get('status') == 'running':
+                html = _render_partial('partials/status_panel.html', task_id=active_id)
+                return HTMLResponse(html, headers=_NO_STORE_HEADERS)
+        _prune_finished_tasks_locked()
+        task_id = str(uuid.uuid4())
+        _tasks[task_id] = {
+            'status': 'running',
+            'date': date_iso,
+            'messages': [],
+            'report_path': None,
+            'provider': None,
+            'error': None,
+        }
 
     as_of = ARXIV_TZ.localize(datetime.datetime.combine(parsed, datetime.time(hour=12)))
-    task_id = str(uuid.uuid4())
-    _tasks[task_id] = {
-        'status': 'running',
-        'date': parsed.isoformat(),
-        'messages': [],
-        'report_path': None,
-        'provider': None,
-        'error': None,
-    }
     threading.Thread(
         target=_run_generation_task,
-        args=(task_id, as_of, parsed.isoformat()),
+        args=(task_id, as_of, date_iso),
         daemon=True,
     ).start()
     html = _render_partial('partials/status_panel.html', task_id=task_id)
-    return HTMLResponse(html)
+    return HTMLResponse(html, headers=_NO_STORE_HEADERS)
 
 
 @app.get('/generate/stream/{task_id}')
 async def generate_stream(task_id: str, request: Request) -> StreamingResponse:
     """Stream worker log lines via SSE, ending with a single ``done`` event."""
+    _require_write(request)
 
     async def _stream_events():
         sent = 0
         while True:
             if await request.is_disconnected():
                 break
-            task = _tasks.get(task_id)
+            with _tasks_lock:
+                task = _tasks.get(task_id)
             if task is None:
                 yield _pack_sse_fragment(
                     'done',
                     '<div class="alert alert-error">Task not found.</div>',
                 )
                 return
-            while sent < len(task['messages']):
-                safe = _html.escape(task['messages'][sent])
+            messages = list(task['messages'])
+            while sent < len(messages):
+                safe = _html.escape(messages[sent]).replace('\r\n', '\n').replace('\r', '\n')
+                safe_html = safe.replace('\n', '<br>')
                 sent += 1
-                yield f'data: <div class="log-line">{safe}</div>\n\n'
+                yield f'data: <div class="log-line">{safe_html}</div>\n\n'
             if task['status'] in ('done', 'error'):
                 yield _pack_sse_fragment('done', _render_terminal_fragment(task))
                 return
@@ -869,6 +1116,7 @@ def controls(request: Request, active: str = '') -> HTMLResponse:
         _render_controls(
             selected,
             can_write=_can_write(request),
-            token_configured=bool(UI_TOKEN),
-        )
+            token_configured=bool(app_config.UI_TOKEN),
+        ),
+        headers=_NO_STORE_HEADERS,
     )

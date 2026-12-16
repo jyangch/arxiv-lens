@@ -38,6 +38,7 @@
       resultEn: data.resultEn || '',
       caveat: data.caveat || '',
       caveatEn: data.caveatEn || '',
+      summary: data.summary || '',
       status: data.status || 'submitted',
       statusLabel: data.statusLabel || '',
       statusVisible: Boolean(data.statusLabel && data.statusLabel !== 'Submitted' && data.statusLabel !== '已投稿'),
@@ -50,6 +51,17 @@
       citationCount: Number(data.citationCount || 0),
       citeSource: data.citeSource || 'scix'
     };
+  }
+
+  function pruneSnapshotIfUnused(base) {
+    try {
+      var hasAny = localStorage.getItem(base + ':starred') === '1'
+        || localStorage.getItem(base + ':obsidian') === '1'
+        || localStorage.getItem(base + ':crafted') === '1';
+      if (!hasAny) {
+        localStorage.removeItem(base + ':paper');
+      }
+    } catch (_e) {}
   }
 
   function isObsidianSaved(base, arxivId) {
@@ -66,25 +78,61 @@
     return ids.indexOf(arxivId) !== -1 || ids.some(function(x) { return x.replace(/v\d+$/i, '') === bare; });
   }
 
+  function extractMethodParts(method, methodTag) {
+    var rawMethod = String(method || '').trim();
+    var rawTag = String(methodTag || '').trim().replace(/^\[|\]$/g, '').trim();
+    var m = rawMethod.match(/^\s*\[([A-Za-z][A-Za-z0-9_-]*)\]\s*/);
+    if (m) {
+      var extracted = m[1];
+      var rest = rawMethod.slice(m[0].length).trim();
+      var dup = rest.match(/^\s*\[([A-Za-z][A-Za-z0-9_-]*)\]\s*/);
+      if (dup && dup[1].toLowerCase() === extracted.toLowerCase()) {
+        rest = rest.slice(dup[0].length).trim();
+      }
+      var finalTag = rawTag || extracted;
+      return { tag: finalTag, body: rest ? '[' + finalTag + '] ' + rest : '[' + finalTag + ']' };
+    }
+    if (rawTag && rawMethod) return { tag: rawTag, body: '[' + rawTag + '] ' + rawMethod };
+    return { tag: rawTag, body: rawMethod };
+  }
+
+  function isEnglishLang() {
+    try {
+      if (document && document.documentElement && document.documentElement.dataset && document.documentElement.dataset.lang) {
+        return document.documentElement.dataset.lang === 'en';
+      }
+    } catch (_e) {}
+    return false;
+  }
+
   function formatMarkdown(data, note) {
+    var isEn = isEnglishLang();
+    var qText = isEn ? (data.questionEn || data.question || '') : (data.question || data.questionEn || '');
+    var mRaw = isEn ? (data.methodEn || data.method || '') : (data.method || data.methodEn || '');
+    var rText = isEn ? (data.resultEn || data.result || '') : (data.result || data.resultEn || '');
+    var cText = isEn ? (data.caveatEn || data.caveat || '') : (data.caveat || data.caveatEn || '');
+    var summaryText = String(data.summary || '').trim();
+    var methodParts = extractMethodParts(mRaw, data.methodTag);
     var lines = [
-      data.titleEn || 'Unknown',
+      data.titleEn || data.titleZh || 'Unknown',
       '',
       '[arXiv:' + (data.arxivId || 'Unknown') + '](' + (data.url || '') + ')',
       '',
-      '**作者：** ' + (data.authors || 'Unknown'),
+      (isEn ? '**Authors:** ' : '**作者：** ') + (data.authors || 'Unknown'),
       ''
     ];
     var analysis = [];
-    if (data.question) analysis.push('**研究问题：** ' + data.question);
-    if (data.method) {
-      var m = data.methodTag ? '[' + data.methodTag + '] ' + data.method : data.method;
-      analysis.push('**研究方法：** ' + m);
+    if (qText) analysis.push((isEn ? '**Research Question:** ' : '**研究问题：** ') + qText);
+    if (methodParts.body) analysis.push((isEn ? '**Method:** ' : '**研究方法：** ') + methodParts.body);
+    if (rText) analysis.push((isEn ? '**Results:** ' : '**研究结果：** ') + rText);
+    if (cText) analysis.push((isEn ? '**Limitations & Next Steps:** ' : '**潜在不足与延伸方向：** ') + cText);
+    if (!analysis.length && summaryText) {
+      analysis.push((isEn ? '**Abstract:** ' : '**摘要：** ') + summaryText);
     }
-    if (data.result) analysis.push('**研究结果：** ' + data.result);
-    if (data.caveat) analysis.push('**潜在不足与延伸方向：** ' + data.caveat);
     if (analysis.length) lines.push(analysis.join('\n'));
-    if (note && note.trim()) lines.push('', '---', '', '**个人备注：** ' + note.trim());
+    if (note && note.trim()) {
+      lines.push('', '---', '', (isEn ? '**Personal Note:** ' : '**个人备注：** ') + note.trim());
+    }
     return lines.join('\n') + '\n';
   }
 
@@ -128,6 +176,7 @@
         starBtn.classList.toggle('is-active', starred);
         starBtn.innerHTML = starred ? ICONS.starFilled : ICONS.star;
         starBtn.title = starred ? 'Remove star' : 'Mark as starred';
+        if (starBtn.setAttribute) starBtn.setAttribute('aria-label', starBtn.title);
       }
       var obsBtn = card.querySelector('.corpus-obsidian-btn');
       if (obsBtn) {
@@ -137,6 +186,7 @@
           obsBtn.classList.toggle('is-active', obs);
           obsBtn.innerHTML = obs ? ICONS.bookmarkFilled : ICONS.bookmark;
           obsBtn.title = obs ? 'Remove Obsidian mark' : 'Save to Obsidian';
+          if (obsBtn.setAttribute) obsBtn.setAttribute('aria-label', obsBtn.title);
         }
       }
     });
@@ -177,11 +227,12 @@
       var base = cardBase(data);
       try {
         var next = localStorage.getItem(base + ':starred') === '1' ? '' : '1';
-        localStorage.setItem(base + ':paper', JSON.stringify(snapshotFromData(data)));
         if (next) {
+          localStorage.setItem(base + ':paper', JSON.stringify(snapshotFromData(data)));
           localStorage.setItem(base + ':starred', '1');
         } else {
           localStorage.removeItem(base + ':starred');
+          pruneSnapshotIfUnused(base);
         }
       } catch (_e) {}
       window.syncCorpusCards();
@@ -199,7 +250,9 @@
       if (isObsidianSaved(oBase, oid)) {
         try {
           localStorage.removeItem(oBase + ':obsidian');
+          localStorage.removeItem(oBase + ':crafted');
           if (oid) localStorage.setItem(UNMARKED_PREFIX + oid, '1');
+          pruneSnapshotIfUnused(oBase);
         } catch (_e) {}
         window.syncCorpusCards();
         if (window.ArxivUI) window.ArxivUI.toast('Removed Obsidian mark', { kind: 'info' });

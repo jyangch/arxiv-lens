@@ -11,9 +11,9 @@
       </div>
     </div>
     {% if visitor_mode %}
-      <p class="corpus-stats-line">Browser local stars</p>
+      <p id="recommend-stats-line" class="corpus-stats-line">Browser local stars</p>
     {% elif rec %}
-      <p class="corpus-stats-line">{{ rec['items']|length }} recommended</p>
+      <p id="recommend-stats-line" class="corpus-stats-line">{{ rec['items']|length }} recommended</p>
     {% endif %}
   </header>
 
@@ -37,7 +37,7 @@
       <span class="profile-toggle-label">Interest Profile</span>
       {% if rec and rec.matched_positives %}
         <span class="ui-sep" aria-hidden="true"></span>
-        <span class="profile-toggle-meta">learned from {{ rec.matched_positives }} papers</span>
+        <span class="profile-toggle-meta">learned from {{ rec.matched_positives }} {{ 'paper' if rec.matched_positives == 1 else 'papers' }}</span>
       {% else %}
         <span class="ui-sep" aria-hidden="true" hidden></span>
         <span class="profile-toggle-meta" hidden></span>
@@ -70,7 +70,7 @@
     var sep = btn.querySelector('.ui-sep');
     var meta = btn.querySelector('.profile-toggle-meta');
     if (meta && matched > 0) {
-      meta.textContent = 'learned from ' + matched + ' papers';
+      meta.textContent = 'learned from ' + matched + (matched === 1 ? ' paper' : ' papers');
       meta.hidden = false;
       if (sep) sep.hidden = false;
     }
@@ -106,11 +106,24 @@
       if (box) {
         box.innerHTML = html;
         syncProfileBtn();
+        var statsLine = document.getElementById('recommend-stats-line');
+        if (statsLine) {
+          var count = box.querySelectorAll('.corpus-card').length;
+          statsLine.textContent = count > 0 ? (count + ' recommended') : 'Browser local stars';
+        }
         if (window.syncCorpusCards) window.syncCorpusCards();
       }
     }).catch(function(err) {
       var box = document.getElementById('recommend-results');
-      if (box) box.innerHTML = '<div class="corpus-empty"><p>Failed to compute recommendations: ' + err.message + '</p></div>';
+      if (box) {
+        box.innerHTML = '';
+        var empty = document.createElement('div');
+        empty.className = 'corpus-empty';
+        var msg = document.createElement('p');
+        msg.textContent = 'Failed to compute recommendations: ' + (err && err.message ? err.message : String(err));
+        empty.appendChild(msg);
+        box.appendChild(empty);
+      }
     });
   }
   if (document.readyState === 'loading') {

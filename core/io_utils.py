@@ -1,20 +1,40 @@
 """Shared file I/O, report path, date parsing, and JSON serialization helpers."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 import contextlib
 import datetime
 import glob
 import json
 import os
 import re
+import sqlite3
 import tempfile
+from typing import TypeVar
 
 from core import config
 
+_ItemT = TypeVar('_ItemT')
 ISO_DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
-REPORT_FILENAME_PREFIX = 'arXiv_astro_ph_HE_daily_report_'
-REPORT_FILENAME_RE = re.compile(r'arXiv_astro_ph_HE_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
 ANY_REPORT_FILENAME_RE = re.compile(r'^arXiv_[A-Za-z0-9_]+_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
+
+
+def iter_chunks(items: Sequence[_ItemT], size: int = 500) -> Iterator[Sequence[_ItemT]]:
+    """Yield consecutive slices of ``items`` of length at most ``size``.
+
+    Args:
+        items: Sequence to partition (for example SQLite ``IN`` clause bindings).
+        size: Positive maximum chunk size.
+
+    Yields:
+        Non-empty slices of ``items``.
+
+    Raises:
+        ValueError: If ``size`` is less than 1.
+    """
+    if size < 1:
+        raise ValueError(f'chunk size must be >= 1, got {size}')
+    for offset in range(0, len(items), size):
+        yield items[offset : offset + size]
 
 
 def category_to_slug(categories: Sequence[str] | None = None) -> str:
@@ -29,11 +49,24 @@ def category_to_slug(categories: Sequence[str] | None = None) -> str:
 
     Returns:
         Underscore-separated alphanumeric slug string.
+
+    Raises:
+        TypeError: If ``categories`` is passed as a bare string instead of a sequence.
     """
+    if isinstance(categories, str):
+        raise TypeError('categories must be a sequence of category strings, not a bare str')
     active = config.ARXIV_CATEGORIES if categories is None else tuple(categories)
     if not active:
         active = ('astro-ph.HE',)
     return '_'.join(re.sub(r'[^A-Za-z0-9]+', '_', cat).strip('_') for cat in active)
+
+
+def get_cache_namespace_prefix(categories: Sequence[str] | None = None) -> str:
+    """Return ``''`` for legacy single ``astro-ph.HE``, else ``'<slug>_'``."""
+    active = config.ARXIV_CATEGORIES if categories is None else tuple(categories)
+    if config.is_legacy_he_categories(active):
+        return ''
+    return f'{category_to_slug(active)}_'
 
 
 def get_report_filename_prefix(categories: Sequence[str] | None = None) -> str:
@@ -72,14 +105,25 @@ def build_report_filename(date_value: datetime.date | str) -> str:
 
     Returns:
         Filename like ``arXiv_astro_ph_HE_daily_report_2026-12-16.html``.
+
+    Raises:
+        ValueError: If ``date_value`` is not a valid ``YYYY-MM-DD`` date.
     """
-    iso_date = date_value.isoformat() if isinstance(date_value, datetime.date) else str(date_value)
+    if isinstance(date_value, datetime.datetime):
+        iso_date = date_value.date().isoformat()
+    elif isinstance(date_value, datetime.date):
+        iso_date = date_value.isoformat()
+    else:
+        parsed = parse_iso_date(str(date_value))
+        if parsed is None:
+            raise ValueError(f'invalid report date {date_value!r}; expected YYYY-MM-DD')
+        iso_date = parsed.isoformat()
     return f'{get_report_filename_prefix()}{iso_date}.html'
 
 
 def build_report_path(
     date_value: datetime.date | str,
-    reports_dir: str = config.REPORTS_DIR,
+    reports_dir: str | None = None,
 ) -> str:
     """Return the filesystem path for a daily digest HTML file.
 
@@ -90,11 +134,12 @@ def build_report_path(
     Returns:
         Joined filesystem path to the daily digest HTML file.
     """
-    return os.path.join(reports_dir, build_report_filename(date_value))
+    target_dir = config.REPORTS_DIR if reports_dir is None else reports_dir
+    return os.path.join(target_dir, build_report_filename(date_value))
 
 
 def list_report_dates(
-    reports_dir: str = config.REPORTS_DIR,
+    reports_dir: str | None = None,
     *,
     limit: int | None = None,
 ) -> list[str]:
@@ -107,9 +152,10 @@ def list_report_dates(
     Returns:
         Sorted list of valid ``YYYY-MM-DD`` strings in descending order.
     """
+    target_dir = config.REPORTS_DIR if reports_dir is None else reports_dir
     prefix = get_report_filename_prefix()
     name_re = get_report_filename_re()
-    pattern = os.path.join(reports_dir, f'{prefix}*.html')
+    pattern = os.path.join(target_dir, f'{prefix}*.html')
     dates: list[str] = []
     for file_path in glob.glob(pattern):
         match = name_re.fullmatch(os.path.basename(file_path))
@@ -125,7 +171,7 @@ def list_report_dates(
 
 
 def resolve_db_path(
-    reports_dir: str = config.REPORTS_DIR,
+    reports_dir: str | None = None,
     db_path: str | None = None,
 ) -> str:
     """Resolve the SQLite corpus path for a given reports directory.
@@ -139,9 +185,10 @@ def resolve_db_path(
     """
     if db_path:
         return db_path
-    if os.path.normpath(reports_dir) == os.path.normpath(config.REPORTS_DIR):
+    target_dir = config.REPORTS_DIR if reports_dir is None else reports_dir
+    if os.path.normpath(target_dir) == os.path.normpath(config.REPORTS_DIR):
         return os.path.join(config.ARXIV_DATA_DIR, 'papers.db')
-    return os.path.join(reports_dir, '.data', 'papers.db')
+    return os.path.join(target_dir, '.data', 'papers.db')
 
 
 def atomic_write_text(path: str, text: str, encoding: str = 'utf-8') -> None:
@@ -204,7 +251,7 @@ def parse_json_list(raw: str | None) -> list[str]:
     return [str(item) for item in parsed] if isinstance(parsed, list) else []
 
 
-def compute_cutoff_date(conn, days: int) -> str:
+def compute_cutoff_date(conn: sqlite3.Connection, days: int) -> str:
     """Compute an ISO cutoff date ``days`` before the newest indexed report date.
 
     Args:

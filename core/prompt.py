@@ -1,5 +1,7 @@
 """Prompt construction: build the per-paper input block and the full LLM prompt."""
 
+from html import escape as _html_escape
+
 from core import config, topics
 from core.fragments import extract_display_arxiv_id
 from core.pub_status import classify_pub_status
@@ -68,7 +70,7 @@ _HE_PROMPT_TEMPLATE = """\
 - 结构如下（最多入选 {max_highlights} 篇，每篇成对输出 1 行中文与 1 行英文 <p>）：
   <div class="highlight-box">
   <h3>今日重点</h3>
-  <p class="hl-zh" data-lang="zh"><a href="#pN">[N]</a> 1 句精炼中文点出该工作的非平凡科学贡献（如首次给出某能段上限、挑战某标准模型等），避免原样重复“研究问题”</p>
+  <p class="hl-zh" data-lang="zh"><a href="#pN">[N]</a> 1 句精炼中文点出该工作的非平凡科学贡献（如首次给出某能段上限、挑战某标准模型等），避免原样重复"研究问题"</p>
   <p class="hl-en" data-lang="en"><a href="#pN">[N]</a> 1 concise English sentence stating the paper's non-trivial contribution (e.g., first PeV upper limit on X, or challenging the standard Y model), without repeating the Research Question verbatim</p>
   </div>
 
@@ -159,7 +161,7 @@ _GENERAL_PROMPT_TEMPLATE = """\
 - 结构如下（最多入选 {max_highlights} 篇，每篇成对输出 1 行中文与 1 行英文 <p>）：
   <div class="highlight-box">
   <h3>今日重点</h3>
-  <p class="hl-zh" data-lang="zh"><a href="#pN">[N]</a> 1 句精炼中文点出该工作的非平凡核心贡献，避免原样重复“研究问题”</p>
+  <p class="hl-zh" data-lang="zh"><a href="#pN">[N]</a> 1 句精炼中文点出该工作的非平凡核心贡献，避免原样重复"研究问题"</p>
   <p class="hl-en" data-lang="en"><a href="#pN">[N]</a> 1 concise English sentence stating the paper's non-trivial contribution without repeating the Research Question verbatim</p>
   </div>
 
@@ -201,9 +203,9 @@ def _render_status_badge(paper: dict) -> str:
         paper.get('journal_ref', ''),
         paper.get('doi', ''),
     )
-    if status_class == 'preprint':
+    if status_class == 'preprint' or not label:
         return ''
-    return f'<span class="status-tag status-{status_class}">{label}</span>'
+    return f'<span class="status-tag status-{status_class}">{_html_escape(label)}</span>'
 
 
 def _build_input_text(papers: list[dict], start_index: int = 1) -> str:

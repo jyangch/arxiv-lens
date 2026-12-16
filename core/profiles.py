@@ -7,13 +7,16 @@ import re
 
 from core import config
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SLUG_RE = re.compile(r'^[a-z0-9][a-z0-9_]{0,31}$')
-_COLOR_RE = re.compile(r'^(#[0-9a-fA-F]{3,8}|rgba?\([^)]+\))$')
+_COLOR_RE = re.compile(
+    r'^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})'
+    r'|rgba?\(\s*(?:\d{1,3}%?\s*,\s*){2}\d{1,3}%?'
+    r'(?:\s*,\s*(?:0|1|0?\.\d+|1\.0+))?\s*\))$'
+)
 _MIN_CUSTOM_TOPICS = 2
 _MAX_CUSTOM_TOPICS = 20
 
-# Curated 16-color light/dark chip palette: (light_fg, light_bg, dark_fg, dark_bg)
+# curated 16-color light/dark chip palette: (light_fg, light_bg, dark_fg, dark_bg)
 TOPIC_COLOR_PALETTE: tuple[tuple[str, str, str, str], ...] = (
     ('#b45309', '#fef3c7', '#fbbf24', 'rgba(251, 191, 36, 0.16)'),
     ('#c2410c', '#ffedd5', '#fb923c', 'rgba(251, 146, 60, 0.16)'),
@@ -71,8 +74,8 @@ def _make_topics(rows: tuple[tuple[str, str, str, str], ...]) -> tuple[TopicSpec
     """Build ``TopicSpec`` tuples assigning curated light/dark colors cyclically."""
     out: list[TopicSpec] = []
     for idx, (slug, short, label, label_en) in enumerate(rows):
-        lfg, lbg, dfg, dbg = TOPIC_COLOR_PALETTE[idx % len(TOPIC_COLOR_PALETTE)]
-        out.append(TopicSpec(slug, short, label, label_en, lfg, lbg, dfg, dbg))
+        light_fg, light_bg, dark_fg, dark_bg = TOPIC_COLOR_PALETTE[idx % len(TOPIC_COLOR_PALETTE)]
+        out.append(TopicSpec(slug, short, label, label_en, light_fg, light_bg, dark_fg, dark_bg))
     return tuple(out)
 
 
@@ -666,6 +669,29 @@ _BUILTIN_LOOKUP: dict[str, DomainProfile] = {
 }
 
 
+def _read_required_str(entry: dict, field: str, context: str) -> str:
+    """Return a stripped string field from a topic entry, rejecting non-strings."""
+    raw_value = entry.get(field, '')
+    if not isinstance(raw_value, str):
+        raise ValueError(
+            f'{context} field {field!r} must be a string, got {type(raw_value).__name__}'
+        )
+    return raw_value.strip()
+
+
+def _read_optional_color(entry: dict, field: str, fallback: str, context: str) -> str:
+    """Return a validated optional CSS color string from a topic entry."""
+    raw_value = entry.get(field)
+    if raw_value is None or raw_value == '':
+        return fallback
+    if not isinstance(raw_value, str):
+        raise ValueError(
+            f'{context} color {field!r} must be a string, got {type(raw_value).__name__}'
+        )
+    cleaned = raw_value.strip()
+    return cleaned or fallback
+
+
 def validate_topic_entries(raw: object) -> tuple[TopicSpec, ...]:
     """Validate a JSON-decoded list of custom topic dicts into ``TopicSpec`` items.
 
@@ -693,14 +719,15 @@ def validate_topic_entries(raw: object) -> tuple[TopicSpec, ...]:
     for idx, entry in enumerate(raw):
         if not isinstance(entry, dict):
             raise ValueError(f'topic entry #{idx + 1} must be a JSON object')
-        slug = str(entry.get('slug', '')).strip().lower()
-        short = str(entry.get('short', '')).strip()
-        label = str(entry.get('label', '')).strip()
-        label_en = str(entry.get('label_en', '')).strip()
+        context = f'topic entry #{idx + 1}'
+        slug = _read_required_str(entry, 'slug', context).lower()
+        short = _read_required_str(entry, 'short', context)
+        label = _read_required_str(entry, 'label', context)
+        label_en = _read_required_str(entry, 'label_en', context)
 
         if not _SLUG_RE.fullmatch(slug):
             raise ValueError(
-                f'topic entry #{idx + 1} has invalid slug {slug!r}; '
+                f'{context} has invalid slug {slug!r}; '
                 'use lowercase letters, digits, and underscores'
             )
         if slug in seen_slugs:
@@ -712,19 +739,22 @@ def validate_topic_entries(raw: object) -> tuple[TopicSpec, ...]:
         if not label_en:
             raise ValueError(f'topic {slug!r} is missing required "label_en"')
 
-        pal_lfg, pal_lbg, pal_dfg, pal_dbg = TOPIC_COLOR_PALETTE[idx % len(TOPIC_COLOR_PALETTE)]
-        light_fg = str(entry.get('light_fg', '') or pal_lfg).strip()
-        light_bg = str(entry.get('light_bg', '') or pal_lbg).strip()
-        dark_fg = str(entry.get('dark_fg', '') or pal_dfg).strip()
-        dark_bg = str(entry.get('dark_bg', '') or pal_dbg).strip()
-        for cname, cval in (
+        pal_light_fg, pal_light_bg, pal_dark_fg, pal_dark_bg = TOPIC_COLOR_PALETTE[
+            idx % len(TOPIC_COLOR_PALETTE)
+        ]
+        topic_ctx = f'topic {slug!r}'
+        light_fg = _read_optional_color(entry, 'light_fg', pal_light_fg, topic_ctx)
+        light_bg = _read_optional_color(entry, 'light_bg', pal_light_bg, topic_ctx)
+        dark_fg = _read_optional_color(entry, 'dark_fg', pal_dark_fg, topic_ctx)
+        dark_bg = _read_optional_color(entry, 'dark_bg', pal_dark_bg, topic_ctx)
+        for color_name, color_value in (
             ('light_fg', light_fg),
             ('light_bg', light_bg),
             ('dark_fg', dark_fg),
             ('dark_bg', dark_bg),
         ):
-            if not _COLOR_RE.fullmatch(cval):
-                raise ValueError(f'topic {slug!r} has invalid color {cname}={cval!r}')
+            if not _COLOR_RE.fullmatch(color_value):
+                raise ValueError(f'topic {slug!r} has invalid color {color_name}={color_value!r}')
 
         seen_slugs.add(slug)
         specs.append(TopicSpec(slug, short, label, label_en, light_fg, light_bg, dark_fg, dark_bg))
@@ -744,7 +774,7 @@ def load_custom_topics(path: str) -> tuple[TopicSpec, ...]:
     Raises:
         ValueError: If the file cannot be read, parsed, or validated.
     """
-    resolved = path if os.path.isabs(path) else os.path.join(_PROJECT_ROOT, path)
+    resolved = path if os.path.isabs(path) else os.path.join(config.PROJECT_ROOT, path)
     try:
         with open(resolved, encoding='utf-8') as f:
             raw = json.load(f)
@@ -753,9 +783,22 @@ def load_custom_topics(path: str) -> tuple[TopicSpec, ...]:
     return validate_topic_entries(raw)
 
 
-def _all_astro_categories(categories: tuple[str, ...]) -> bool:
+def _is_all_astro_categories(categories: tuple[str, ...]) -> bool:
+    """Return True when every category belongs to astronomy or general relativity."""
     return bool(categories) and all(
-        cat.lower().startswith(('astro-ph', 'gr-qc')) for cat in categories
+        cat.lower().startswith(config.ASTRO_OBJECT_PREFIXES) for cat in categories
+    )
+
+
+def _build_astro_general_profile() -> DomainProfile:
+    """Build a multi-category astrophysics profile based on the ``general`` preset."""
+    return replace(
+        BUILTIN_PROFILES['general'],
+        name_zh='天体物理',
+        name_en='Astrophysics',
+        role_zh='资深天体物理学家',
+        abbreviations_hint='GRB、AGN、SN、JWST、ALMA、GW、ISM、CMB',
+        method_tags=_ASTRO_METHOD_TAGS,
     )
 
 
@@ -764,7 +807,7 @@ def resolve_domain_profile(
     profile_name: str | None = None,
     topics_file: str | None = None,
 ) -> DomainProfile:
-    """Resolve the active ``DomainProfile`` from categories, preset name, and topics file.
+    """Resolve the active ``DomainProfile`` from categories, preset, and topics file.
 
     Rules:
     - ``is_legacy_he`` is True ONLY when ``categories == ('astro-ph.HE',)``,
@@ -794,27 +837,16 @@ def resolve_domain_profile(
     if selector_lower == 'auto':
         if len(active_cats) == 1 and active_cats[0].lower() in _BUILTIN_LOOKUP:
             base = _BUILTIN_LOOKUP[active_cats[0].lower()]
+        elif _is_all_astro_categories(active_cats):
+            base = _build_astro_general_profile()
         else:
             base = BUILTIN_PROFILES['general']
-            if _all_astro_categories(active_cats):
-                base = replace(
-                    base,
-                    name_zh='天体物理',
-                    name_en='Astrophysics',
-                    role_zh='资深天体物理学家',
-                    abbreviations_hint='GRB、AGN、SN、JWST、ALMA、GW、ISM、CMB',
-                    method_tags=_ASTRO_METHOD_TAGS,
-                )
     elif selector_lower == 'custom':
-        base = BUILTIN_PROFILES['general']
-        if _all_astro_categories(active_cats):
-            base = replace(
-                base,
-                name_zh='天体物理',
-                name_en='Astrophysics',
-                role_zh='资深天体物理学家',
-                method_tags=_ASTRO_METHOD_TAGS,
-            )
+        base = (
+            _build_astro_general_profile()
+            if _is_all_astro_categories(active_cats)
+            else BUILTIN_PROFILES['general']
+        )
     elif selector_lower in _BUILTIN_LOOKUP:
         base = _BUILTIN_LOOKUP[selector_lower]
     else:
@@ -824,10 +856,7 @@ def resolve_domain_profile(
         )
 
     is_exact_he = (
-        base.is_legacy_he
-        and len(active_cats) == 1
-        and active_cats[0].lower() == 'astro-ph.he'
-        and not custom_path
+        base.is_legacy_he and config.is_legacy_he_categories(active_cats) and not custom_path
     )
     resolved = replace(base, is_legacy_he=is_exact_he)
 

@@ -3,26 +3,82 @@
 from collections import Counter
 from contextlib import closing, suppress
 import datetime
+import re
 from urllib.parse import quote_plus
 
-from core import topics
+from core import config, topics
 from core.citations import get_citation_map
 from core.corpus import connect, ensure_bootstrapped, row_to_card
-from core.io_utils import parse_json_list, safe_inline_json
+from core.io_utils import parse_iso_date, parse_json_list, safe_inline_json
+
+_WEEK_KEY_RE = re.compile(r'^(\d{4})-W(\d{2})$')
+_MONTH_KEY_RE = re.compile(r'^(\d{4})-(\d{2})$')
+_YEAR_KEY_RE = re.compile(r'^(\d{4})$')
 
 
 def date_to_iso_week(date_str: str) -> str:
-    """Convert ``YYYY-MM-DD`` into ISO week identifier ``YYYY-Www``."""
+    """Convert ``YYYY-MM-DD`` into ISO week identifier ``YYYY-Www``.
+
+    Args:
+        date_str: ISO calendar date string.
+
+    Returns:
+        ISO week identifier such as ``'2026-W46'``.
+    """
     day = datetime.date.fromisoformat(date_str)
     iso_year, iso_week, _ = day.isocalendar()
     return f'{iso_year}-W{iso_week:02d}'
 
 
 def iso_week_to_date_span(week_key: str) -> tuple[datetime.date, datetime.date]:
-    """Return ``(monday, sunday)`` dates for an ISO week key ``YYYY-Www``."""
-    year_str, week_str = week_key.split('-W')
-    monday = datetime.date.fromisocalendar(int(year_str), int(week_str), 1)
+    """Return ``(monday, sunday)`` dates for an ISO week key ``YYYY-Www``.
+
+    Args:
+        week_key: ISO week identifier formatted as ``YYYY-Www``.
+
+    Returns:
+        Tuple of ``(monday_date, sunday_date)``.
+
+    Raises:
+        ValueError: If ``week_key`` is not a valid ISO week identifier.
+    """
+    match = _WEEK_KEY_RE.fullmatch((week_key or '').strip())
+    if not match:
+        raise ValueError(f'invalid ISO week key {week_key!r}; expected YYYY-Www')
+    monday = datetime.date.fromisocalendar(int(match.group(1)), int(match.group(2)), 1)
     return monday, monday + datetime.timedelta(days=6)
+
+
+def validate_period_key(kind: str, key: str) -> str:
+    """Validate and normalize a rollup period key for ``kind``.
+
+    Args:
+        kind: One of ``'week'``, ``'month'``, or ``'year'``.
+        key: Candidate period key string.
+
+    Returns:
+        Normalized period key string.
+
+    Raises:
+        ValueError: If ``kind`` or ``key`` is malformed or out of calendar range.
+    """
+    cleaned = (key or '').strip()
+    if kind == 'week':
+        iso_week_to_date_span(cleaned)
+        return cleaned
+    if kind == 'month':
+        match = _MONTH_KEY_RE.fullmatch(cleaned)
+        if not match:
+            raise ValueError(f'invalid month key {key!r}; expected YYYY-MM')
+        month_num = int(match.group(2))
+        if not (1 <= month_num <= 12):
+            raise ValueError(f'invalid month number in {key!r}')
+        return cleaned
+    if kind == 'year':
+        if not _YEAR_KEY_RE.fullmatch(cleaned):
+            raise ValueError(f'invalid year key {key!r}; expected YYYY')
+        return cleaned
+    raise ValueError(f'Unsupported rollup kind: {kind!r}')
 
 
 def format_period_label(kind: str, key: str) -> str:
@@ -56,24 +112,29 @@ def format_period_label(kind: str, key: str) -> str:
 
 
 def list_periods(db_path: str | None = None) -> dict:
-    """List distinct ISO weeks, months, and years present in the paper corpus."""
+    """List distinct ISO weeks, months, and years present in the paper corpus.
+
+    Args:
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        Dict with sorted ``dates``, ``weeks``, ``months``, ``years``, and ``latest_*`` keys.
+    """
     ensure_bootstrapped(db_path=db_path)
     with closing(connect(db_path)) as conn:
         rows = conn.execute(
             'SELECT DISTINCT report_date FROM papers '
             'WHERE report_date != "" ORDER BY report_date DESC'
         ).fetchall()
-    dates = [row['report_date'] for row in rows]
+    dates = [row['report_date'] for row in rows if parse_iso_date(str(row['report_date'] or ''))]
     weeks_set: set[str] = set()
     months_set: set[str] = set()
     years_set: set[str] = set()
     for date_str in dates:
         with suppress(ValueError):
             weeks_set.add(date_to_iso_week(date_str))
-        if len(date_str) >= 7:
-            months_set.add(date_str[:7])
-        if len(date_str) >= 4:
-            years_set.add(date_str[:4])
+        months_set.add(date_str[:7])
+        years_set.add(date_str[:4])
 
     weeks = sorted(weeks_set, reverse=True)
     months = sorted(months_set, reverse=True)
@@ -93,22 +154,27 @@ def list_periods(db_path: str | None = None) -> dict:
 def _fetch_period_rows(kind: str, key: str, db_path: str | None) -> list[dict]:
     if not key:
         return []
+    validated_key = validate_period_key(kind, key)
     with closing(connect(db_path)) as conn:
         if kind == 'week':
-            mon, sun = iso_week_to_date_span(key)
+            mon, sun = iso_week_to_date_span(validated_key)
             rows = conn.execute(
                 'SELECT * FROM papers WHERE report_date >= ? AND report_date <= ? '
                 'ORDER BY report_date DESC, has_report DESC, number ASC, pid DESC',
                 (mon.isoformat(), sun.isoformat()),
             ).fetchall()
-        elif kind in ('month', 'year'):
+        elif kind == 'month':
             rows = conn.execute(
-                'SELECT * FROM papers WHERE report_date LIKE ? '
+                'SELECT * FROM papers WHERE report_date >= ? AND report_date <= ? '
                 'ORDER BY report_date DESC, has_report DESC, number ASC, pid DESC',
-                (f'{key}-%',),
+                (f'{validated_key}-01', f'{validated_key}-31'),
             ).fetchall()
         else:
-            raise ValueError(f'Unsupported rollup kind: {kind!r}')
+            rows = conn.execute(
+                'SELECT * FROM papers WHERE report_date >= ? AND report_date <= ? '
+                'ORDER BY report_date DESC, has_report DESC, number ASC, pid DESC',
+                (f'{validated_key}-01-01', f'{validated_key}-12-31'),
+            ).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -134,7 +200,9 @@ def build_rollup(
     periods = list_periods(db_path=db_path)
     keys_for_kind = periods[f'{kind}s']
     resolved_key = key.strip() if key else ''
-    if not resolved_key:
+    if resolved_key:
+        resolved_key = validate_period_key(kind, resolved_key)
+    else:
         resolved_key = periods[f'latest_{kind}']
 
     prev_key = ''
@@ -147,21 +215,27 @@ def build_rollup(
             next_key = keys_for_kind[idx - 1]
 
     rows = _fetch_period_rows(kind, resolved_key, db_path)
-    cite_map = get_citation_map([r['pid'] for r in rows], db_path=db_path)
+    citations_enabled = config.get_citation_mode() != 'off'
+    objects_enabled = config.is_astro_objects_enabled()
+    cite_map = (
+        get_citation_map([row['pid'] for row in rows], db_path=db_path) if citations_enabled else {}
+    )
 
     total_papers = len(rows)
-    digest_papers = sum(1 for r in rows if r.get('has_report'))
-    report_dates = {r['report_date'] for r in rows if r.get('has_report') and r.get('report_date')}
+    digest_papers = sum(1 for row in rows if row.get('has_report'))
+    report_dates = {
+        row['report_date'] for row in rows if row.get('has_report') and row.get('report_date')
+    }
     if not report_dates:
-        report_dates = {r['report_date'] for r in rows if r.get('report_date')}
-    highlight_rows = [r for r in rows if r.get('is_highlight')]
+        report_dates = {row['report_date'] for row in rows if row.get('report_date')}
+    highlight_rows = [row for row in rows if row.get('is_highlight')]
     accepted_or_published = sum(
-        1 for r in rows if (r.get('pub_status') or '') in ('accepted', 'published')
+        1 for row in rows if (row.get('pub_status') or '') in ('accepted', 'published')
     )
     cited_rows = [
-        (r, cite_map[r['pid']])
-        for r in rows
-        if r['pid'] in cite_map and int(cite_map[r['pid']].get('citation_count') or 0) > 0
+        (row, cite_map[row['pid']])
+        for row in rows
+        if row['pid'] in cite_map and int(cite_map[row['pid']].get('citation_count') or 0) > 0
     ]
     total_citations = sum(int(ci.get('citation_count') or 0) for _, ci in cited_rows)
 
@@ -192,8 +266,9 @@ def build_rollup(
         mtag = (row.get('method_tag') or '').strip()
         if mtag:
             method_counts[mtag] += 1
-        for obj in parse_json_list(row.get('objects_json')):
-            object_counts[obj] += 1
+        if objects_enabled:
+            for obj in parse_json_list(row.get('objects_json')):
+                object_counts[obj] += 1
 
         if date_str:
             day_bucket = by_day.setdefault(date_str, {'total': 0, 'digested': 0, 'highlights': 0})
@@ -249,18 +324,18 @@ def build_rollup(
             method_order.append(seen_method)
     method_breakdown = [
         {
-            'method': m,
-            'count': int(method_counts[m]),
-            'pct': round(100.0 * method_counts[m] / method_total, 1),
-            'search_href': f'/search?method={m}',
+            'method': method_name,
+            'count': int(method_counts[method_name]),
+            'pct': round(100.0 * method_counts[method_name] / method_total, 1),
+            'search_href': f'/search?method={quote_plus(method_name)}',
         }
-        for m in method_order
-        if method_counts.get(m, 0) > 0
+        for method_name in method_order
+        if method_counts.get(method_name, 0) > 0
     ]
 
     timeline: list[dict] = []
     if kind in ('week', 'month'):
-        max_bar = max((v['total'] for v in by_day.values()), default=0) or 1
+        max_bar = max((bucket['total'] for bucket in by_day.values()), default=0) or 1
         for d_str in sorted(by_day):
             info = by_day[d_str]
             try:
@@ -282,7 +357,7 @@ def build_rollup(
                 }
             )
     else:
-        max_bar = max((v['total'] for v in by_month.values()), default=0) or 1
+        max_bar = max((bucket['total'] for bucket in by_month.values()), default=0) or 1
         for m_str in sorted(by_month):
             info = by_month[m_str]
             timeline.append(

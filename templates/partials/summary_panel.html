@@ -12,7 +12,7 @@
     </div>
     <div class="header-right">
       <p class="corpus-stats-line">
-        <span>{{ rollup.kpis.total_papers }} papers</span>
+        <span>{{ rollup.kpis.total_papers }} {{ 'paper' if rollup.kpis.total_papers == 1 else 'papers' }}</span>
         <span class="ui-sep" aria-hidden="true"></span>
         <span>{{ rollup.kpis.report_days }} digest {{ 'day' if rollup.kpis.report_days == 1 else 'days' }}</span>
       </p>
@@ -96,7 +96,12 @@
                   <th scope="row">
                     <a class="matrix-topic-link" href="{{ row.search_href }}"{% if link_target %} target="{{ link_target }}"{% endif %} title="{{ row.label_en or row.label }}">
                       <span class="card-topic-pill" data-topic="{{ row.slug }}">{{ row.short }}</span>
-                      <span class="matrix-topic-name">{{ row.label_en or row.label }}</span>
+                      {% if row.label and row.label_en and row.label != row.label_en %}
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">{{ row.label }}</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">{{ row.label_en }}</span>
+                      {% else %}
+                        <span class="matrix-topic-name">{{ row.label_en or row.label }}</span>
+                      {% endif %}
                     </a>
                   </th>
                   {% for cell in row.cells %}
@@ -138,7 +143,7 @@
             {% for slot in rollup.timeline %}
               <a class="timeline-bar-col"
                  href="{{ slot.href }}"{% if link_target %} target="{{ link_target }}"{% endif %}
-                 title="{{ slot.label }}: {{ slot.total }} papers ({{ slot.digested }} digested)">
+                 title="{{ slot.label }}: {{ slot.total }} {{ 'paper' if slot.total == 1 else 'papers' }} ({{ slot.digested }} digested)">
                 <span class="timeline-bar-num">{{ slot.total }}</span>
                 <span class="timeline-bar-track">
                   <span class="timeline-bar-fill{% if slot.digested > 0 %} has-digest{% endif %}"

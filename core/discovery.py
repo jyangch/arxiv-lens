@@ -10,15 +10,17 @@ import time
 import numpy as np
 from sklearn.svm import LinearSVC
 
-from core import obsidian, paper_state, topics
+from core import config, obsidian, paper_state, topics
 from core.citations import get_citation_map
-from core.config import OBSIDIAN_ARXIV_FOLDER, OBSIDIAN_VAULT_PATH
 from core.corpus import connect, enrich_cards_with_citations, ensure_bootstrapped, row_to_card
 from core.features import get_feature_index
 from core.fragments import extract_bare_arxiv_id
-from core.io_utils import compute_cutoff_date, parse_json_list
-from core.objects import extract_objects, normalize_object_token
+from core.io_utils import compute_cutoff_date, iter_chunks, parse_json_list
+from core.objects import extract_objects_with_spans, normalize_object_token
 from core.topics import resolve_topic
+
+_ALLOWED_SORTS = frozenset({'relevance', 'date', 'citations'})
+_ALLOWED_SOURCES = frozenset({'all', 'starred', 'obsidian'})
 
 _QUOTED_RE = re.compile(r'"([^"]+)"')
 _ALPHA_WORD_RE = re.compile(r'^[a-z]{4,}$')
@@ -201,13 +203,14 @@ def format_profile_signals(features: list[dict], max_items: int = 10) -> list[di
         List of dicts with ``label``, ``kind`` (``topic``/``author``/``method``/
         ``cat``/``term``), and ``slug`` (non-empty only for recognized topics).
     """
+    topic_by_short = topics.get_topic_by_short()
     topic_tokens: set[str] = set()
     for feat in features:
         raw = str(feat.get('term') or '').strip()
         if not raw.startswith('Topic: '):
             continue
         short = raw[7:].strip()
-        spec = topics.get_topic_by_short().get(short.lower()) or resolve_topic(short)
+        spec = topic_by_short.get(short.lower()) or resolve_topic(short)
         lbl = spec.short if spec else short
         topic_tokens.add(lbl.lower())
         for part in re.split(r'[/\s]+', lbl):
@@ -224,7 +227,7 @@ def format_profile_signals(features: list[dict], max_items: int = 10) -> list[di
         slug = ''
         if raw.startswith('Topic: '):
             short = raw[7:].strip()
-            spec = topics.get_topic_by_short().get(short.lower()) or resolve_topic(short)
+            spec = topic_by_short.get(short.lower()) or resolve_topic(short)
             label = spec.short if spec else short
             slug = spec.slug if spec else ''
             kind = 'topic'
@@ -266,25 +269,42 @@ def format_profile_signals(features: list[dict], max_items: int = 10) -> list[di
 
 
 def parse_search_query(query: str) -> list[str]:
-    """Tokenize a bilingual query string while preserving phrases and object names."""
+    """Tokenize a bilingual query string while preserving phrases and object names.
+
+    Args:
+        query: Raw user search string.
+
+    Returns:
+        Deduplicated list of phrases, normalized source names, and plain tokens.
+    """
     cleaned_query = (query or '').strip()
     if not cleaned_query:
         return []
     tokens: list[str] = []
+    seen_lower: set[str] = set()
     for phrase in _QUOTED_RE.findall(cleaned_query):
         cleaned = phrase.strip()
-        if cleaned:
+        if cleaned and cleaned.lower() not in seen_lower:
             tokens.append(cleaned)
+            seen_lower.add(cleaned.lower())
     remainder = _QUOTED_RE.sub(' ', cleaned_query)
 
-    for obj in extract_objects(remainder):
-        tokens.append(obj)
-        remainder = re.sub(re.escape(obj), ' ', remainder, flags=re.IGNORECASE)
+    obj_spans = extract_objects_with_spans(remainder)
+    if obj_spans:
+        chars = list(remainder)
+        for start, end, obj in obj_spans:
+            if obj.lower() not in seen_lower:
+                tokens.append(obj)
+                seen_lower.add(obj.lower())
+            for idx in range(start, min(end, len(chars))):
+                chars[idx] = ' '
+        remainder = ''.join(chars)
 
     for tok in remainder.split():
         cleaned = tok.strip()
-        if cleaned and cleaned.lower() not in {t.lower() for t in tokens}:
+        if cleaned and cleaned.lower() not in seen_lower:
             tokens.append(cleaned)
+            seen_lower.add(cleaned.lower())
     return tokens
 
 
@@ -414,13 +434,22 @@ def search_papers(
         topic: Topic slug, short name, or Chinese label filter.
         method: Method tag filter (e.g., ``Observation``, ``Theory``).
         status: Publication status filter (``published``, ``accepted``, ``submitted``).
-        sort: ``relevance`` or ``date``.
-        limit: Maximum number of results returned in ``items``.
+        sort: ``relevance``, ``date``, or ``citations``.
+        limit: Maximum number of results returned in ``items`` (must be >= 1).
         db_path: Optional override path for SQLite corpus.
 
     Returns:
         Dict with ``query``, ``tokens``, ``total``, ``elapsed_ms``, and ``items``.
+
+    Raises:
+        ValueError: If ``limit < 1`` or ``sort`` is unsupported.
     """
+    if limit < 1:
+        raise ValueError(f'limit must be >= 1, got {limit}')
+    norm_sort = (sort or 'relevance').strip().lower()
+    if norm_sort not in _ALLOWED_SORTS:
+        raise ValueError(f'unsupported sort={sort!r}; expected one of {sorted(_ALLOWED_SORTS)}')
+
     t0 = time.perf_counter()
     ensure_bootstrapped(db_path=db_path)
 
@@ -459,7 +488,8 @@ def search_papers(
 
     tokens = parse_search_query(query)
     if not tokens:
-        if sort == 'citations':
+        cite_map: dict[str, dict] | None = None
+        if norm_sort == 'citations':
             cite_map = get_citation_map([row['pid'] for row in rows], db_path=db_path)
             rows.sort(
                 key=lambda row: (
@@ -469,9 +499,11 @@ def search_papers(
                 ),
                 reverse=True,
             )
-        cards = enrich_cards_with_citations(
-            [row_to_card(row) for row in rows[:limit]], db_path=db_path
-        )
+            cards = [row_to_card(row, cite_info=cite_map.get(row['pid'])) for row in rows[:limit]]
+        else:
+            cards = enrich_cards_with_citations(
+                [row_to_card(row) for row in rows[:limit]], db_path=db_path
+            )
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
         return {
             'query': query,
@@ -507,27 +539,30 @@ def search_papers(
     else:
         winners = [(score + matched_cnt * 15.0, row) for matched_cnt, score, row in scored_partial]
 
-    if sort == 'citations':
-        cite_map = get_citation_map([pair[1]['pid'] for pair in winners], db_path=db_path)
+    cite_map_winners: dict[str, dict] | None = None
+    if norm_sort == 'citations':
+        cite_map_winners = get_citation_map([pair[1]['pid'] for pair in winners], db_path=db_path)
         winners.sort(
             key=lambda pair: (
-                cite_map.get(pair[1]['pid'], {}).get('citation_count', -1),
+                cite_map_winners.get(pair[1]['pid'], {}).get('citation_count', -1),
                 pair[0],
                 pair[1]['report_date'],
             ),
             reverse=True,
         )
-    elif sort == 'date':
+    elif norm_sort == 'date':
         winners.sort(key=lambda pair: (pair[1]['report_date'], pair[0]), reverse=True)
     else:
         winners.sort(key=lambda pair: (pair[0], pair[1]['report_date']), reverse=True)
 
     cards = []
     for score, row in winners[:limit]:
-        card = row_to_card(row)
+        cite_info = cite_map_winners.get(row['pid']) if cite_map_winners is not None else None
+        card = row_to_card(row, cite_info=cite_info)
         card['score'] = round(score, 1)
         cards.append(card)
-    enrich_cards_with_citations(cards, db_path=db_path)
+    if cite_map_winners is None:
+        cards = enrich_cards_with_citations(cards, db_path=db_path)
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
     return {
@@ -537,6 +572,23 @@ def search_papers(
         'elapsed_ms': elapsed_ms,
         'items': cards,
     }
+
+
+def _fetch_rows_by_pids(pids: list[str], db_path: str | None) -> dict[str, dict]:
+    """Fetch ``papers`` rows keyed by PID using 500-item SQLite ``IN`` batches."""
+    row_map: dict[str, dict] = {}
+    if not pids:
+        return row_map
+    with closing(connect(db_path)) as conn:
+        for batch in iter_chunks(pids, 500):
+            placeholders = ','.join('?' for _ in batch)
+            rows = conn.execute(
+                f'SELECT * FROM papers WHERE pid IN ({placeholders})',
+                list(batch),
+            ).fetchall()
+            for row in rows:
+                row_map[row['pid']] = dict(row)
+    return row_map
 
 
 def find_similar_papers(
@@ -552,14 +604,19 @@ def find_similar_papers(
     Args:
         pid: Seed paper arXiv identifier or URL (version optional).
         days: Optional window cutoff in days relative to the corpus max date.
-        limit: Maximum number of similar papers to return.
+        limit: Maximum number of similar papers to return (must be >= 1).
         db_path: Optional SQLite corpus path override.
-        cache_path: Optional ``features.pkl`` path override.
+        cache_path: Optional ``features.npz`` path override.
 
     Returns:
         Dict with ``seed`` card (or ``None`` if absent), ``items``, and
         ``elapsed_ms``.
+
+    Raises:
+        ValueError: If ``limit < 1``.
     """
+    if limit < 1:
+        raise ValueError(f'limit must be >= 1, got {limit}')
     t0 = time.perf_counter()
     clean_pid = extract_bare_arxiv_id(pid)
     if not clean_pid:
@@ -592,6 +649,8 @@ def find_similar_papers(
     ranked_idxs = np.argsort(-sims)
     candidate_idxs: list[int] = []
     for idx in ranked_idxs:
+        if len(candidate_idxs) >= limit:
+            break
         if int(idx) == seed_idx:
             continue
         sim = float(sims[idx])
@@ -601,19 +660,11 @@ def find_similar_papers(
         if cutoff and (date_by_pid.get(cand_pid, '') < cutoff):
             continue
         candidate_idxs.append(int(idx))
-        if len(candidate_idxs) >= limit:
-            break
 
     items: list[dict] = []
     if candidate_idxs:
         target_pids = [pids[i] for i in candidate_idxs]
-        placeholders = ','.join('?' for _ in target_pids)
-        with closing(connect(db_path)) as conn:
-            rows = conn.execute(
-                f'SELECT * FROM papers WHERE pid IN ({placeholders})',
-                target_pids,
-            ).fetchall()
-        row_map = {row['pid']: dict(row) for row in rows}
+        row_map = _fetch_rows_by_pids(target_pids, db_path)
 
         for idx in candidate_idxs:
             cand_pid = pids[idx]
@@ -625,7 +676,9 @@ def find_similar_papers(
             prod = seed_vec.multiply(matrix[idx])
             if prod.nnz > 0:
                 top_order = np.argsort(-prod.data)[:12]
-                card['shared_terms'] = [feature_names[int(prod.indices[k])] for k in top_order]
+                card['shared_terms'] = [
+                    feature_names[int(prod.indices[term_idx])] for term_idx in top_order
+                ]
             else:
                 card['shared_terms'] = []
             card['shared_labels'] = [
@@ -637,8 +690,11 @@ def find_similar_papers(
             ]
             items.append(card)
 
-    to_enrich = ([seed_card] if seed_card else []) + items
-    enrich_cards_with_citations(to_enrich, db_path=db_path)
+    if seed_card is not None:
+        enriched = enrich_cards_with_citations([seed_card, *items], db_path=db_path)
+        seed_card, items = enriched[0], enriched[1:]
+    else:
+        items = enrich_cards_with_citations(items, db_path=db_path)
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
     return {'seed': seed_card, 'items': items, 'elapsed_ms': elapsed_ms}
 
@@ -659,8 +715,17 @@ def collect_owner_positives(
 
     Returns:
         Dict with ``selected`` list of bare arXiv IDs and source counts.
+
+    Raises:
+        ValueError: If ``source`` is not one of ``'all'``, ``'starred'``, ``'obsidian'``.
     """
-    state = paper_state.load_state(state_path or paper_state.STATE_PATH)
+    src_norm = (source or 'all').strip().lower()
+    if src_norm not in _ALLOWED_SOURCES:
+        raise ValueError(
+            f'unsupported source={source!r}; expected one of {sorted(_ALLOWED_SOURCES)}'
+        )
+
+    state = paper_state.load_state(state_path)
     starred: set[str] = set()
     state_obsidian: set[str] = set()
 
@@ -672,7 +737,9 @@ def collect_owner_positives(
         paper_raw = state.get(f'{base}:paper')
         if paper_raw:
             try:
-                pid = extract_bare_arxiv_id(json.loads(paper_raw).get('arxivId', ''))
+                parsed_snap = json.loads(paper_raw)
+                if isinstance(parsed_snap, dict):
+                    pid = extract_bare_arxiv_id(str(parsed_snap.get('arxivId') or ''))
             except json.JSONDecodeError:
                 pid = ''
         if not pid:
@@ -685,15 +752,14 @@ def collect_owner_positives(
             state_obsidian.add(pid)
 
     vault_ids = obsidian.list_saved_arxiv_ids(
-        OBSIDIAN_VAULT_PATH if vault_path is None else vault_path,
-        folder_name or OBSIDIAN_ARXIV_FOLDER,
+        config.OBSIDIAN_VAULT_PATH if vault_path is None else vault_path,
+        config.OBSIDIAN_ARXIV_FOLDER if folder_name is None else folder_name,
     )
     obsidian_all = state_obsidian | {
         extract_bare_arxiv_id(item) for item in vault_ids if extract_bare_arxiv_id(item)
     }
     combined = starred | obsidian_all
 
-    src_norm = (source or 'all').strip().lower()
     if src_norm == 'starred':
         selected = starred
     elif src_norm == 'obsidian':
@@ -702,7 +768,7 @@ def collect_owner_positives(
         selected = combined
 
     return {
-        'source': src_norm if src_norm in ('starred', 'obsidian') else 'all',
+        'source': src_norm,
         'selected': sorted(selected),
         'starred_count': len(starred),
         'obsidian_count': len(obsidian_all),
@@ -745,17 +811,22 @@ def recommend_papers(
         days: Candidate window in days relative to the corpus max date (``0`` = all).
         exclude_positives: Whether to omit already-starred/saved papers from results.
         c_value: LinearSVC regularization strength ``C``.
-        limit: Maximum number of recommended items to return.
+        limit: Maximum number of recommended items to return (must be >= 1).
         min_score: Minimum relevance score cutoff; defaults to ``-0.05`` in SVM
             mode and ``0.08`` in cosine centroid mode.
         db_path: Optional SQLite corpus override.
-        cache_path: Optional ``features.pkl`` override.
+        cache_path: Optional ``features.npz`` override.
 
     Returns:
         Dict containing ``mode``, ``matched_positives``, ``total_positives``,
         ``min_score``, ``top_positive_features``, ``top_negative_features``,
         ``elapsed_ms``, and ranked ``items``.
+
+    Raises:
+        ValueError: If ``limit < 1`` or ``source`` is unsupported.
     """
+    if limit < 1:
+        raise ValueError(f'limit must be >= 1, got {limit}')
     t0 = time.perf_counter()
     if positive_pids is None:
         pos_list = collect_owner_positives(source=source)['selected']
@@ -779,6 +850,7 @@ def recommend_papers(
             'mode': 'empty',
             'total_positives': len(pos_list),
             'matched_positives': 0,
+            'min_score': min_score,
             'top_positive_features': [],
             'top_negative_features': [],
             'profile_positive_signals': [],
@@ -840,6 +912,8 @@ def recommend_papers(
     ranked_idxs = np.argsort(-scores)
     selected_idxs: list[int] = []
     for idx in ranked_idxs:
+        if len(selected_idxs) >= limit:
+            break
         idx_i = int(idx)
         if score_cutoff is not None and float(scores[idx_i]) < score_cutoff:
             break
@@ -849,20 +923,12 @@ def recommend_papers(
         if cutoff and date_by_pid.get(cand_pid, '') < cutoff:
             continue
         selected_idxs.append(idx_i)
-        if len(selected_idxs) >= limit:
-            break
 
     items: list[dict] = []
     if selected_idxs:
         pos_submatrix = matrix[pos_indices]
         target_pids = [pids[i] for i in selected_idxs]
-        placeholders = ','.join('?' for _ in target_pids)
-        with closing(connect(db_path)) as conn:
-            rows = conn.execute(
-                f'SELECT * FROM papers WHERE pid IN ({placeholders})',
-                target_pids,
-            ).fetchall()
-        row_map = {row['pid']: dict(row) for row in rows}
+        row_map = _fetch_rows_by_pids(target_pids, db_path)
 
         for idx_i in selected_idxs:
             cand_pid = pids[idx_i]
@@ -910,7 +976,7 @@ def recommend_papers(
             )
             items.append(card)
 
-    enrich_cards_with_citations(items, db_path=db_path)
+    items = enrich_cards_with_citations(items, db_path=db_path)
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
     return {
         'mode': mode,

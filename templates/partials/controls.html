@@ -8,7 +8,11 @@
   </div>
 {% elif cooldown_remaining > 0 %}
   {% set mins = (cooldown_remaining + 59) // 60 %}
-  <div class="subbar-controls">
+  <div class="subbar-controls"
+       hx-get="/controls?active={{ selected_date.isoformat() if selected_date else '' }}"
+       hx-trigger="every 30s"
+       hx-target="#controls"
+       hx-swap="innerHTML">
     <span class="cooldown-pill" title="arXiv API rate-limited; retry shortly"><span>Rate-limited</span><span class="ui-sep" aria-hidden="true"></span><span>~{{ mins }} min</span></span>
   </div>
 {% else %}

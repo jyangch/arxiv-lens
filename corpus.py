@@ -1,9 +1,11 @@
 """CLI tool for bootstrapping, searching, and ranking the local arXiv Lens corpus."""
 
 import argparse
+import sys
 
-from core import corpus, discovery, render
+from core import config, corpus, discovery, render
 from core.features import get_feature_index
+from core.io_utils import parse_iso_date
 
 
 def _print_cards(items: list[dict], show_score: bool = True) -> None:
@@ -11,10 +13,10 @@ def _print_cards(items: list[dict], show_score: bool = True) -> None:
         print('No matching papers found.')
         return
     for i, item in enumerate(items, start=1):
-        score_s = f' [{item["score"]}]' if show_score and 'score' in item else ''
-        date_s = item['report_date'] or 'unlisted'
+        score_text = f' [{item["score"]}]' if show_score and 'score' in item else ''
+        date_text = item['report_date'] or 'unlisted'
         title = item['title_zh'] or item['title']
-        print(f'{i:2d}. [{date_s}] {item["arxiv_id"]}{score_s}  {title}')
+        print(f'{i:2d}. [{date_text}] {item["arxiv_id"]}{score_text}  {title}')
         if item.get('title_zh') and item.get('title'):
             print(f'    EN: {item["title"]}')
         if item.get('matched_terms'):
@@ -22,57 +24,96 @@ def _print_cards(items: list[dict], show_score: bool = True) -> None:
         if item.get('shared_terms'):
             print(f'    Shared: {", ".join(item["shared_terms"])}')
         if item.get('nearest_positive'):
-            np_info = item['nearest_positive']
+            nearest_saved = item['nearest_positive']
             print(
-                f'    Nearest saved: [{np_info["pid"]}] {np_info["title"]} '
-                f'(sim={np_info["similarity"]:.2f})'
+                f'    Nearest saved: [{nearest_saved["pid"]}] {nearest_saved["title"]} '
+                f'(sim={nearest_saved["similarity"]:.2f})'
             )
 
 
-def main() -> int:
-    """Dispatch CLI subcommands for corpus management and exploration."""
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description='arXiv Lens corpus & recommendation CLI')
-    sub = parser.add_subparsers(dest='cmd', required=True)
+    subparsers = parser.add_subparsers(dest='cmd', required=True)
 
-    p_boot = sub.add_parser(
+    boot_parser = subparsers.add_parser(
         'bootstrap', help='Import caches, extract fragments, build TF-IDF index'
     )
-    p_boot.add_argument(
+    boot_parser.add_argument(
         '--rerender',
         action='store_true',
         help='Also re-render all daily reports and starred.html in place',
     )
 
-    sub.add_parser('stats', help='Show indexed corpus and owner positive stats')
+    subparsers.add_parser('stats', help='Show indexed corpus and owner positive stats')
 
-    p_search = sub.add_parser('search', help='Bilingual full-text search across the corpus')
-    p_search.add_argument('query', help='Query string (English, Chinese, or object name)')
-    p_search.add_argument('--days', type=int, default=0)
-    p_search.add_argument('--topic', default='')
-    p_search.add_argument('--method', default='')
-    p_search.add_argument('--status', default='')
-    p_search.add_argument('--limit', type=int, default=20)
+    search_parser = subparsers.add_parser(
+        'search', help='Bilingual full-text search across the corpus'
+    )
+    search_parser.add_argument('query', help='Query string (English, Chinese, or object name)')
+    search_parser.add_argument(
+        '--days', type=int, default=0, help='Restrict to last N days (0=all)'
+    )
+    search_parser.add_argument('--topic', default='', help='Filter by topic slug')
+    search_parser.add_argument('--method', default='', help='Filter by method tag')
+    search_parser.add_argument('--status', default='', help='Filter by publication status')
+    search_parser.add_argument('--limit', type=int, default=20, help='Maximum matches to print')
 
-    p_sim = sub.add_parser('similar', help='Find corpus papers similar to a given arXiv ID')
-    p_sim.add_argument('arxiv_id')
-    p_sim.add_argument('--days', type=int, default=0)
-    p_sim.add_argument('--limit', type=int, default=15)
+    similar_parser = subparsers.add_parser(
+        'similar', help='Find corpus papers similar to a given arXiv ID'
+    )
+    similar_parser.add_argument('arxiv_id', help='Seed arXiv ID (bare or versioned)')
+    similar_parser.add_argument(
+        '--days', type=int, default=0, help='Restrict candidates to last N days (0=all)'
+    )
+    similar_parser.add_argument('--limit', type=int, default=15, help='Maximum matches to print')
 
-    p_rec = sub.add_parser('recommend', help='Personalized LinearSVC recommendations')
-    p_rec.add_argument('--source', choices=['all', 'starred', 'obsidian'], default='all')
-    p_rec.add_argument('--days', type=int, default=30)
-    p_rec.add_argument('--include-positives', action='store_true')
-    p_rec.add_argument('--limit', type=int, default=20)
-
-    p_ren = sub.add_parser('rerender', help='Re-render daily HTML reports from fragments')
-    p_ren.add_argument('--date', default='', help='Single YYYY-MM-DD report date')
-
-    sub.add_parser(
-        'migrate-topics',
-        help='Offline-remap stored fragments to 16 topics, rebuild index, and rerender HTML',
+    recommend_parser = subparsers.add_parser(
+        'recommend', help='Personalized LinearSVC recommendations'
+    )
+    recommend_parser.add_argument(
+        '--source',
+        choices=['all', 'starred', 'obsidian'],
+        default='all',
+        help='Positive sample source',
+    )
+    recommend_parser.add_argument('--days', type=int, default=30, help='Candidate window in days')
+    recommend_parser.add_argument(
+        '--include-positives',
+        action='store_true',
+        help='Include already saved papers in output',
+    )
+    recommend_parser.add_argument(
+        '--limit', type=int, default=20, help='Maximum recommendations to print'
     )
 
-    args = parser.parse_args()
+    rerender_parser = subparsers.add_parser(
+        'rerender', help='Re-render daily HTML reports from fragments'
+    )
+    rerender_parser.add_argument('--date', default='', help='Single YYYY-MM-DD report date')
+
+    subparsers.add_parser(
+        'migrate-topics',
+        help='Offline-remap stored fragments to the active topic taxonomy and rerender HTML',
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Dispatch CLI subcommands for corpus management and exploration.
+
+    Args:
+        argv: Optional command-line arguments list (defaults to ``sys.argv[1:]``).
+
+    Returns:
+        ``0`` on success, ``1`` on validation, config, or lookup error.
+    """
+    args = _build_parser().parse_args(argv)
+
+    try:
+        config.require_valid_config()
+    except (ValueError, RuntimeError) as exc:
+        print(f'Invalid configuration: {exc}', file=sys.stderr)
+        return 1
 
     if args.cmd == 'bootstrap':
         summary = corpus.bootstrap_corpus()
@@ -84,41 +125,49 @@ def main() -> int:
             f'feature shape={idx["matrix"].shape}'
         )
         if args.rerender:
-            n_ren = render.rerender_all_reports()
-            print(f'Re-rendered {n_ren} daily report HTML files + starred.html')
+            rerendered_count = render.rerender_all_reports()
+            print(f'Re-rendered {rerendered_count} daily report HTML files + starred.html')
         return 0
 
     if args.cmd == 'stats':
         stats = corpus.get_corpus_stats()
-        pos = discovery.collect_owner_positives()
+        positives = discovery.collect_owner_positives()
         print(
             f'Corpus: {stats["total_papers"]} papers ({stats["digest_papers"]} digested across '
             f'{stats["report_days"]} report days, {stats["min_date"]} .. {stats["max_date"]})'
         )
         print(
-            f'Owner positives: {pos["combined_count"]} unique '
-            f'(starred={pos["starred_count"]}, obsidian={pos["obsidian_count"]})'
+            f'Owner positives: {positives["combined_count"]} unique '
+            f'(starred={positives["starred_count"]}, obsidian={positives["obsidian_count"]})'
         )
         print('Methods:', stats['method_counts'])
         return 0
 
     if args.cmd == 'search':
-        res = discovery.search_papers(
-            args.query,
-            days=args.days,
-            topic=args.topic,
-            method=args.method,
-            status=args.status,
-            limit=args.limit,
-        )
+        try:
+            res = discovery.search_papers(
+                args.query,
+                days=args.days,
+                topic=args.topic,
+                method=args.method,
+                status=args.status,
+                limit=args.limit,
+            )
+        except ValueError as exc:
+            print(f'Search failed: {exc}', file=sys.stderr)
+            return 1
         print(f'Found {res["total"]} matches in {res["elapsed_ms"]} ms:')
         _print_cards(res['items'])
         return 0
 
     if args.cmd == 'similar':
-        res = discovery.find_similar_papers(args.arxiv_id, days=args.days, limit=args.limit)
+        try:
+            res = discovery.find_similar_papers(args.arxiv_id, days=args.days, limit=args.limit)
+        except ValueError as exc:
+            print(f'Similar search failed: {exc}', file=sys.stderr)
+            return 1
         if not res['seed']:
-            print(f'Seed paper {args.arxiv_id} not found in corpus.')
+            print(f'Seed paper {args.arxiv_id} not found in corpus.', file=sys.stderr)
             return 1
         print(
             f'Seed: [{res["seed"]["arxiv_id"]}] {res["seed"]["title_zh"] or res["seed"]["title"]}'
@@ -127,44 +176,56 @@ def main() -> int:
         return 0
 
     if args.cmd == 'recommend':
-        res = discovery.recommend_papers(
-            source=args.source,
-            days=args.days,
-            exclude_positives=not args.include_positives,
-            limit=args.limit,
-        )
+        try:
+            res = discovery.recommend_papers(
+                source=args.source,
+                days=args.days,
+                exclude_positives=not args.include_positives,
+                limit=args.limit,
+            )
+        except ValueError as exc:
+            print(f'Recommendation failed: {exc}', file=sys.stderr)
+            return 1
         print(
             f'Recommender mode={res["mode"]} '
             f'({res["matched_positives"]}/{res["total_positives"]} positives matched) '
             f'in {res["elapsed_ms"]} ms'
         )
         if res['top_positive_features']:
-            top_w = ', '.join(
+            top_weights = ', '.join(
                 f'{feat["term"]}({feat["weight"]:+.2f})'
                 for feat in res['top_positive_features'][:8]
             )
-            print(f'Top interest terms: {top_w}')
+            print(f'Top interest terms: {top_weights}')
         _print_cards(res['items'])
         return 0
 
     if args.cmd == 'rerender':
         if args.date:
-            out = render.rerender_report(args.date)
+            parsed_date = parse_iso_date(args.date)
+            if parsed_date is None:
+                print(f'Invalid --date {args.date!r} (expected YYYY-MM-DD).', file=sys.stderr)
+                return 1
+            try:
+                out = render.rerender_report(parsed_date.isoformat())
+            except (FileNotFoundError, ValueError) as exc:
+                print(f'Rerender failed: {exc}', file=sys.stderr)
+                return 1
             print(f'Re-rendered {out}')
         else:
-            n_ren = render.rerender_all_reports()
-            print(f'Re-rendered {n_ren} daily report HTML files + starred.html')
+            rerendered_count = render.rerender_all_reports()
+            print(f'Re-rendered {rerendered_count} daily report HTML files + starred.html')
         return 0
 
     if args.cmd == 'migrate-topics':
-        mig = corpus.migrate_all_fragments(reports_dir=render.REPORTS_DIR)
+        migration = corpus.migrate_all_fragments(reports_dir=config.REPORTS_DIR)
         idx = get_feature_index(force_rebuild=True)
-        n_ren = render.rerender_all_reports()
+        rerendered_count = render.rerender_all_reports()
         print(
-            f'Migrated {mig["fragments_migrated"]} fragments '
-            f'({mig["fragments_changed"]} changed, {mig["papers_updated"]} papers), '
+            f'Migrated {migration["fragments_migrated"]} fragments '
+            f'({migration["fragments_changed"]} changed, {migration["papers_updated"]} papers), '
             f'feature shape={idx["matrix"].shape}, '
-            f're-rendered {n_ren} daily report HTML files + starred.html'
+            f're-rendered {rerendered_count} daily report HTML files + starred.html'
         )
         return 0
 

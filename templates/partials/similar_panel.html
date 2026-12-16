@@ -11,7 +11,7 @@
       </div>
     </div>
     <p class="corpus-stats-line">
-      {{ result['items']|length }} similar papers
+      {{ result['items']|length }} similar {{ 'paper' if result['items']|length == 1 else 'papers' }}
     </p>
   </header>
 
@@ -26,6 +26,7 @@
 
     {% set items = result['items'] %}
     {% set card_mode = 'similar' %}
+    {% set empty_message = 'No similar papers found.' %}
     {% include 'partials/paper_card_list.html' %}
   {% else %}
     <div class="corpus-empty">

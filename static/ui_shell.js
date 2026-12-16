@@ -3,6 +3,23 @@
   var THEME_KEY = 'arxiv-report:theme';
   var LANG_KEY = 'arxiv-report:lang';
 
+  function getPostMessageOrigin() {
+    if (window.location && window.location.origin && window.location.origin !== 'null') {
+      return window.location.origin;
+    }
+    return '*';
+  }
+
+  function isTrustedMessageOrigin(event) {
+    if (!event) return false;
+    if (!window.location) return true;
+    var own = window.location.origin;
+    if (!own || own === 'null') {
+      return !event.origin || event.origin === 'null';
+    }
+    return event.origin === own;
+  }
+
   function currentLang() {
     try {
       var saved = localStorage.getItem(LANG_KEY);
@@ -15,10 +32,11 @@
   }
 
   function broadcastLang(lang) {
+    var targetOrigin = getPostMessageOrigin();
     document.querySelectorAll('iframe').forEach(function(frame) {
       try {
         if (frame.contentWindow) {
-          frame.contentWindow.postMessage({type: 'arxiv-lang-change', lang: lang}, '*');
+          frame.contentWindow.postMessage({type: 'arxiv-lang-change', lang: lang}, targetOrigin);
         }
       } catch (_e) {}
     });
@@ -28,6 +46,7 @@
     var norm = lang === 'en' ? 'en' : 'zh';
     if (document.documentElement && document.documentElement.dataset) {
       document.documentElement.dataset.lang = norm;
+      document.documentElement.lang = norm === 'en' ? 'en' : 'zh-CN';
     }
     if (persist) {
       try { localStorage.setItem(LANG_KEY, norm); } catch (_e) {}
@@ -89,10 +108,11 @@
   }
 
   function broadcastTheme(theme) {
+    var targetOrigin = getPostMessageOrigin();
     document.querySelectorAll('iframe').forEach(function(frame) {
       try {
         if (frame.contentWindow) {
-          frame.contentWindow.postMessage({type: 'arxiv-theme-change', theme: theme}, '*');
+          frame.contentWindow.postMessage({type: 'arxiv-theme-change', theme: theme}, targetOrigin);
         }
       } catch (_e) {}
     });
@@ -102,10 +122,11 @@
     var loc = (typeof window !== 'undefined' && window.location) ? window.location : null;
     var raw = String((loc && loc.hash) || '').replace(/^#/, '');
     if (!/^p\d+$/.test(raw)) return;
+    var targetOrigin = getPostMessageOrigin();
     document.querySelectorAll('iframe').forEach(function(frame) {
       try {
         if (frame.contentWindow) {
-          frame.contentWindow.postMessage({type: 'arxiv-scroll-target', targetId: raw}, '*');
+          frame.contentWindow.postMessage({type: 'arxiv-scroll-target', targetId: raw}, targetOrigin);
         }
       } catch (_e) {}
     });
@@ -143,7 +164,7 @@
     if (btn) {
       btn.classList.toggle('is-dark', norm === 'dark');
       btn.setAttribute('aria-pressed', norm === 'dark' ? 'true' : 'false');
-      btn.title = norm === 'dark' ? 'Switch to Light Paper Theme' : 'Switch to Deep Space Dark Theme';
+      btn.title = norm === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme';
     }
     broadcastTheme(norm);
   }
@@ -517,7 +538,7 @@
         } else if (window.self !== window.top && window.parent && typeof window.parent.postMessage === 'function') {
           e.preventDefault();
           try {
-            window.parent.postMessage({type: 'arxiv-focus-search'}, '*');
+            window.parent.postMessage({type: 'arxiv-focus-search'}, getPostMessageOrigin());
           } catch (_err) {}
         }
       }
@@ -525,6 +546,7 @@
 
     if (typeof window.addEventListener === 'function') {
       window.addEventListener('message', function(e) {
+        if (!isTrustedMessageOrigin(e)) return;
         var msg = e && e.data;
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'arxiv-focus-search') {
@@ -645,6 +667,8 @@
     function renderPopover() {
       var data = getNavData();
       var dayOrder = data.dayOrder || [];
+      var weekOrder = data.weekOrder || [];
+      var monthOrder = data.monthOrder || [];
       var yearOrder = data.yearOrder || [];
       var daysMap = data.days || {};
       var weeksMap = data.weeks || {};
@@ -653,6 +677,32 @@
       var latestDay = data.latestDay || (dayOrder[0] || '');
       var minDay = dayOrder.length ? dayOrder[dayOrder.length - 1] : latestDay;
       var maxDay = latestDay;
+
+      var allYears = [];
+      var allYMs = [];
+      dayOrder.forEach(function(d) {
+        var y = parseInt(String(d).slice(0, 4), 10);
+        if (y) allYears.push(y);
+        allYMs.push(ymIndex(d, 0));
+      });
+      monthOrder.forEach(function(mk) {
+        var y = parseInt(String(mk).slice(0, 4), 10);
+        var m = parseInt(String(mk).slice(5, 7), 10);
+        if (y) allYears.push(y);
+        if (y && m) allYMs.push(y * 12 + m - 1);
+      });
+      weekOrder.forEach(function(wk) {
+        var y = parseInt(String(wk).slice(0, 4), 10);
+        if (y) allYears.push(y);
+      });
+      yearOrder.forEach(function(yk) {
+        var y = parseInt(String(yk), 10);
+        if (y) allYears.push(y);
+      });
+      var minBoundY = allYears.length ? Math.min.apply(null, allYears) : viewYear;
+      var maxBoundY = allYears.length ? Math.max.apply(null, allYears) : viewYear;
+      var minBoundYM = allYMs.length ? Math.min.apply(null, allYMs) : (viewYear * 12 + viewMonth);
+      var maxBoundYM = allYMs.length ? Math.max.apply(null, allYMs) : (viewYear * 12 + viewMonth);
 
       pop.innerHTML = '';
 
@@ -695,7 +745,8 @@
             var btn = el('button', 'cal-period-cell' + (data.mode === 'year' && data.currentKey === yk ? ' is-sel' : ''));
             btn.type = 'button';
             btn.appendChild(el('span', 'cal-p-lbl', yk));
-            btn.appendChild(el('span', 'cal-p-cnt', (info.count || 0) + ' papers'));
+            var yCnt = info.count || 0;
+            btn.appendChild(el('span', 'cal-p-cnt', yCnt + (yCnt === 1 ? ' paper' : ' papers')));
             btn.addEventListener('click', function() {
               navigateTo('year', yk);
             });
@@ -710,8 +761,8 @@
         var mHead = el('div', 'cal-head');
         var prevY = makeStepBtn(-1, 'Previous year');
         var nextY = makeStepBtn(1, 'Next year');
-        var minY = minDay ? parseInt(minDay.slice(0, 4), 10) : viewYear;
-        var maxY = maxDay ? parseInt(maxDay.slice(0, 4), 10) : viewYear;
+        var minY = minBoundY;
+        var maxY = maxBoundY;
         prevY.disabled = viewYear <= minY;
         nextY.disabled = viewYear >= maxY;
         prevY.addEventListener('click', function(e) {
@@ -788,8 +839,8 @@
       var prevM = makeStepBtn(-1, 'Previous month');
       var nextM = makeStepBtn(1, 'Next month');
       var curYM = viewYear * 12 + viewMonth;
-      prevM.disabled = minDay && curYM <= ymIndex(minDay, 0);
-      nextM.disabled = maxDay && curYM >= ymIndex(maxDay, 999999);
+      prevM.disabled = curYM <= minBoundYM;
+      nextM.disabled = curYM >= maxBoundYM;
       prevM.addEventListener('click', function(e) {
         e.stopPropagation();
         if (viewMonth === 0) {
@@ -838,7 +889,8 @@
         if (wkInfo) {
           var wkBtn = el('button', 'cal-wk has-data' + (wkSel ? ' is-sel' : ''), wkKey.split('-')[1]);
           wkBtn.type = 'button';
-          wkBtn.title = wkKey + ' · ' + (wkInfo.count || 0) + ' papers';
+          var wkCnt = wkInfo.count || 0;
+          wkBtn.title = wkKey + ' \u00b7 ' + wkCnt + (wkCnt === 1 ? ' paper' : ' papers');
           (function(targetWeek) {
             wkBtn.addEventListener('click', function() {
               navigateTo('week', targetWeek);
@@ -865,7 +917,8 @@
               String(cellDate.getUTCDate())
             );
             dBtn.type = 'button';
-            dBtn.title = dStr + ' · ' + (dInfo.count || 0) + ' papers';
+            var dCnt = dInfo.count || 0;
+            dBtn.title = dStr + ' \u00b7 ' + dCnt + (dCnt === 1 ? ' paper' : ' papers');
             (function(targetDay, targetWk) {
               dBtn.addEventListener('click', function() {
                 if (calTab === 'week' && weeksMap[targetWk]) {
@@ -960,7 +1013,8 @@
         return;
       }
       hint.innerHTML = '';
-      var msg = el('span', '', 'Digest already exists (' + (info.count || 0) + ' papers) · ');
+      var hCnt = info.count || 0;
+      var msg = el('span', '', 'Digest already exists (' + hCnt + (hCnt === 1 ? ' paper' : ' papers') + ') \u00b7 ');
       var link = el('a', '', 'Open existing \u2192');
       link.href = '/r/' + encodeURIComponent(val);
       hint.appendChild(msg);

@@ -28,9 +28,11 @@
 2. In your fork's **Settings → Secrets and variables → Actions**:
    - Add one **Secret**: `GEMINI_API_KEY`, `OPENAI_API_KEY`, or `CLAUDE_API_KEY` (public API backend and model are selected automatically).
    - Add **Variables**: `ARXIV_CATEGORY` (e.g. `astro-ph.GA`, `gr-qc`, `cs.AI`), `ENABLE_DAILY_ACTIONS = true`, and optionally `SITE_TITLE`.
-3. In **Settings → Pages**, set the source branch to `gh-pages`. Run **Actions → Daily arXiv Lens Digest → Run workflow** once to publish immediately; subsequent weekday updates run automatically.
+3. Open the **Actions** tab on your fork to enable workflows, then run **Daily arXiv Lens Digest → Run workflow** once to create the `gh-pages` branch (on weekends or arXiv holidays, enter a recent weekday in `date` such as `YYYY-MM-DD`). Once it completes, open **Settings → Pages** and set the source branch to `gh-pages`. Subsequent weekday updates run automatically.
 
 ### Option B: Local Workbench (Full Web UI + Recommend + Obsidian)
+
+Requires **Python 3.11+**.
 
 ```bash
 pip install -r requirements.txt
@@ -40,7 +42,7 @@ python report.py             # Generate the latest daily digest
 uvicorn server:app --port 8080
 ```
 
-Open <http://localhost:8080> to browse reports, search (`/`), explore personalized recommendations, or save papers to Obsidian. To automate weekday updates locally (macOS `launchd` or Linux `cron`):
+Open <http://localhost:8080> to browse reports, search (`/`), explore personalized recommendations, or save papers to Obsidian. To automate weekday updates locally (macOS `launchd` or Linux `cron`; default slots are tuned for UTC+8, pass `--times` for other time zones):
 
 ```bash
 python lens.py schedule install --dry-run   # Preview first
@@ -58,7 +60,7 @@ Copy [`.env.example`](.env.example) to `.env` or run `python lens.py init`. Sett
 | `GEMINI_API_KEY` / `OPENAI_API_KEY` / `CLAUDE_API_KEY` | Public LLM API key (auto-selects provider, backend, and model) | — |
 | `OBSIDIAN_VAULT_PATH` | Local Obsidian vault root for `Save to Obsidian` | — |
 | `SCIX_API_TOKEN` | Optional NASA SciX / ADS token (INSPIRE-HEP fallback for physics/astro) | — |
-| `AUTO_PUBLISH_SITE` | Auto-publish static snapshot to `gh-pages` after web generation (`1` / `0`) | `0` |
+| `AUTO_PUBLISH_SITE` | Auto-publish static snapshot to `gh-pages` after web generation or local scheduled runs (`1` / `0`) | `0` |
 | `ALLOWED_NETS` / `UI_TOKEN` | LAN CIDR allowlist and owner `/unlock` token for read-only group sharing | — |
 
 ## License

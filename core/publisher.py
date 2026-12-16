@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import warnings
 
 from core import citations, config, corpus, fragments, site_builder
 from core.io_utils import (
@@ -25,30 +26,23 @@ _ROOT_ALLOWED_FILES = frozenset(
         'index.html',
         'latest.html',
         'starred.html',
-        'style.css',
-        'ui_shell.js',
-        'corpus_cards.js',
-        'static_spa.js',
         'favicon.svg',
         '.nojekyll',
         'search_index.json',
+        *site_builder.SHARED_STATIC_ASSETS,
     }
 )
 _FRAGMENT_DATE_FILE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}\.html$')
 _ROLLUP_FILE_RE = re.compile(r'^(week-\d{4}-W\d{2}|month-\d{4}-\d{2}|year-\d{4})\.html$')
 _OBSIDIAN_SAVED_ASSIGN_RE = re.compile(r'window\.__OBSIDIAN_SAVED_IDS__\s*=')
 _STARRED_META_ASSIGN_RE = re.compile(r'window\.__ARXIV_STARRED_META__\s*=')
-_URL_CREDENTIALS_RE = re.compile(r'(https?://)[^@\s/]+@', re.IGNORECASE)
+_URL_CREDENTIALS_RE = re.compile(r'((?:https?|ssh)://)[^@\s/]+@', re.IGNORECASE)
 _PROTECTED_BRANCHES = frozenset({'main', 'master'})
 _SECRET_CONFIG_KEYS = (
     ('gemini_api_key', 'GEMINI_API_KEY'),
     ('claude_api_key', 'CLAUDE_API_KEY'),
     ('openai_api_key', 'OPENAI_API_KEY'),
-    ('scix_api_token', 'SCIX_API_TOKEN'),
-    ('ads_api_key', 'ADS_API_KEY'),
-    ('ads_api_token', 'ADS_API_TOKEN'),
-    ('ads_dev_key', 'ADS_DEV_KEY'),
-    ('ads_token', 'ADS_TOKEN'),
+    *((env_var.lower(), env_var) for env_var in citations.SCIX_TOKEN_ENV_VARS),
     ('ui_token', 'UI_TOKEN'),
     ('obsidian_vault_path', 'OBSIDIAN_VAULT_PATH'),
     ('github_token', 'GITHUB_TOKEN'),
@@ -131,7 +125,8 @@ def validate_static_bundle(
     """
     if not out_dir or not os.path.isdir(out_dir):
         raise ValueError(f'static bundle directory does not exist: {out_dir!r}')
-    if os.path.islink(out_dir):
+    normalized_root = out_dir.rstrip(os.sep) or out_dir
+    if os.path.islink(normalized_root):
         raise ValueError(f'static bundle root must not be a symlink: {out_dir!r}')
 
     violations: list[str] = []
@@ -237,17 +232,27 @@ def _run_git(
     run_env['GIT_TERMINAL_PROMPT'] = '0'
     if env:
         run_env.update(env)
-    proc = subprocess.run(
-        ['git', *args],
-        cwd=cwd,
-        env=run_env,
-        capture_output=True,
-        text=True,
-        timeout=_GIT_TIMEOUT_SECONDS,
-        check=False,
-    )
+    subcmd = _extract_git_subcommand(args)
+    try:
+        proc = subprocess.run(
+            ['git', *args],
+            cwd=cwd,
+            env=run_env,
+            capture_output=True,
+            text=True,
+            timeout=_GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raw_out = exc.stderr or exc.stdout or ''
+        if isinstance(raw_out, bytes):
+            raw_out = raw_out.decode('utf-8', errors='replace')
+        detail = _redact_git_detail(str(raw_out).strip())
+        suffix = f': {detail}' if detail else ''
+        raise RuntimeError(
+            f'git {subcmd} timed out after {_GIT_TIMEOUT_SECONDS}s{suffix}'
+        ) from None
     if proc.returncode != 0:
-        subcmd = _extract_git_subcommand(args)
         detail = _redact_git_detail((proc.stderr or proc.stdout or '').strip())
         raise RuntimeError(f'git {subcmd} failed ({proc.returncode}): {detail}')
     return proc.stdout.strip()
@@ -264,13 +269,13 @@ def resolve_remote_url(remote: str = 'origin', *, repo_dir: str | None = None) -
         The resolved remote URL string.
 
     Raises:
-        ValueError: If ``remote`` is empty.
+        ValueError: If ``remote`` is empty or starts with ``'-'``.
         RuntimeError: If git cannot resolve the remote URL.
     """
     cleaned = str(remote or '').strip()
-    if not cleaned:
-        raise ValueError('publish remote must not be empty')
-    url = _run_git(['remote', 'get-url', cleaned], cwd=repo_dir)
+    if not cleaned or cleaned.startswith('-'):
+        raise ValueError(f'invalid publish remote: {remote!r}')
+    url = _run_git(['remote', 'get-url', '--', cleaned], cwd=repo_dir)
     if not url:
         raise RuntimeError(f'git remote {cleaned!r} has an empty URL')
     return url
@@ -325,8 +330,8 @@ def push_static_snapshot(
     if not stage_dir or not os.path.isdir(stage_dir):
         raise ValueError(f'stage_dir does not exist: {stage_dir!r}')
     cleaned_url = str(remote_url or '').strip()
-    if not cleaned_url:
-        raise ValueError('remote_url must not be empty')
+    if not cleaned_url or cleaned_url.startswith('-'):
+        raise ValueError(f'invalid remote_url: {remote_url!r}')
 
     msg = commit_message or (
         f'Publish arXiv Lens static site ({datetime.datetime.now(datetime.UTC):%Y-%m-%d %H:%M UTC})'
@@ -363,6 +368,7 @@ def push_static_snapshot(
                 git_dir,
                 'push',
                 '--force',
+                '--',
                 cleaned_url,
                 f'HEAD:refs/heads/{target_branch}',
             ],
@@ -392,7 +398,7 @@ def _has_exportable_reports(reports_dir: str) -> bool:
 
 def publish_static_site(
     *,
-    reports_dir: str = './reports',
+    reports_dir: str | None = None,
     db_path: str | None = None,
     site_title: str | None = None,
     repo_url: str | None = None,
@@ -429,33 +435,41 @@ def publish_static_site(
             or the privacy audit fails.
         RuntimeError: If git remote resolution or push fails.
     """
+    target_reports = config.REPORTS_DIR if reports_dir is None else reports_dir
     target_remote = (config.PUBLISH_REMOTE if remote is None else remote).strip()
     target_branch = _validate_target_branch(config.PUBLISH_BRANCH if branch is None else branch)
     do_refresh = (
         config.PUBLISH_REFRESH_CITATIONS if refresh_citations is None else bool(refresh_citations)
     )
-    if not _has_exportable_reports(reports_dir):
+    if not _has_exportable_reports(target_reports):
         raise ValueError(
-            f'refusing to publish empty static site (0 report days in {reports_dir!r})'
+            f'refusing to publish empty static site (0 report days in {target_reports!r})'
         )
-    resolved_db = resolve_db_path(reports_dir, db_path)
+    resolved_db = resolve_db_path(target_reports, db_path)
 
     with _PUBLISH_LOCK:
         if do_refresh:
-            citations.refresh_citations(days=30, max_requests=20, db_path=resolved_db)
+            try:
+                citations.refresh_citations(days=30, max_requests=20, db_path=resolved_db)
+            except citations.CitationError as exc:
+                warnings.warn(
+                    f'Citation refresh skipped during publish: {exc}',
+                    UserWarning,
+                    stacklevel=2,
+                )
 
         with tempfile.TemporaryDirectory(prefix='arxiv-lens-publish-') as tmp_root:
             stage_dir = os.path.join(tmp_root, 'site')
             summary = site_builder.build_static_site(
                 out_dir=stage_dir,
-                reports_dir=reports_dir,
+                reports_dir=target_reports,
                 db_path=resolved_db,
                 site_title=site_title,
                 repo_url=repo_url,
             )
             if summary.get('days', 0) <= 0:
                 raise ValueError(
-                    f'refusing to publish empty static site (0 report days in {reports_dir!r})'
+                    f'refusing to publish empty static site (0 report days in {target_reports!r})'
                 )
 
             audit = validate_static_bundle(stage_dir)
@@ -505,7 +519,10 @@ def _restore_citations_from_search_index(index_path: str, db_path: str) -> int:
         pid = str(entry.get('pid', '')).strip()
         if not pid or pid not in known_pids:
             continue
-        count = int(entry.get('citation_count') or 0)
+        try:
+            count = int(entry.get('citation_count') or 0)
+        except (TypeError, ValueError):
+            count = 0
         bibcode = str(entry.get('bibcode', '')).strip()
         if count <= 0 and not bibcode:
             continue
@@ -513,29 +530,35 @@ def _restore_citations_from_search_index(index_path: str, db_path: str) -> int:
         source = (
             raw_source if raw_source in ('scix', 'inspire') else ('scix' if bibcode else 'inspire')
         )
+        try:
+            saved_ts = float(entry.get('cite_fetched_ts') or 0.0)
+        except (TypeError, ValueError):
+            saved_ts = 0.0
         by_source.setdefault(source, {})[pid] = {
             'citation_count': count,
             'bibcode': bibcode,
             'refereed': False,
+            'fetched_ts': saved_ts,
         }
 
     total = 0
     for source, records in by_source.items():
         if records:
-            citations.store_citations(records, [], source, db_path=db_path)
+            # preserve exported timestamps (defaulting to 0.0 for legacy snapshots so CI refreshes stale rows)
+            citations.store_citations(records, [], source, db_path=db_path, fetched_ts=0.0)
             total += len(records)
     return total
 
 
 def restore_reports_from_branch(
     *,
-    reports_dir: str = config.REPORTS_DIR,
+    reports_dir: str | None = None,
     db_path: str | None = None,
     remote: str | None = None,
     branch: str | None = None,
     repo_dir: str = '.',
 ) -> dict:
-    """Restore existing daily reports and citations from a published ``gh-pages`` branch.
+    """Restore daily reports and citations from a published ``gh-pages`` branch.
 
     Designed for stateless CI runners (such as GitHub Actions) so daily runs
     accumulate history across days without committing ``reports/`` to ``main``.
@@ -553,11 +576,14 @@ def restore_reports_from_branch(
         Summary dict with ``branch_exists``, ``restored``, ``citations_restored``,
         ``total_papers``, and ``digest_papers``.
     """
+    target_reports = config.REPORTS_DIR if reports_dir is None else reports_dir
     target_remote = (config.PUBLISH_REMOTE if remote is None else remote).strip()
     target_branch = _validate_target_branch(config.PUBLISH_BRANCH if branch is None else branch)
     remote_url = resolve_remote_url(target_remote, repo_dir=repo_dir)
+    if remote_url.startswith('-'):
+        raise ValueError(f'invalid remote URL: {remote_url!r}')
 
-    ls_out = _run_git(['ls-remote', '--heads', remote_url, f'refs/heads/{target_branch}'])
+    ls_out = _run_git(['ls-remote', '--heads', '--', remote_url, f'refs/heads/{target_branch}'])
     if not ls_out.strip():
         return {
             'branch_exists': False,
@@ -567,8 +593,8 @@ def restore_reports_from_branch(
             'digest_papers': 0,
         }
 
-    os.makedirs(reports_dir, exist_ok=True)
-    resolved_db = resolve_db_path(reports_dir, db_path)
+    os.makedirs(target_reports, exist_ok=True)
+    resolved_db = resolve_db_path(target_reports, db_path)
     name_re = get_report_filename_re()
     restored = 0
     citations_restored = 0
@@ -583,6 +609,7 @@ def restore_reports_from_branch(
                 '--single-branch',
                 '--branch',
                 target_branch,
+                '--',
                 remote_url,
                 clone_dir,
             ]
@@ -593,11 +620,11 @@ def restore_reports_from_branch(
             src_path = os.path.join(clone_dir, fname)
             if os.path.islink(src_path) or not os.path.isfile(src_path):
                 raise ValueError(f'refusing to restore non-regular file or symlink: {fname}')
-            shutil.copy2(src_path, os.path.join(reports_dir, fname))
+            shutil.copy2(src_path, os.path.join(target_reports, fname))
             restored += 1
 
         boot = (
-            corpus.bootstrap_corpus(reports_dir=reports_dir, db_path=resolved_db)
+            corpus.bootstrap_corpus(reports_dir=target_reports, db_path=resolved_db)
             if restored > 0
             else {'total_papers': 0, 'digest_papers': 0}
         )
@@ -648,7 +675,7 @@ def schedule_background_publish(
             _sched_rerun = True
             return _sched_thread
 
-        def _runner() -> None:
+        def _run_publish_loop() -> None:
             global _sched_thread, _sched_rerun
             while True:
                 with _SCHED_LOCK:
@@ -670,7 +697,9 @@ def schedule_background_publish(
                         _sched_thread = None
                         return
 
-        thread = threading.Thread(target=_runner, name='arxiv-lens-publisher', daemon=True)
+        thread = threading.Thread(
+            target=_run_publish_loop, name='arxiv-lens-publisher', daemon=True
+        )
         _sched_thread = thread
         thread.start()
         return thread

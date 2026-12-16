@@ -11,7 +11,7 @@ from urllib.parse import quote, unquote_plus
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from core import config, rollups, topics
-from core.citations import build_scix_abs_url, get_citation_map
+from core.citations import build_citation_url, get_citation_map
 from core.config import STARRED_REPORT
 from core.corpus import connect, ensure_bootstrapped
 from core.fragments import (
@@ -22,6 +22,8 @@ from core.fragments import (
     parse_fragment,
 )
 from core.io_utils import (
+    ANY_REPORT_FILENAME_RE,
+    ISO_DATE_RE,
     atomic_write_text,
     build_report_filename,
     build_report_path,
@@ -41,15 +43,15 @@ from core.ui_assets import (
     render_shell_topic_dot_css,
 )
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_STATIC_DIR = os.path.join(_PROJECT_ROOT, 'static')
-_TEMPLATES_DIR = os.path.join(_PROJECT_ROOT, 'templates')
-_SHARED_STATIC_ASSETS = (
+_STATIC_DIR = os.path.join(config.PROJECT_ROOT, 'static')
+_TEMPLATES_DIR = os.path.join(config.PROJECT_ROOT, 'templates')
+SHARED_STATIC_ASSETS = (
     'style.css',
     'ui_shell.js',
     'corpus_cards.js',
     'static_spa.js',
 )
+_SHARED_STATIC_ASSETS = SHARED_STATIC_ASSETS
 _JINJA_ENV = Environment(
     loader=FileSystemLoader(_TEMPLATES_DIR),
     autoescape=select_autoescape(['html', 'xml']),
@@ -59,6 +61,8 @@ _JINJA_ENV.globals['get_asset_version'] = get_asset_version
 _JINJA_ENV.globals['render_shell_topic_dot_css'] = render_shell_topic_dot_css
 _JINJA_ENV.globals['get_active_method_tags'] = topics.get_active_method_tags
 _JINJA_ENV.globals['is_astro_objects_enabled'] = config.is_astro_objects_enabled
+_JINJA_ENV.globals['is_citations_enabled'] = lambda: config.get_citation_mode() != 'off'
+_JINJA_ENV.globals['is_legacy_he_categories'] = config.is_legacy_he_categories
 
 _HEAD_TAG_RE = re.compile(r'<head[^>]*>', re.IGNORECASE)
 _STATIC_OBJ_LINK_RE = re.compile(
@@ -72,7 +76,7 @@ _STATIC_FLAGS_SCRIPT = (
 
 def _inject_static_flags(html_text: str) -> str:
     patched, count = _HEAD_TAG_RE.subn(
-        lambda m: m.group(0) + _STATIC_FLAGS_SCRIPT, html_text, count=1
+        lambda match: match.group(0) + _STATIC_FLAGS_SCRIPT, html_text, count=1
     )
     if count == 0:
         return _STATIC_FLAGS_SCRIPT + html_text
@@ -108,11 +112,8 @@ def _export_daily_reports(
     frag_dir = get_fragments_dir(reports_dir)
     if os.path.isdir(frag_dir):
         for path in glob.glob(os.path.join(frag_dir, '*.html')):
-            base = os.path.basename(path)
-            if base.endswith('.meta.json'):
-                continue
-            stem = os.path.splitext(base)[0]
-            if re.match(r'^\d{4}-\d{2}-\d{2}$', stem):
+            stem = os.path.splitext(os.path.basename(path))[0]
+            if ISO_DATE_RE.fullmatch(stem):
                 dates_set.add(stem)
 
     prefix = get_report_filename_prefix()
@@ -134,7 +135,10 @@ def _export_daily_reports(
                 continue
             with open(src_report, encoding='utf-8-sig') as f:
                 raw_report = f.read()
-            frag_html, provider = extract_fragment_from_report_html(raw_report)
+            try:
+                frag_html, provider = extract_fragment_from_report_html(raw_report)
+            except ValueError as exc:
+                raise ValueError(f'failed to extract fragment from {src_report}: {exc}') from exc
 
         parsed = parse_fragment(frag_html)
         n_papers = len(iter_paper_item_spans(frag_html)) or len(parsed.get('items', {}))
@@ -153,8 +157,10 @@ def _export_daily_reports(
         exported_files.add(fname)
         exported_dates.append(date_str)
 
-    for stale in glob.glob(os.path.join(out_dir, f'{prefix}*.html')):
-        if os.path.basename(stale) not in exported_files:
+    # remove stale reports from current or previously exported categories
+    for stale in glob.glob(os.path.join(out_dir, 'arXiv_*_daily_report_*.html')):
+        stale_name = os.path.basename(stale)
+        if ANY_REPORT_FILENAME_RE.fullmatch(stale_name) and stale_name not in exported_files:
             os.remove(stale)
 
     return exported_dates
@@ -204,18 +210,18 @@ def _prepare_static_rollup_data(
     out = dict(data)
     kind_val = str(out.get('kind') or 'month')
 
-    def _day_or_search_href(day_key: str, *, has_digest: bool) -> str:
+    def _build_day_or_search_href(day_key: str, *, has_digest: bool) -> str:
         safe_key = quote(str(day_key), safe='')
         if has_digest and (exported_dates is None or day_key in exported_dates):
             return f'../index.html#day/{safe_key}'
         return f'../index.html#search/{safe_key}'
 
-    def _matrix_col_href(col: dict) -> str:
+    def _build_matrix_col_href(col: dict) -> str:
         col_key = str(col['key'])
         safe_key = quote(col_key, safe='')
         if kind_val == 'week':
             has_digest = str(col.get('href') or '').startswith('/r/')
-            return _day_or_search_href(col_key, has_digest=has_digest)
+            return _build_day_or_search_href(col_key, has_digest=has_digest)
         if kind_val == 'month':
             return f'../index.html#rollup/week/{safe_key}'
         return f'../index.html#rollup/month/{safe_key}'
@@ -225,7 +231,8 @@ def _prepare_static_rollup_data(
         out['topic_matrix'] = {
             **matrix,
             'columns': [
-                {**col, 'href': _matrix_col_href(col)} for col in (matrix.get('columns') or [])
+                {**col, 'href': _build_matrix_col_href(col)}
+                for col in (matrix.get('columns') or [])
             ],
             'rows': [
                 {
@@ -237,14 +244,17 @@ def _prepare_static_rollup_data(
         }
 
     out['topic_breakdown'] = [
-        {**t, 'search_href': f'../index.html#search/?topic={quote(t["slug"], safe="")}'}
-        for t in (out.get('topic_breakdown') or [])
+        {
+            **topic_row,
+            'search_href': f'../index.html#search/?topic={quote(topic_row["slug"], safe="")}',
+        }
+        for topic_row in (out.get('topic_breakdown') or [])
     ]
     out['timeline'] = [
         {
             **slot,
             'href': (
-                _day_or_search_href(
+                _build_day_or_search_href(
                     str(slot['date']),
                     has_digest=int(slot.get('digested') or 0) > 0,
                 )
@@ -256,17 +266,17 @@ def _prepare_static_rollup_data(
     ]
     out['method_breakdown'] = [
         {
-            **m,
-            'search_href': f'../index.html#search/?method={quote(m["method"], safe="")}',
+            **method_row,
+            'search_href': f'../index.html#search/?method={quote(method_row["method"], safe="")}',
         }
-        for m in (out.get('method_breakdown') or [])
+        for method_row in (out.get('method_breakdown') or [])
     ]
     out['top_objects'] = [
         {**obj, 'href': f'../index.html#search/{quote(str(obj["name"]), safe="")}'}
         for obj in (out.get('top_objects') or [])
     ]
-    out['highlights'] = [_prepare_static_card(p) for p in (out.get('highlights') or [])]
-    out['top_cited'] = [_prepare_static_card(p) for p in (out.get('top_cited') or [])]
+    out['highlights'] = [_prepare_static_card(card) for card in (out.get('highlights') or [])]
+    out['top_cited'] = [_prepare_static_card(card) for card in (out.get('top_cited') or [])]
     return out
 
 
@@ -290,7 +300,7 @@ def _export_rollups(
                 exported_dates=exported_dates,
             )
             page_title = (
-                f'{data["label"]} · {kind.title()} Rollup'
+                f'{data["label"]} \u00b7 {kind.title()} Rollup'
                 if data.get('label')
                 else f'{kind.title()} Rollup'
             )
@@ -329,14 +339,20 @@ def _export_search_index(out_dir: str, db_path: str | None) -> int:
             'objects_json, is_highlight, url, report_date, number '
             'FROM papers ORDER BY report_date DESC, has_report DESC, number ASC, pid DESC'
         ).fetchall()
-    cite_map = get_citation_map([row['pid'] for row in rows], db_path=db_path)
+    cite_mode = config.get_citation_mode()
+    citations_enabled = cite_mode != 'off'
+    default_source = 'inspire' if cite_mode == 'inspire' else ('scix' if citations_enabled else '')
+    objects_enabled = config.is_astro_objects_enabled()
+    cite_map = (
+        get_citation_map([row['pid'] for row in rows], db_path=db_path) if citations_enabled else {}
+    )
 
     entries: list[dict] = []
     for row in rows:
         pid = row['pid']
         disp_id = row['arxiv_id'] or pid
         slugs = parse_json_list(row['topic_slugs_json'])
-        objs = parse_json_list(row['objects_json'])
+        objs = parse_json_list(row['objects_json']) if objects_enabled else []
         q_zh = (row['question_zh'] or '').strip()
         q_en = (row['question_en'] or '').strip()
         m_zh = (row['method_zh'] or '').strip()
@@ -345,10 +361,14 @@ def _export_search_index(out_dir: str, db_path: str | None) -> int:
         r_en = (row['result_en'] or '').strip()
         c_zh = (row['caveat_zh'] or '').strip()
         c_en = (row['caveat_en'] or '').strip()
-        has_en_digest = bool(q_en or m_en or r_en or c_en)
         summary_raw = str(row['summary'] or '').strip()
-        sum_fallback = summary_raw if not has_en_digest else ''
-        cinfo = cite_map.get(pid)
+        cinfo = cite_map.get(pid) if citations_enabled else None
+        cite_source = (cinfo['source'] if cinfo else default_source) if citations_enabled else ''
+        cite_url = (
+            cinfo['scix_url']
+            if cinfo
+            else (build_citation_url(pid, '', default_source) if citations_enabled else '')
+        )
         entries.append(
             {
                 'pid': pid,
@@ -371,16 +391,13 @@ def _export_search_index(out_dir: str, db_path: str | None) -> int:
                 're': r_en,
                 'c': c_zh,
                 'ce': c_en,
-                'sum': sum_fallback,
+                'sum': summary_raw,
                 'is_highlight': bool(row['is_highlight']),
                 'citation_count': cinfo['citation_count'] if cinfo else 0,
                 'bibcode': cinfo['bibcode'] if cinfo else '',
-                'cite_source': cinfo['source'] if cinfo else '',
-                'scix_url': (
-                    cinfo['scix_url']
-                    if cinfo
-                    else (build_scix_abs_url(pid) if config.get_citation_mode() != 'off' else '')
-                ),
+                'cite_source': cite_source,
+                'cite_fetched_ts': int(cinfo.get('fetched_ts') or 0) if cinfo else 0,
+                'scix_url': cite_url,
                 'url': row['url'] or f'https://arxiv.org/abs/{disp_id}',
             }
         )
@@ -440,6 +457,7 @@ def _render_static_index_html(
         for topic in topics.get_topics()
     ]
     site_boot_payload = {
+        'siteTitle': site_title,
         'dates': dates,
         'periods': periods,
         'navMeta': nav_meta,
@@ -447,6 +465,8 @@ def _render_static_index_html(
         'starred': STARRED_REPORT,
         'paperCount': paper_count,
         'reportPrefix': get_report_filename_prefix(),
+        'citationsEnabled': config.get_citation_mode() != 'off',
+        'objectsEnabled': config.is_astro_objects_enabled(),
     }
 
     return _JINJA_ENV.get_template('base.html').render(
@@ -464,7 +484,7 @@ def _render_static_index_html(
 def build_static_site(
     *,
     out_dir: str | None = None,
-    reports_dir: str = './reports',
+    reports_dir: str | None = None,
     db_path: str | None = None,
     site_title: str | None = None,
     repo_url: str | None = None,
@@ -473,7 +493,7 @@ def build_static_site(
 
     Args:
         out_dir: Destination directory for the static site bundle. Defaults
-            to ``SITE_OUTPUT_DIR``. Must differ from ``reports_dir``.
+            to ``SITE_OUTPUT_DIR``. Must differ from and not overlap ``reports_dir``.
         reports_dir: Source directory containing reports and fragments.
         db_path: Optional SQLite corpus path override.
         site_title: Title displayed in exported pages.
@@ -485,14 +505,21 @@ def build_static_site(
         ``months``, ``years``, and ``indexed_papers``.
 
     Raises:
-        ValueError: If ``out_dir`` resolves to ``reports_dir``.
+        ValueError: If ``out_dir`` overlaps ``reports_dir``.
     """
     target_out = out_dir or config.SITE_OUTPUT_DIR
-    if os.path.abspath(target_out) == os.path.abspath(reports_dir):
-        raise ValueError('SITE_OUTPUT_DIR must not equal reports_dir')
+    target_reports = config.REPORTS_DIR if reports_dir is None else reports_dir
+    real_out = os.path.realpath(target_out)
+    real_reports = os.path.realpath(target_reports)
+    try:
+        common = os.path.commonpath([real_out, real_reports])
+    except ValueError:
+        common = ''
+    if real_out == real_reports or common in (real_out, real_reports):
+        raise ValueError('SITE_OUTPUT_DIR must not equal or overlap reports_dir')
 
-    resolved_db = resolve_db_path(reports_dir, db_path)
-    ensure_bootstrapped(db_path=resolved_db, reports_dir=reports_dir)
+    resolved_db = resolve_db_path(target_reports, db_path)
+    ensure_bootstrapped(db_path=resolved_db, reports_dir=target_reports)
     resolved_title = site_title or config.SITE_TITLE
     resolved_repo_url = config.resolve_site_repo_url(
         config.SITE_REPO_URL if repo_url is None else repo_url
@@ -500,7 +527,7 @@ def build_static_site(
 
     os.makedirs(target_out, exist_ok=True)
     _export_shared_assets(target_out)
-    dates = _export_daily_reports(reports_dir, target_out, resolved_db)
+    dates = _export_daily_reports(target_reports, target_out, resolved_db)
     _export_starred_page(target_out)
     periods = _export_rollups(
         target_out,

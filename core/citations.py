@@ -12,11 +12,18 @@ import urllib.request
 from core import config
 from core.corpus import connect, ensure_bootstrapped, get_default_db_path, row_to_card
 from core.fragments import extract_bare_arxiv_id
-from core.io_utils import compute_cutoff_date
+from core.io_utils import compute_cutoff_date, iter_chunks
 
 _SCIX_CHUNK = 40
 _INSPIRE_CHUNK = 25
 _INSPIRE_API_URL = 'https://inspirehep.net/api/literature'
+SCIX_TOKEN_ENV_VARS = (
+    'SCIX_API_TOKEN',
+    'ADS_API_KEY',
+    'ADS_API_TOKEN',
+    'ADS_DEV_KEY',
+    'ADS_TOKEN',
+)
 
 
 class CitationError(RuntimeError):
@@ -26,16 +33,22 @@ class CitationError(RuntimeError):
 class CitationRateLimit(CitationError):
     """Raised when a citation provider throttles requests (HTTP 429 or low quota)."""
 
-    def __init__(self, message: str = 'Citation rate limit reached', reset_ts: float | None = None):
+    def __init__(
+        self,
+        message: str = 'Citation rate limit reached',
+        reset_ts: float | None = None,
+        partial_records: dict[str, dict] | None = None,
+    ):
         super().__init__(message)
         self.reset_ts = reset_ts
+        self.partial_records = partial_records
 
 
 def get_scix_token() -> str:
     """Return configured NASA SciX / ADS API token, or empty string if absent."""
     if config.SCIX_API_TOKEN and config.SCIX_API_TOKEN.strip():
         return config.SCIX_API_TOKEN.strip()
-    for env_var in ('SCIX_API_TOKEN', 'ADS_API_KEY', 'ADS_API_TOKEN', 'ADS_DEV_KEY', 'ADS_TOKEN'):
+    for env_var in SCIX_TOKEN_ENV_VARS:
         token = os.getenv(env_var, '').strip()
         if token:
             return token
@@ -65,14 +78,39 @@ def build_scix_abs_url(pid: str, bibcode: str = '') -> str:
     if bibcode:
         return f'https://scixplorer.org/abs/{urllib.parse.quote(bibcode, safe="")}/abstract'
     clean_pid = extract_bare_arxiv_id(pid) or (pid or '').strip()
-    return f'https://scixplorer.org/abs/arXiv:{clean_pid}/abstract'
+    return f'https://scixplorer.org/abs/arXiv:{urllib.parse.quote(clean_pid, safe="/")}/abstract'
 
 
-def _http_get_json(
+def build_inspire_url(pid: str) -> str:
+    """Construct an INSPIRE-HEP literature lookup URL for an arXiv ID.
+
+    Args:
+        pid: Bare or versioned arXiv identifier.
+
+    Returns:
+        Full ``https://inspirehep.net/literature?q=eprint:...`` URL.
+    """
+    clean_pid = extract_bare_arxiv_id(pid) or (pid or '').strip()
+    return (
+        f'https://inspirehep.net/literature?q={urllib.parse.quote(f"eprint:{clean_pid}", safe="")}'
+    )
+
+
+def build_citation_url(pid: str, bibcode: str = '', source: str = '') -> str:
+    """Build the appropriate external citation URL for ``source`` (SciX or INSPIRE)."""
+    if bibcode:
+        return build_scix_abs_url(pid, bibcode)
+    if (source or '').strip().lower() == 'inspire':
+        return build_inspire_url(pid)
+    return build_scix_abs_url(pid, '')
+
+
+def _fetch_json(
     url: str,
     headers: dict[str, str] | None = None,
     provider_label: str = 'SciX',
 ) -> tuple[dict, dict[str, str]]:
+    """Fetch and parse a JSON payload via HTTP GET with structured error mapping."""
     req_headers = {'User-Agent': 'arxiv-lens/1.0'}
     if headers:
         req_headers.update(headers)
@@ -99,6 +137,9 @@ def _http_get_json(
         raise CitationError(f'{provider_label} request failed: {exc}') from exc
 
 
+_http_get_json = _fetch_json
+
+
 def query_scix_batch(pids: list[str], token: str) -> dict[str, dict]:
     """Query NASA SciX / ADS API for up to ``_SCIX_CHUNK`` bare arXiv IDs.
 
@@ -113,15 +154,16 @@ def query_scix_batch(pids: list[str], token: str) -> dict[str, dict]:
         return {}
     chunk = pids[:_SCIX_CHUNK]
     wanted = {extract_bare_arxiv_id(pid) or pid for pid in chunk}
-    query = 'identifier:(' + ' OR '.join(f'"arXiv:{pid}"' for pid in wanted) + ')'
+    wanted_sorted = sorted(wanted)
+    query = 'identifier:(' + ' OR '.join(f'"arXiv:{pid}"' for pid in wanted_sorted) + ')'
     params = urllib.parse.urlencode(
         {
             'q': query,
             'fl': 'bibcode,identifier,citation_count,read_count,pubdate,property,pub',
-            'rows': 2 * len(wanted),
+            'rows': 2 * len(wanted_sorted),
         }
     )
-    data, headers = _http_get_json(
+    data, headers = _fetch_json(
         f'{config.SCIX_API_URL}?{params}',
         headers={'Authorization': f'Bearer {token}'},
         provider_label='SciX',
@@ -153,17 +195,22 @@ def query_scix_batch(pids: list[str], token: str) -> dict[str, dict]:
         ):
             out[hit] = rec
 
-    remaining = headers.get('X-RateLimit-Remaining') or headers.get('x-ratelimit-remaining')
+    lower_headers = {str(key).lower(): value for key, value in (headers or {}).items()}
+    remaining = lower_headers.get('x-ratelimit-remaining')
     if (
         remaining is not None
         and str(remaining).strip().isdigit()
         and int(str(remaining).strip()) < 5
     ):
-        reset_raw = headers.get('X-RateLimit-Reset') or headers.get('x-ratelimit-reset')
+        reset_raw = lower_headers.get('x-ratelimit-reset')
         reset_ts = (
             float(reset_raw) if reset_raw and str(reset_raw).replace('.', '', 1).isdigit() else None
         )
-        raise CitationRateLimit('SciX rate limit nearly exhausted', reset_ts=reset_ts)
+        raise CitationRateLimit(
+            'SciX rate limit nearly exhausted',
+            reset_ts=reset_ts,
+            partial_records=out,
+        )
 
     return out
 
@@ -181,7 +228,8 @@ def query_inspire_batch(pids: list[str]) -> dict[str, dict]:
         return {}
     chunk = pids[:_INSPIRE_CHUNK]
     wanted = {extract_bare_arxiv_id(pid) or pid for pid in chunk}
-    query = ' or '.join(f'eprint:{pid}' for pid in wanted)
+    wanted_sorted = sorted(wanted)
+    query = ' or '.join(f'eprint:{pid}' for pid in wanted_sorted)
     params = urllib.parse.urlencode(
         {
             'q': query,
@@ -189,7 +237,7 @@ def query_inspire_batch(pids: list[str]) -> dict[str, dict]:
             'fields': 'citation_count,arxiv_eprints,publication_info,refereed',
         }
     )
-    data, _headers = _http_get_json(
+    data, _headers = _fetch_json(
         f'{_INSPIRE_API_URL}?{params}',
         provider_label='INSPIRE',
     )
@@ -229,6 +277,8 @@ def store_citations(
     missing_pids: list[str],
     source: str,
     db_path: str | None = None,
+    *,
+    fetched_ts: float | None = None,
 ) -> None:
     """Persist fetched citation records and track missing IDs in SQLite.
 
@@ -237,19 +287,23 @@ def store_citations(
         missing_pids: Paper IDs queried but absent from provider results.
         source: Provider identifier (``'scix'`` or ``'inspire'``).
         db_path: Optional SQLite corpus path override.
+        fetched_ts: Optional UNIX timestamp override (defaults to current time).
     """
-    now_ts = time.time()
+    default_ts = time.time() if fetched_ts is None else float(fetched_ts)
     with closing(connect(db_path)) as conn:
         for pid, rec in records.items():
             clean_pid = extract_bare_arxiv_id(pid) or pid
             if not clean_pid:
                 continue
+            rec_source = str(rec.get('source') or source)
+            rec_ts = float(rec['fetched_ts']) if rec.get('fetched_ts') is not None else default_ts
+            scix_ts = rec_ts if rec_source == 'scix' else 0.0
             conn.execute(
                 """
                 INSERT INTO citations (
                     pid, bibcode, citation_count, read_count, refereed,
-                    pub, pubdate, source, found, fetched_ts
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                    pub, pubdate, source, found, fetched_ts, scix_checked_ts
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 ON CONFLICT(pid) DO UPDATE SET
                     bibcode = CASE WHEN excluded.bibcode != '' THEN excluded.bibcode ELSE citations.bibcode END,
                     citation_count = excluded.citation_count,
@@ -259,7 +313,11 @@ def store_citations(
                     pubdate = CASE WHEN excluded.pubdate != '' THEN excluded.pubdate ELSE citations.pubdate END,
                     source = excluded.source,
                     found = 1,
-                    fetched_ts = excluded.fetched_ts
+                    fetched_ts = excluded.fetched_ts,
+                    scix_checked_ts = CASE
+                        WHEN excluded.scix_checked_ts > 0 THEN excluded.scix_checked_ts
+                        ELSE citations.scix_checked_ts
+                    END
                 """,
                 (
                     clean_pid,
@@ -269,23 +327,29 @@ def store_citations(
                     1 if rec.get('refereed') else 0,
                     str(rec.get('pub') or ''),
                     str(rec.get('pubdate') or ''),
-                    str(rec.get('source') or source),
-                    now_ts,
+                    rec_source,
+                    rec_ts,
+                    scix_ts,
                 ),
             )
+        scix_miss_ts = default_ts if source == 'scix' else 0.0
         for pid in missing_pids:
             clean_pid = extract_bare_arxiv_id(pid) or pid
             if not clean_pid:
                 continue
             conn.execute(
                 """
-                INSERT INTO citations (pid, source, found, fetched_ts)
-                VALUES (?, ?, 0, ?)
+                INSERT INTO citations (pid, source, found, fetched_ts, scix_checked_ts)
+                VALUES (?, ?, 0, ?, ?)
                 ON CONFLICT(pid) DO UPDATE SET
                     source = CASE WHEN citations.found = 1 THEN citations.source ELSE excluded.source END,
-                    fetched_ts = excluded.fetched_ts
+                    fetched_ts = excluded.fetched_ts,
+                    scix_checked_ts = CASE
+                        WHEN excluded.scix_checked_ts > 0 THEN excluded.scix_checked_ts
+                        ELSE citations.scix_checked_ts
+                    END
                 """,
-                (clean_pid, source, now_ts),
+                (clean_pid, source, default_ts, scix_miss_ts),
             )
         conn.commit()
 
@@ -334,7 +398,8 @@ def list_stale_pids(
             stale_clauses = ['c.pid IS NULL', 'c.fetched_ts < ?']
             params.append(cutoff_ts)
             if upgrade_to_scix and has_scix_tok:
-                stale_clauses.append("c.source != 'scix'")
+                stale_clauses.append("(c.source != 'scix' AND c.scix_checked_ts < ?)")
+                params.append(cutoff_ts)
             conditions.append('(' + ' OR '.join(stale_clauses) + ')')
 
         if eff_since:
@@ -374,7 +439,7 @@ def refresh_citations(
 
     Args:
         pids: Optional explicit list of arXiv IDs to refresh.
-        provider: ``'auto'``, ``'scix'``, or ``'inspire'``.
+        provider: ``'auto'``, ``'scix'``, ``'inspire'``, or ``'off'``.
         stale_days: Staleness threshold in days when ``pids`` is omitted.
         days: Lookback window in days when ``pids`` is omitted.
         since: Explicit start date ``YYYY-MM-DD``.
@@ -386,7 +451,10 @@ def refresh_citations(
     Returns:
         Summary dict with provider, requested/fetched/found counts, and remaining.
     """
-    effective_mode = config.get_citation_mode() if provider == 'auto' else provider
+    normalized_provider = (provider or 'auto').strip().lower()
+    effective_mode = (
+        config.get_citation_mode() if normalized_provider == 'auto' else normalized_provider
+    )
     if effective_mode == 'off':
         return {
             'provider': 'off',
@@ -441,8 +509,13 @@ def refresh_citations(
                 records = query_scix_batch(chunk, tok)
             else:
                 records = query_inspire_batch(chunk)
-        except CitationRateLimit:
+        except CitationRateLimit as exc:
             rate_limited = True
+            if exc.partial_records is not None:
+                missing = [pid for pid in chunk if pid not in exc.partial_records]
+                store_citations(exc.partial_records, missing, used_provider, db_path=db_path)
+                fetched += len(chunk)
+                found += len(exc.partial_records)
             break
 
         missing = [pid for pid in chunk if pid not in records]
@@ -468,17 +541,23 @@ def _collect_citation_rows(out: dict[str, dict], rows) -> None:
     for row in rows:
         pid = row['pid']
         bibcode = row['bibcode'] or ''
+        source = row['source'] or ''
         fetched_ts = float(row['fetched_ts'] or 0)
-        fetched_str = datetime.date.fromtimestamp(fetched_ts).isoformat() if fetched_ts > 0 else ''
+        fetched_str = (
+            datetime.datetime.fromtimestamp(fetched_ts, tz=datetime.UTC).date().isoformat()
+            if fetched_ts > 0
+            else ''
+        )
         out[pid] = {
             'citation_count': int(row['citation_count'] or 0),
             'read_count': int(row['read_count'] or 0),
             'bibcode': bibcode,
             'refereed': bool(row['refereed']),
             'pub': row['pub'] or '',
-            'source': row['source'] or '',
-            'scix_url': build_scix_abs_url(pid, bibcode),
+            'source': source,
+            'scix_url': build_citation_url(pid, bibcode, source),
             'fetched': fetched_str,
+            'fetched_ts': fetched_ts,
         }
 
 
@@ -495,6 +574,8 @@ def get_citation_map(
     Returns:
         Mapping from bare arXiv ID to citation metadata dictionary.
     """
+    if config.get_citation_mode() == 'off':
+        return {}
     if db_path is None and not os.path.exists(get_default_db_path()):
         return {}
     if db_path is not None and not os.path.exists(db_path):
@@ -510,13 +591,12 @@ def get_citation_map(
             _collect_citation_rows(out, rows)
         else:
             clean = sorted({extract_bare_arxiv_id(pid) or pid for pid in pids if pid})
-            for i in range(0, len(clean), 500):
-                batch = clean[i : i + 500]
+            for batch in iter_chunks(clean, 500):
                 placeholders = ','.join('?' for _ in batch)
                 rows = conn.execute(
                     f'SELECT pid, bibcode, citation_count, read_count, refereed, pub, source, fetched_ts '
                     f'FROM citations WHERE found = 1 AND pid IN ({placeholders})',
-                    batch,
+                    list(batch),
                 ).fetchall()
                 _collect_citation_rows(out, rows)
     return out
@@ -549,6 +629,7 @@ def get_citation_stats(db_path: str | None = None) -> dict:
         ).fetchone()
     latest_ts = float(agg['latest_ts'] or 0)
     return {
+        'mode': config.get_citation_mode(),
         'token_configured': bool(get_scix_token()),
         'total_papers': total_papers,
         'tracked_papers': int(agg['tracked'] or 0),
@@ -558,7 +639,9 @@ def get_citation_stats(db_path: str | None = None) -> dict:
         'scix_records': int(agg['scix_cnt'] or 0),
         'inspire_records': int(agg['inspire_cnt'] or 0),
         'latest_fetched': (
-            datetime.date.fromtimestamp(latest_ts).isoformat() if latest_ts > 0 else ''
+            datetime.datetime.fromtimestamp(latest_ts, tz=datetime.UTC).date().isoformat()
+            if latest_ts > 0
+            else ''
         ),
     }
 
@@ -582,6 +665,8 @@ def list_top_cited_papers(
     Returns:
         List of card dictionaries ordered by descending citation count.
     """
+    if config.get_citation_mode() == 'off':
+        return []
     ensure_bootstrapped(db_path=db_path)
     with closing(connect(db_path)) as conn:
         eff_since = _resolve_since_date(conn, days, since)
@@ -620,14 +705,15 @@ def list_top_cited_papers(
         row_dict = dict(row)
         pid = row_dict['pid']
         bib = row_dict['c_bibcode'] or ''
+        source = row_dict['c_source'] or ''
         cite_info = {
             'citation_count': int(row_dict['c_count'] or 0),
             'read_count': int(row_dict['c_reads'] or 0),
             'bibcode': bib,
             'refereed': bool(row_dict['c_refereed']),
             'pub': row_dict['c_pub'] or '',
-            'source': row_dict['c_source'] or '',
-            'scix_url': build_scix_abs_url(pid, bib),
+            'source': source,
+            'scix_url': build_citation_url(pid, bib, source),
         }
         cards.append(row_to_card(row_dict, cite_info=cite_info))
     return cards

@@ -4,14 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
-  <title>{% if static_mode %}{{ site_title|default('arXiv Lens') }}{% else %}{% block title %}{% if page_title %}{{ page_title }} · {% endif %}arXiv Lens{% endblock %}{% endif %}</title>
+  <title>{% if static_mode %}{{ site_title|default('arXiv Lens') }}{% else %}{% block title %}{% if page_title %}{{ page_title }} · {% endif %}{{ site_title|default('arXiv Lens') }}{% endblock %}{% endif %}</title>
   <script>
     (function() {
       try {
         var lang = localStorage.getItem('arxiv-report:lang');
-        document.documentElement.dataset.lang = lang === 'en' ? 'en' : 'zh';
+        var normLang = lang === 'en' ? 'en' : 'zh';
+        document.documentElement.dataset.lang = normLang;
+        document.documentElement.lang = normLang === 'en' ? 'en' : 'zh-CN';
       } catch (_e) {
         document.documentElement.dataset.lang = 'zh';
+        document.documentElement.lang = 'zh-CN';
       }
       var meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
       try {
@@ -35,7 +38,7 @@
   <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Outfit:wght@400..600&display=swap" />
   {% if not static_mode %}
-  <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
+  <script src="{{ asset_prefix|default('/static/') }}htmx.min.js?v={{ get_asset_version('htmx.min.js') }}"></script>
   {% endif %}
   <link rel="stylesheet" href="{{ asset_prefix|default('/static/') }}style.css?v={{ get_asset_version('style.css') }}" />
   <style>{{ render_shell_topic_dot_css()|safe }}</style>
@@ -241,7 +244,7 @@
 
           <div id="controls"
                hx-get="/controls?active={{ selected_date.isoformat() if selected_date else '' }}"
-               hx-trigger="every 30s, generate-done from:body"
+               hx-trigger="generate-done from:body"
                hx-swap="innerHTML">
             {{ controls_html|safe }}
           </div>
@@ -264,7 +267,7 @@
 
   {% if not static_mode %}
   <dialog id="confirm-dialog" class="ui-confirm-dialog" closedby="any" aria-labelledby="confirm-dialog-title">
-    <h1 id="confirm-dialog-title" class="ui-dialog-title">Confirm action</h1>
+    <h2 id="confirm-dialog-title" class="ui-dialog-title">Confirm action</h2>
     <p id="confirm-dialog-body" class="ui-dialog-body"></p>
     <form method="dialog" class="ui-dialog-actions">
       <button id="confirm-dialog-cancel" type="submit" value="cancel" class="ui-note-btn" autofocus>Cancel</button>

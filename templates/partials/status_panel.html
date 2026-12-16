@@ -27,13 +27,18 @@
 
   es.addEventListener('done', function (e) {
     es.close();
+    const reportMatch = String(e.data || '').match(/src="\/r\/(\d{4}-\d{2}-\d{2})\/raw/);
+    if (reportMatch) {
+      window.location.href = '/r/' + reportMatch[1];
+      return;
+    }
     document.getElementById('main-area').innerHTML = e.data;
-    htmx.trigger(document.body, 'generate-done');
+    if (typeof htmx !== 'undefined') htmx.trigger(document.body, 'generate-done');
   });
 
   es.onerror = function () {
     es.close();
-    statusText.textContent = 'Stream error -- refresh to see results.';
+    statusText.textContent = 'Stream error. Refresh to see results.';
   };
 })();
 </script>

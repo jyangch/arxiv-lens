@@ -1,4 +1,4 @@
-"""CLI tool to build and privacy-auditedly publish the static arXiv Lens site."""
+"""CLI tool to build, audit, restore, and publish the static arXiv Lens site."""
 
 import argparse
 import sys
@@ -85,28 +85,38 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Dispatch static site ``build`` and ``publish`` commands.
+    """Dispatch static site ``build``, ``publish``, and ``restore`` commands.
 
     Args:
         argv: Optional command-line arguments list (defaults to ``sys.argv[1:]``).
 
     Returns:
-        ``0`` on success, ``1`` on any build, privacy, or git failure.
+        ``0`` on success, ``1`` on any config, build, privacy, or git failure.
     """
     args = _build_parser().parse_args(argv)
 
+    try:
+        config.require_valid_config()
+    except (ValueError, RuntimeError) as exc:
+        print(f'Invalid configuration: {exc}', file=sys.stderr)
+        return 1
+
     if args.cmd == 'build':
-        if args.refresh_citations:
-            res = citations.refresh_citations(days=30, max_requests=20)
-            print(
-                f'Citations refreshed ({res["provider"]}): '
-                f'{res["fetched"]}/{res["requested"]} queried, found={res["found"]}'
+        try:
+            if args.refresh_citations:
+                res = citations.refresh_citations(days=30, max_requests=20)
+                print(
+                    f'Citations refreshed ({res["provider"]}): '
+                    f'{res["fetched"]}/{res["requested"]} queried, found={res["found"]}'
+                )
+            summary = site_builder.build_static_site(
+                out_dir=args.out,
+                site_title=args.title,
+                repo_url=args.repo_url,
             )
-        summary = site_builder.build_static_site(
-            out_dir=args.out,
-            site_title=args.title,
-            repo_url=args.repo_url,
-        )
+        except (ValueError, RuntimeError, OSError, citations.CitationError) as exc:
+            print(f'Build failed: {exc}', file=sys.stderr)
+            return 1
         print(
             f'Static site built at {summary["out_dir"]}: '
             f'{summary["days"]} days, {summary["weeks"]} weeks, '

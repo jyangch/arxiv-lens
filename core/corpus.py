@@ -21,15 +21,15 @@ from core.fragments import (
     save_fragment,
 )
 from core.io_utils import (
+    get_cache_namespace_prefix,
     get_report_filename_prefix,
     get_report_filename_re,
+    iter_chunks,
     parse_json_list,
 )
 from core.objects import extract_objects
 from core.pub_status import classify_pub_status, is_report_number, normalize_status_label
 
-_LISTING_CACHE_RE = re.compile(r'^arxiv_(?:[A-Za-z0-9_]+_)?listing_(\d{8})\.json$')
-_WINDOW_CACHE_RE = re.compile(r'^arxiv_(?:[A-Za-z0-9_]+_)?\d{8}T\d{4}_(\d{8})T\d{4}\.json$')
 _FRAG_FILE_RE = re.compile(r'^(\d{4}-\d{2}-\d{2})\.html$')
 _VERSION_RE = re.compile(r'v(\d+)$', re.IGNORECASE)
 
@@ -84,7 +84,8 @@ CREATE TABLE IF NOT EXISTS citations (
     pubdate TEXT NOT NULL DEFAULT '',
     source TEXT NOT NULL DEFAULT '',
     found INTEGER NOT NULL DEFAULT 1,
-    fetched_ts REAL NOT NULL DEFAULT 0
+    fetched_ts REAL NOT NULL DEFAULT 0,
+    scix_checked_ts REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_citations_count ON citations(citation_count DESC);
 """
@@ -115,37 +116,69 @@ def connect(db_path: str | None = None) -> sqlite3.Connection:
     for col in ('question_en', 'method_en', 'result_en', 'caveat_en', 'highlight_en'):
         if col not in existing_cols:
             conn.execute(f"ALTER TABLE papers ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+    cite_cols = {row['name'] for row in conn.execute('PRAGMA table_info(citations)').fetchall()}
+    if 'scix_checked_ts' not in cite_cols:
+        conn.execute('ALTER TABLE citations ADD COLUMN scix_checked_ts REAL NOT NULL DEFAULT 0')
     return conn
 
 
-def infer_listing_date_from_cache_filename(filename: str) -> str | None:
+def _build_cache_filename_res(
+    categories: tuple[str, ...] | None = None,
+) -> tuple[re.Pattern[str], re.Pattern[str]]:
+    """Build listing and window cache regexes scoped strictly to ``categories``."""
+    ns = re.escape(get_cache_namespace_prefix(categories))
+    return (
+        re.compile(rf'^arxiv_{ns}listing_(\d{{8}})\.json$'),
+        re.compile(rf'^arxiv_{ns}\d{{8}}T\d{{4}}_(\d{{8}})T\d{{4}}\.json$'),
+    )
+
+
+def infer_listing_date_from_cache_filename(
+    filename: str,
+    *,
+    active_only: bool = False,
+) -> str | None:
     """Infer the arXiv announcement date ``YYYY-MM-DD`` from a cache filename.
 
-    Supports both ``arxiv_listing_YYYYMMDD.json`` and legacy
-    ``arxiv_YYYYMMDDTHHMM_YYYYMMDDTHHMM.json`` filenames.
+    Supports both ``arxiv_[<slug>_]listing_YYYYMMDD.json`` and legacy
+    ``arxiv_[<slug>_]YYYYMMDDTHHMM_YYYYMMDDTHHMM.json`` filenames.
 
     Args:
         filename: Cache basename (or full path).
+        active_only: When True, accept only filenames matching the active
+            ``config.ARXIV_CATEGORIES`` namespace prefix.
 
     Returns:
         Announcement date formatted as ``YYYY-MM-DD``, or ``None``.
     """
     base = os.path.basename(filename)
-    m_list = _LISTING_CACHE_RE.match(base)
+    if active_only:
+        listing_re, window_re = _build_cache_filename_res()
+    else:
+        listing_re = re.compile(r'^arxiv_(?:[A-Za-z0-9_]+_)?listing_(\d{8})\.json$')
+        window_re = re.compile(r'^arxiv_(?:[A-Za-z0-9_]+_)?\d{8}T\d{4}_(\d{8})T\d{4}\.json$')
+
+    m_list = listing_re.match(base)
     if m_list:
-        day = datetime.datetime.strptime(m_list.group(1), '%Y%m%d').date()
+        try:
+            day = datetime.datetime.strptime(m_list.group(1), '%Y%m%d').date()
+        except ValueError:
+            return None
         return day.isoformat()
-    m_win = _WINDOW_CACHE_RE.match(base)
+    m_win = window_re.match(base)
     if m_win:
-        end_d = datetime.datetime.strptime(m_win.group(1), '%Y%m%d').date()
-        delta = 3 if end_d.weekday() == 4 else 1
-        return (end_d + datetime.timedelta(days=delta)).isoformat()
+        try:
+            end_day = datetime.datetime.strptime(m_win.group(1), '%Y%m%d').date()
+        except ValueError:
+            return None
+        delta = 3 if end_day.weekday() == 4 else 1
+        return (end_day + datetime.timedelta(days=delta)).isoformat()
     return None
 
 
 def _parse_version(disp_id: str) -> int:
-    m = _VERSION_RE.search(disp_id or '')
-    return int(m.group(1)) if m else 1
+    match = _VERSION_RE.search(disp_id or '')
+    return int(match.group(1)) if match else 1
 
 
 def _upsert_raw_with_conn(
@@ -169,7 +202,7 @@ def _upsert_raw_with_conn(
         summary = str(paper.get('summary') or '').strip()
         raw_cats = paper.get('categories') or []
         categories = (
-            ' '.join(str(c).strip() for c in raw_cats if str(c).strip())
+            ' '.join(str(cat).strip() for cat in raw_cats if str(cat).strip())
             if isinstance(raw_cats, list)
             else str(raw_cats).strip()
         )
@@ -177,23 +210,40 @@ def _upsert_raw_with_conn(
         raw_jref = str(paper.get('journal_ref') or '').strip()
         journal_ref = '' if is_report_number(raw_jref) else raw_jref
         doi = str(paper.get('doi') or '').strip()
-        raw_status, status_label = classify_pub_status(comment, journal_ref, doi)
-        pub_status = 'submitted' if raw_status == 'preprint' else raw_status
         pdf_url = str(paper.get('pdf_url') or '').strip() or f'https://arxiv.org/pdf/{disp_id}'
 
         existing = conn.execute(
-            'SELECT pid, objects_json, title_zh, question_zh, result_zh, '
-            'has_report, report_date, journal_ref '
+            'SELECT pid, title, summary, comment, journal_ref, doi, '
+            'title_zh, question_zh, question_en, result_zh, result_en, '
+            'has_report, report_date '
             'FROM papers WHERE pid = ?',
             (pid,),
         ).fetchone()
 
-        obj_sources = [title, summary]
+        effective_title = title or (str(existing['title'] or '') if existing else '')
+        effective_summary = summary or (str(existing['summary'] or '') if existing else '')
+        effective_comment = comment or (str(existing['comment'] or '') if existing else '')
+        existing_jref = str(existing['journal_ref'] or '').strip() if existing else ''
+        effective_jref = journal_ref or ('' if is_report_number(existing_jref) else existing_jref)
+        effective_doi = doi or (str(existing['doi'] or '') if existing else '')
+
+        raw_status, status_label = classify_pub_status(
+            effective_comment, effective_jref, effective_doi
+        )
+        pub_status = 'submitted' if raw_status == 'preprint' else raw_status
+
+        obj_sources = [effective_title, effective_summary]
         if existing:
             obj_sources.extend(
-                [existing['title_zh'], existing['question_zh'], existing['result_zh']]
+                [
+                    existing['title_zh'],
+                    existing['question_zh'],
+                    existing['question_en'],
+                    existing['result_zh'],
+                    existing['result_en'],
+                ]
             )
-        objects = extract_objects('\n'.join(s for s in obj_sources if s))
+        objects = extract_objects('\n'.join(part for part in obj_sources if part))
         objects_json = json.dumps(objects, ensure_ascii=False)
 
         if existing:
@@ -201,10 +251,6 @@ def _upsert_raw_with_conn(
                 existing['report_date']
                 if existing['has_report'] or not listing_date
                 else listing_date
-            )
-            existing_jref = str(existing['journal_ref'] or '').strip()
-            effective_jref = journal_ref or (
-                '' if is_report_number(existing_jref) else existing_jref
             )
             conn.execute(
                 """
@@ -214,9 +260,9 @@ def _upsert_raw_with_conn(
                     authors = CASE WHEN ? != '' THEN ? ELSE authors END,
                     summary = CASE WHEN ? != '' THEN ? ELSE summary END,
                     categories = CASE WHEN ? != '' THEN ? ELSE categories END,
-                    comment = CASE WHEN ? != '' THEN ? ELSE comment END,
+                    comment = ?,
                     journal_ref = ?,
-                    doi = CASE WHEN ? != '' THEN ? ELSE doi END,
+                    doi = ?,
                     pub_status = ?, status_label = ?,
                     url = CASE WHEN ? != '' THEN ? ELSE url END,
                     pdf_url = CASE WHEN ? != '' THEN ? ELSE pdf_url END,
@@ -236,11 +282,9 @@ def _upsert_raw_with_conn(
                     summary,
                     categories,
                     categories,
-                    comment,
-                    comment,
+                    effective_comment,
                     effective_jref,
-                    doi,
-                    doi,
+                    effective_doi,
                     pub_status,
                     status_label,
                     url,
@@ -481,7 +525,16 @@ def upsert_raw_papers(
     listing_date: str,
     db_path: str | None = None,
 ) -> int:
-    """Insert or refresh fetched English arXiv paper metadata."""
+    """Insert or refresh fetched English arXiv paper metadata.
+
+    Args:
+        papers: Raw paper dicts returned by ``core.fetcher``.
+        listing_date: Announcement date formatted as ``YYYY-MM-DD``.
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        Number of paper records inserted or updated.
+    """
     with closing(connect(db_path)) as conn:
         count = _upsert_raw_with_conn(conn, papers, listing_date)
         conn.commit()
@@ -493,7 +546,16 @@ def apply_report_digest(
     fragment_html: str,
     db_path: str | None = None,
 ) -> int:
-    """Parse a report HTML fragment and store its Chinese digest fields."""
+    """Parse a report HTML fragment and store its bilingual digest fields.
+
+    Args:
+        report_date: Report date formatted as ``YYYY-MM-DD``.
+        fragment_html: Clean body HTML fragment for ``report_date``.
+        db_path: Optional SQLite corpus path override.
+
+    Returns:
+        Number of digested paper items synced to SQLite.
+    """
     with closing(connect(db_path)) as conn:
         count = _apply_digest_with_conn(conn, report_date, fragment_html)
         conn.commit()
@@ -506,7 +568,14 @@ def sync_daily_report(
     fragment_html: str,
     db_path: str | None = None,
 ) -> None:
-    """Sync both raw fetched papers and LLM Chinese digest for one report date."""
+    """Sync both raw fetched papers and LLM bilingual digest for one report date.
+
+    Args:
+        report_date: Report date formatted as ``YYYY-MM-DD``.
+        papers: Raw paper dicts returned by ``core.fetcher``.
+        fragment_html: Clean body HTML fragment for ``report_date``.
+        db_path: Optional SQLite corpus path override.
+    """
     with closing(connect(db_path)) as conn:
         _upsert_raw_with_conn(conn, papers, report_date)
         _apply_digest_with_conn(conn, report_date, fragment_html)
@@ -514,15 +583,16 @@ def sync_daily_report(
 
 
 def bootstrap_corpus(
-    reports_dir: str = './reports',
+    reports_dir: str | None = None,
     cache_dir: str | None = None,
     db_path: str | None = None,
     extract_fragments: bool = True,
 ) -> dict[str, int]:
-    """Import all JSON caches and daily report HTML/fragments into SQLite.
+    """Import active-category JSON caches and daily reports/fragments into SQLite.
 
     Args:
-        reports_dir: Root directory containing daily HTML reports and fragments.
+        reports_dir: Root directory containing daily HTML reports and fragments
+            (defaults to ``config.REPORTS_DIR``).
         cache_dir: Directory containing arXiv JSON caches (defaults to
             ``<reports_dir>/.cache``).
         db_path: Override SQLite database path.
@@ -533,7 +603,8 @@ def bootstrap_corpus(
         Summary count dict with keys ``cache_files``, ``reports``,
         ``fragments_extracted``, ``total_papers``, and ``digest_papers``.
     """
-    resolved_cache = cache_dir or os.path.join(reports_dir, '.cache')
+    target_reports = config.REPORTS_DIR if reports_dir is None else reports_dir
+    resolved_cache = cache_dir or os.path.join(target_reports, '.cache')
     cache_files = 0
     reports = 0
     fragments_extracted = 0
@@ -541,7 +612,7 @@ def bootstrap_corpus(
     with closing(connect(db_path)) as conn:
         if os.path.isdir(resolved_cache):
             for path in sorted(glob.glob(os.path.join(resolved_cache, '*.json'))):
-                listing_date = infer_listing_date_from_cache_filename(path)
+                listing_date = infer_listing_date_from_cache_filename(path, active_only=True)
                 if not listing_date:
                     continue
                 try:
@@ -556,14 +627,14 @@ def bootstrap_corpus(
         seen_dates: set[str] = set()
         prefix = get_report_filename_prefix()
         name_re = get_report_filename_re()
-        report_pattern = os.path.join(reports_dir, f'{prefix}*.html')
+        report_pattern = os.path.join(target_reports, f'{prefix}*.html')
         for path in sorted(glob.glob(report_pattern)):
             match = name_re.fullmatch(os.path.basename(path))
             if not match:
                 continue
             date_str = match.group(1)
             seen_dates.add(date_str)
-            loaded = load_fragment(date_str, reports_dir)
+            loaded = load_fragment(date_str, target_reports)
             if loaded is not None:
                 frag_html, _ = loaded
             else:
@@ -574,18 +645,18 @@ def bootstrap_corpus(
                 except (OSError, ValueError):
                     continue
                 if extract_fragments:
-                    save_fragment(date_str, frag_html, provider, reports_dir)
+                    save_fragment(date_str, frag_html, provider, target_reports)
                     fragments_extracted += 1
             _apply_digest_with_conn(conn, date_str, frag_html)
             reports += 1
 
-        frag_dir = get_fragments_dir(reports_dir)
+        frag_dir = get_fragments_dir(target_reports)
         if os.path.isdir(frag_dir):
             for path in sorted(glob.glob(os.path.join(frag_dir, '*.html'))):
                 m_f = _FRAG_FILE_RE.match(os.path.basename(path))
                 if not m_f or m_f.group(1) in seen_dates:
                     continue
-                loaded = load_fragment(m_f.group(1), reports_dir)
+                loaded = load_fragment(m_f.group(1), target_reports)
                 if loaded is not None:
                     _apply_digest_with_conn(conn, m_f.group(1), loaded[0])
                     reports += 1
@@ -608,15 +679,32 @@ def bootstrap_corpus(
 
 def ensure_bootstrapped(
     db_path: str | None = None,
-    reports_dir: str = './reports',
+    reports_dir: str | None = None,
 ) -> None:
-    """Populate an empty corpus from existing caches and reports if available."""
+    """Populate an empty corpus from existing caches and reports if available.
+
+    When an explicit custom ``db_path`` is supplied without ``reports_dir``,
+    auto-scanning the workspace's default ``config.REPORTS_DIR`` is skipped so
+    isolated databases and tests cannot be silently polluted.
+
+    Args:
+        db_path: Optional SQLite corpus path override.
+        reports_dir: Optional reports directory to import from when empty.
+    """
     with closing(connect(db_path)) as conn:
         row = conn.execute('SELECT COUNT(*) AS cnt FROM papers').fetchone()
         if int(row['cnt'] or 0) > 0:
             return
-    if os.path.isdir(reports_dir):
-        bootstrap_corpus(reports_dir=reports_dir, db_path=db_path)
+    if reports_dir is None:
+        if db_path is not None and os.path.abspath(db_path) != os.path.abspath(
+            get_default_db_path()
+        ):
+            return
+        target_reports = config.REPORTS_DIR
+    else:
+        target_reports = reports_dir
+    if os.path.isdir(target_reports):
+        bootstrap_corpus(reports_dir=target_reports, db_path=db_path)
 
 
 def get_corpus_stats(db_path: str | None = None) -> dict:
@@ -682,11 +770,11 @@ def row_to_card(row, cite_info: dict | None = None) -> dict:
     Returns:
         Normalized paper card dictionary shared by search, rollups, and citations.
     """
-    from core.citations import build_scix_abs_url
+    from core.citations import build_citation_url
 
     slugs = parse_json_list(row['topic_slugs_json'])
     topic_labels = parse_json_list(row['topics_json'])
-    objects = parse_json_list(row['objects_json'])
+    objects = parse_json_list(row['objects_json']) if config.is_astro_objects_enabled() else []
     topic_chips = []
     topic_by_slug = topics.get_topic_by_slug()
     for slug in slugs:
@@ -705,7 +793,15 @@ def row_to_card(row, cite_info: dict | None = None) -> dict:
     has_report = bool(row['has_report'])
     number = int(row['number'] or 0)
     report_href = f'/r/{report_date}#p{number}' if has_report and report_date and number else ''
-    default_scix = build_scix_abs_url(row['pid'], '') if config.get_citation_mode() != 'off' else ''
+    cite_mode = config.get_citation_mode()
+    if cite_mode == 'off':
+        effective_cite = None
+        default_cite_url = ''
+        default_source = ''
+    else:
+        effective_cite = cite_info
+        default_source = 'inspire' if cite_mode == 'inspire' else 'scix'
+        default_cite_url = build_citation_url(row['pid'], '', default_source)
     return {
         'pid': row['pid'],
         'arxiv_id': disp_id,
@@ -738,33 +834,43 @@ def row_to_card(row, cite_info: dict | None = None) -> dict:
         'number': number,
         'has_report': has_report,
         'report_href': report_href,
-        'scix_url': cite_info['scix_url'] if cite_info else default_scix,
-        'citation_count': cite_info['citation_count'] if cite_info else None,
-        'read_count': cite_info['read_count'] if cite_info else 0,
-        'bibcode': cite_info['bibcode'] if cite_info else '',
-        'cite_source': cite_info['source'] if cite_info else '',
+        'scix_url': effective_cite['scix_url'] if effective_cite else default_cite_url,
+        'citation_count': effective_cite['citation_count'] if effective_cite else None,
+        'read_count': effective_cite['read_count'] if effective_cite else 0,
+        'bibcode': effective_cite['bibcode'] if effective_cite else '',
+        'cite_source': effective_cite['source'] if effective_cite else default_source,
     }
 
 
 def enrich_cards_with_citations(cards: list[dict], db_path: str | None = None) -> list[dict]:
-    """Attach cached citation metadata and SciX URLs to rendered card dicts.
+    """Attach cached citation metadata and external citation URLs to card copies.
 
     Args:
-        cards: List of card dictionaries (mutated in place and returned).
+        cards: List of card dictionaries.
         db_path: Optional SQLite corpus path override.
 
     Returns:
-        The input ``cards`` list with citation fields populated.
+        New list of card dictionaries with citation fields populated.
     """
     from core.citations import get_citation_map
 
-    pids = [card['pid'] for card in cards if card.get('pid')]
+    copied_cards = [dict(card) for card in cards]
+    if config.get_citation_mode() == 'off':
+        for card in copied_cards:
+            card['scix_url'] = ''
+            card['citation_count'] = None
+            card['read_count'] = 0
+            card['bibcode'] = ''
+            card['cite_source'] = ''
+        return copied_cards
+
+    pids = [card['pid'] for card in copied_cards if card.get('pid')]
     if not pids:
-        return cards
+        return copied_cards
     cite_map = get_citation_map(pids, db_path=db_path)
     if not cite_map:
-        return cards
-    for card in cards:
+        return copied_cards
+    for card in copied_cards:
         pid = card.get('pid') or ''
         info = cite_map.get(pid)
         if not info:
@@ -774,7 +880,7 @@ def enrich_cards_with_citations(cards: list[dict], db_path: str | None = None) -
         card['read_count'] = info['read_count']
         card['bibcode'] = info['bibcode']
         card['cite_source'] = info['source']
-    return cards
+    return copied_cards
 
 
 def get_status_map(
@@ -796,40 +902,43 @@ def get_status_map(
     path = db_path or get_default_db_path()
     if not os.path.exists(path):
         return {}
-    placeholders = ','.join('?' for _ in clean_pids)
+    out: dict[str, tuple[str, str]] = {}
     with closing(connect(path)) as conn:
-        rows = conn.execute(
-            f'SELECT pid, pub_status, status_label FROM papers WHERE pid IN ({placeholders})',
-            clean_pids,
-        ).fetchall()
-    return {
-        str(row['pid']): (
-            str(row['pub_status'] or 'submitted'),
-            normalize_status_label(str(row['status_label'] or '')),
-        )
-        for row in rows
-    }
+        for batch in iter_chunks(clean_pids, 500):
+            placeholders = ','.join('?' for _ in batch)
+            rows = conn.execute(
+                f'SELECT pid, pub_status, status_label FROM papers WHERE pid IN ({placeholders})',
+                list(batch),
+            ).fetchall()
+            for row in rows:
+                out[str(row['pid'])] = (
+                    str(row['pub_status'] or 'submitted'),
+                    normalize_status_label(str(row['status_label'] or '')),
+                )
+    return out
 
 
 def migrate_all_fragments(
-    reports_dir: str = './reports',
+    reports_dir: str | None = None,
     db_path: str | None = None,
 ) -> dict[str, int]:
-    """Reclassify all stored fragments into the canonical 16-topic taxonomy.
+    """Reclassify all stored fragments into the active topic taxonomy.
 
     Updates ``fragments/<date>.html`` in place without calling an LLM, refreshes
     ``topics_json`` and ``topic_slugs_json`` in SQLite, and returns summary
     counts.
 
     Args:
-        reports_dir: Directory containing daily reports and fragments.
+        reports_dir: Directory containing daily reports and fragments
+            (defaults to ``config.REPORTS_DIR``).
         db_path: Optional SQLite corpus path override.
 
     Returns:
         Count dict with ``fragments_migrated``, ``fragments_changed``, and
         ``papers_updated``.
     """
-    ensure_bootstrapped(db_path=db_path, reports_dir=reports_dir)
+    target_reports = config.REPORTS_DIR if reports_dir is None else reports_dir
+    ensure_bootstrapped(db_path=db_path, reports_dir=target_reports)
 
     fragments_migrated = 0
     fragments_changed = 0
@@ -841,30 +950,30 @@ def migrate_all_fragments(
 
         prefix = get_report_filename_prefix()
         name_re = get_report_filename_re()
-        report_pattern = os.path.join(reports_dir, f'{prefix}*.html')
+        report_pattern = os.path.join(target_reports, f'{prefix}*.html')
         for path in sorted(glob.glob(report_pattern)):
             match = name_re.fullmatch(os.path.basename(path))
             if not match:
                 continue
             date_str = match.group(1)
-            if load_fragment(date_str, reports_dir) is not None:
+            if load_fragment(date_str, target_reports) is not None:
                 continue
             try:
                 with open(path, encoding='utf-8-sig') as f:
                     full_html = f.read()
                 frag_html, provider = extract_fragment_from_report_html(full_html)
-                save_fragment(date_str, frag_html, provider, reports_dir)
+                save_fragment(date_str, frag_html, provider, target_reports)
             except (OSError, ValueError):
                 continue
 
-        frag_dir = get_fragments_dir(reports_dir)
+        frag_dir = get_fragments_dir(target_reports)
         if os.path.isdir(frag_dir):
             for path in sorted(glob.glob(os.path.join(frag_dir, '*.html'))):
                 m_f = _FRAG_FILE_RE.match(os.path.basename(path))
                 if not m_f:
                     continue
                 date_str = m_f.group(1)
-                loaded = load_fragment(date_str, reports_dir)
+                loaded = load_fragment(date_str, target_reports)
                 if loaded is None:
                     continue
                 old_html, provider = loaded
@@ -872,7 +981,7 @@ def migrate_all_fragments(
                     old_html,
                     paper_meta_by_pid=paper_meta_by_pid,
                 )
-                save_fragment(date_str, migrated_html, provider, reports_dir)
+                save_fragment(date_str, migrated_html, provider, target_reports)
                 if migrated_html != old_html:
                     fragments_changed += 1
                 papers_updated += _apply_digest_with_conn(conn, date_str, migrated_html)

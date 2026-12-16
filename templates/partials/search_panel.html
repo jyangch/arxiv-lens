@@ -14,7 +14,7 @@
       <p id="cv-sub" class="corpus-stats-line"></p>
     {% else %}
       <p class="corpus-stats-line">
-        <span>{{ result.total }} matches</span>
+        <span>{{ result.total }} {{ 'match' if result.total == 1 else 'matches' }}</span>
         <span class="ui-sep" aria-hidden="true"></span>
         <span>{{ result.elapsed_ms }} ms</span>
       </p>
@@ -25,7 +25,7 @@
     <input class="filter-query"
            type="search"
            {% if static_mode %}id="cv-q"{% else %}name="q" value="{{ result.query }}"{% endif %}
-           placeholder="{% if is_astro_objects_enabled() %}Search titles, abstracts, results, authors, or objects (e.g., EP240414a, magnetar, jet)...{% else %}Search titles, abstracts, results, authors, or keywords...{% endif %}"
+           placeholder="{% if is_legacy_he_categories() %}Search titles, abstracts, results, authors, or objects (e.g., EP240414a, magnetar, jet)...{% elif is_astro_objects_enabled() %}Search titles, abstracts, results, authors, or objects...{% else %}Search titles, abstracts, results, authors, or keywords...{% endif %}"
            autocomplete="off" />
 
     <select {% if static_mode %}id="cv-days"{% else %}name="days"{% endif %} aria-label="Time window">
@@ -51,7 +51,7 @@
     </select>
 
     <select {% if static_mode %}id="cv-status"{% else %}name="status"{% endif %} aria-label="Status">
-      <option value="">All status</option>
+      <option value="">All statuses</option>
       {% for s in ('published', 'accepted', 'submitted') %}
         <option value="{{ s }}"{% if not static_mode and status|lower == s %} selected{% endif %}>{{ s|title }}</option>
       {% endfor %}
@@ -60,7 +60,9 @@
     <select {% if static_mode %}id="cv-sort"{% else %}name="sort"{% endif %} aria-label="Sort">
       <option value="relevance"{% if not static_mode and sort == 'relevance' %} selected{% endif %}>Relevance</option>
       <option value="date"{% if not static_mode and sort == 'date' %} selected{% endif %}>Newest</option>
-      <option value="citations"{% if not static_mode and sort == 'citations' %} selected{% endif %}>Most cited</option>
+      {% if is_citations_enabled() %}
+        <option value="citations"{% if not static_mode and sort == 'citations' %} selected{% endif %}>Most cited</option>
+      {% endif %}
     </select>
 
     <button class="btn-primary filter-submit" type="submit">Search</button>
@@ -68,7 +70,7 @@
   </form>
 
   {% if static_mode %}
-    <div id="cv-seed" hidden></div>
+    <div id="cv-sim-controls" hidden></div>
     <div id="cv-results"></div>
   {% else %}
     {% set items = result['items'] %}

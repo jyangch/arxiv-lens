@@ -11,6 +11,8 @@
               {% for s in pos_signals %}
                 {% if s.kind == 'topic' and s.slug %}
                   <a class="profile-chip is-pos card-topic-pill" data-topic="{{ s.slug }}" href="/search?topic={{ s.slug }}">{{ s.label }}</a>
+                {% elif s.kind == 'method' %}
+                  <a class="profile-chip is-pos" href="/search?method={{ s.label | urlencode }}">{{ s.label }}</a>
                 {% else %}
                   <a class="profile-chip is-pos" href="/search?q={{ s.label | urlencode }}">{{ s.label }}</a>
                 {% endif %}

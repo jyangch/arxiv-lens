@@ -16,6 +16,7 @@
         'resultEn': p.result_en,
         'caveat': p.caveat_zh,
         'caveatEn': p.caveat_en,
+        'summary': p.summary or '',
         'status': p.pub_status,
         'statusLabel': p.status_label,
         'reportDate': p.report_date,
@@ -27,7 +28,9 @@
         'citationCount': p.citation_count or 0,
         'citeSource': p.cite_source or 'scix'
       } %}
-      <article class="corpus-card" data-paper='{{ snapshot | tojson | e }}'>
+      {% set safe_paper_url = p.url if (p.url and (p.url.startswith('https://') or p.url.startswith('http://'))) else '#' %}
+      {% set safe_cite_url = p.scix_url if (p.scix_url and (p.scix_url.startswith('https://') or p.scix_url.startswith('http://'))) else '' %}
+      <article class="corpus-card" data-paper='{{ snapshot | tojson }}'>
         <header class="corpus-card-head">
           <div class="corpus-card-ledger">
             <span class="rank-badge">#{{ loop.index }}</span>
@@ -43,8 +46,8 @@
               <span class="ledger-text">{{ p.report_date }}</span>
               <span class="ui-sep" aria-hidden="true"></span>
             {% endif %}
-            <a class="ledger-arxiv" href="{{ p.url }}" target="_blank" rel="noopener noreferrer">{{ p.arxiv_id }}</a>
-            {% if p.status_label and p.pub_status != 'submitted' %}
+            <a class="ledger-arxiv" href="{{ safe_paper_url }}" target="_blank" rel="noopener noreferrer">{{ p.arxiv_id }}</a>
+            {% if p.status_label and p.status_label != 'Submitted' %}
               <span class="ledger-status status-{{ p.pub_status }}">{{ p.status_label }}</span>
             {% endif %}
             {% if p.is_highlight and not (hide_highlight_badge is defined and hide_highlight_badge) %}
@@ -136,7 +139,7 @@
           </div>
         {% endif %}
 
-        {% if p.topic_chips or p.objects or p.scix_url %}
+        {% if p.topic_chips or p.objects or safe_cite_url %}
           <div class="corpus-tags">
             {% for tc in p.topic_chips %}
               <a class="card-topic-pill" data-topic="{{ tc.slug }}" href="{{ tc.search_href if tc.search_href is defined and tc.search_href else '/search?topic=' ~ tc.slug }}"{% if link_target %} target="{{ link_target }}"{% endif %}>{{ tc.short }}</a>
@@ -150,11 +153,15 @@
                 <a class="obj-tag" href="/search?q={{ obj | urlencode }}"{% if link_target %} target="{{ link_target }}"{% endif %}>{{ obj }}</a>
               {% endfor %}
             {% endif %}
-            {% if p.scix_url %}
+            {% if safe_cite_url %}
+              {% set cite_src_low = (p.cite_source or 'scix')|lower %}
+              {% set cite_is_inspire = cite_src_low == 'inspire' %}
+              {% set cite_label = 'INSPIRE' if cite_is_inspire else 'SciX' %}
+              {% set cite_provider = 'INSPIRE-HEP' if cite_is_inspire else 'NASA SciX' %}
               {% if p.citation_count is not none and p.citation_count > 0 %}
-                <a class="scix-tag is-cited" href="{{ p.scix_url }}" target="_blank" rel="noopener noreferrer" title="Cited {{ p.citation_count }} times ({{ (p.cite_source or 'SciX')|upper }}) · Open in NASA SciX"><span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>{{ p.citation_count }}</span></a>
+                <a class="scix-tag is-cited" href="{{ safe_cite_url }}" target="_blank" rel="noopener noreferrer" data-cite-source="{{ cite_src_low }}" title="Cited {{ p.citation_count }} {{ 'time' if p.citation_count == 1 else 'times' }} ({{ cite_src_low|upper }}) · Open in {{ cite_provider }}"><span>{{ cite_label }}</span><span class="ui-sep" aria-hidden="true"></span><span>{{ p.citation_count }}</span></a>
               {% else %}
-                <a class="scix-tag" href="{{ p.scix_url }}" target="_blank" rel="noopener noreferrer" title="Open in NASA SciX / ADS">SciX</a>
+                <a class="scix-tag" href="{{ safe_cite_url }}" target="_blank" rel="noopener noreferrer" data-cite-source="{{ cite_src_low }}" title="Open in {{ cite_provider }}">{{ cite_label }}</a>
               {% endif %}
             {% endif %}
           </div>

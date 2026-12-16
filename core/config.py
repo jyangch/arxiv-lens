@@ -6,14 +6,17 @@ overrides, the matching provider automatically selects its public API backend
 and public default model; without API keys, local CLI defaults are preserved.
 """
 
+import ipaddress
 import os
 import re
 import subprocess
 import sys
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PROJECT_ROOT = PROJECT_ROOT
+_ENV_KEY_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 _ARXIV_CATEGORY_RE = re.compile(r'^[a-zA-Z]+(?:-[a-zA-Z]+)*(?:\.[a-zA-Z]+(?:-[a-zA-Z]+)*)?$')
-_SSH_REMOTE_RE = re.compile(r'^git@([^:]+):(.+)$')
+_SSH_REMOTE_RE = re.compile(r'^(?:ssh://)?git@([^:/]+)(?::\d+)?[:/](.+)$')
 _URL_CREDENTIALS_RE = re.compile(r'^(https?://)[^@\s/]+@', re.IGNORECASE)
 _ALLOWED_PROVIDERS = ('gemini', 'openai', 'claude')
 _ALLOWED_BACKENDS: dict[str, tuple[str, ...]] = {
@@ -34,7 +37,8 @@ _CANONICAL_CATEGORIES: dict[str, str] = {
     'hep-ex': 'hep-ex',
 }
 _ALLOWED_CITATION_MODES = frozenset({'auto', 'scix', 'inspire', 'off'})
-_ASTRO_OBJECT_PREFIXES = ('astro-ph', 'gr-qc')
+ASTRO_OBJECT_PREFIXES = ('astro-ph', 'gr-qc')
+_ASTRO_OBJECT_PREFIXES = ASTRO_OBJECT_PREFIXES
 _PHYSICS_CITATION_PREFIXES = ('astro-ph', 'gr-qc', 'hep-', 'nucl-')
 
 _API_DEFAULT_MODELS: dict[str, str] = {
@@ -52,11 +56,52 @@ REPORTS_DIR = 'reports'
 STARRED_REPORT = 'starred.html'
 
 
+def _parse_dotenv_value(raw_value: str) -> str:
+    """Parse a scalar ``.env`` value with inline comments and double-quote escapes."""
+    text = raw_value.strip()
+    if not text:
+        return ''
+    quote = text[0]
+    if quote == '"':
+        chars: list[str] = []
+        escaped = False
+        for idx in range(1, len(text)):
+            ch = text[idx]
+            if escaped:
+                if ch in ('"', '\\'):
+                    chars.append(ch)
+                elif ch == 'n':
+                    chars.append('\n')
+                elif ch == 't':
+                    chars.append('\t')
+                else:
+                    chars.append('\\' + ch)
+                escaped = False
+                continue
+            if ch == '\\':
+                escaped = True
+                continue
+            if ch == '"':
+                return ''.join(chars)
+            chars.append(ch)
+        return text
+    if quote == "'":
+        end_idx = text.find("'", 1)
+        if end_idx != -1:
+            return text[1:end_idx]
+        return text
+    # strip unquoted inline comment preceded by whitespace
+    for idx, ch in enumerate(text):
+        if ch == '#' and idx > 0 and text[idx - 1].isspace():
+            return text[:idx].rstrip()
+    return text
+
+
 def _load_dotenv(env_path: str | None = None, *, force: bool = False) -> None:
     """Populate unset environment variables from a local ``.env`` file if present."""
     if not force and 'pytest' in sys.modules:
         return
-    resolved_path = env_path or os.path.join(_PROJECT_ROOT, '.env')
+    resolved_path = env_path or os.path.join(PROJECT_ROOT, '.env')
     try:
         with open(resolved_path, encoding='utf-8') as f:
             lines = f.read().splitlines()
@@ -72,19 +117,10 @@ def _load_dotenv(env_path: str | None = None, *, force: bool = False) -> None:
         if not sep:
             continue
         key = key.strip()
-        env_value = raw_value.strip()
-        if len(env_value) >= 2 and env_value[0] == env_value[-1] and env_value[0] in ('"', "'"):
-            env_value = env_value[1:-1]
-        if key:
-            os.environ.setdefault(key, env_value)
-
-
-def _parse_env_bool(name: str, default: bool = False) -> bool:
-    """Parse a boolean environment variable (``1``/``true``/``yes``/``on``)."""
-    raw = os.getenv(name)
-    if raw is None:
-        return default
-    return raw.strip().lower() in ('1', 'true', 'yes', 'on')
+        if not key or not _ENV_KEY_RE.fullmatch(key):
+            continue
+        env_value = _parse_dotenv_value(raw_value)
+        os.environ.setdefault(key, env_value)
 
 
 def _parse_bool_literal(raw: str) -> bool | None:
@@ -95,6 +131,58 @@ def _parse_bool_literal(raw: str) -> bool | None:
     if lowered in ('0', 'false', 'no', 'off'):
         return False
     return None
+
+
+def _parse_env_bool(name: str, default: bool = False) -> bool:
+    """Parse a boolean environment variable, raising on invalid non-empty literals."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    parsed = _parse_bool_literal(raw)
+    if parsed is None:
+        raise ValueError(f'invalid {name}={raw!r}; expected 1/0 or true/false')
+    return parsed
+
+
+def _parse_positive_int_env(name: str, default: int) -> int:
+    """Parse a positive integer environment variable, falling back when empty."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw.strip())
+    except ValueError as exc:
+        raise ValueError(f'invalid {name}={raw!r}; expected a positive integer') from exc
+    if value < 1:
+        raise ValueError(f'invalid {name}={raw!r}; expected an integer >= 1')
+    return value
+
+
+def _parse_allowed_nets(raw: str) -> tuple[str, ...]:
+    """Validate and normalize a comma-separated list of IPv4/IPv6 CIDR strings."""
+    nets = tuple(cidr.strip() for cidr in (raw or '').split(',') if cidr.strip())
+    for cidr in nets:
+        try:
+            ipaddress.ip_network(cidr, strict=False)
+        except ValueError as exc:
+            raise ValueError(f'invalid ALLOWED_NETS entry {cidr!r}: {exc}') from exc
+    return nets
+
+
+def is_legacy_he_categories(categories: tuple[str, ...] | None = None) -> bool:
+    """Return True when the active feed is strictly the legacy ``astro-ph.HE`` single category."""
+    active = ARXIV_CATEGORIES if categories is None else categories
+    return len(active) == 1 and active[0].lower() == 'astro-ph.he'
+
+
+def require_valid_config() -> None:
+    """Raise ``RuntimeError`` when import-time configuration validation recorded an error.
+
+    Raises:
+        RuntimeError: If ``STARTUP_ERROR`` is set.
+    """
+    if STARTUP_ERROR:
+        raise RuntimeError(f'Invalid configuration: {STARTUP_ERROR}')
 
 
 def parse_arxiv_categories(raw: str) -> tuple[str, ...]:
@@ -142,6 +230,7 @@ def _normalize_git_remote_url(raw_url: str) -> str:
     cleaned = _URL_CREDENTIALS_RE.sub(r'\1', cleaned)
     if not cleaned.startswith(('https://', 'http://')):
         return ''
+    cleaned = cleaned.rstrip('/')
     if cleaned.endswith('.git'):
         cleaned = cleaned[:-4]
     return cleaned.rstrip('/')
@@ -188,6 +277,9 @@ def is_astro_objects_enabled(categories: tuple[str, ...] | None = None) -> bool:
 
     Returns:
         Boolean flag controlling ``core.objects.extract_objects``.
+
+    Raises:
+        ValueError: If ``ENABLE_ASTRO_OBJECTS`` is not ``auto`` or a boolean literal.
     """
     mode = (ENABLE_ASTRO_OBJECTS or 'auto').strip().lower()
     if mode != 'auto':
@@ -213,6 +305,9 @@ def get_citation_mode(categories: tuple[str, ...] | None = None) -> str:
 
     Returns:
         One of ``'auto'``, ``'scix'``, ``'inspire'``, or ``'off'``.
+
+    Raises:
+        ValueError: If ``CITATION_PROVIDER`` is not a recognized mode.
     """
     raw = (CITATION_PROVIDER or 'auto').strip().lower()
     if raw not in _ALLOWED_CITATION_MODES:
@@ -290,15 +385,23 @@ def _resolve_provider_defaults() -> dict[str, object]:
 
     raw_fallback = os.getenv('FALLBACK_ORDER', '').strip()
     if raw_fallback:
-        fallback = tuple(
-            provider.strip().lower() for provider in raw_fallback.split(',') if provider.strip()
+        fallback_items = list(
+            dict.fromkeys(
+                provider.strip().lower() for provider in raw_fallback.split(',') if provider.strip()
+            )
         )
-        invalid_fb = [p for p in fallback if p not in _ALLOWED_PROVIDERS]
+        if not fallback_items:
+            raise ValueError(
+                f'invalid FALLBACK_ORDER={raw_fallback!r}; '
+                f'expected subset of {list(_ALLOWED_PROVIDERS)}'
+            )
+        invalid_fb = [provider for provider in fallback_items if provider not in _ALLOWED_PROVIDERS]
         if invalid_fb:
             raise ValueError(
                 f'invalid FALLBACK_ORDER entries {invalid_fb!r}; '
                 f'expected subset of {list(_ALLOWED_PROVIDERS)}'
             )
+        fallback = tuple(fallback_items)
     else:
         ordered = [preferred] + [name for name in api_keyed if name != preferred]
         fallback = tuple(ordered)
@@ -324,6 +427,9 @@ def reload_config(*, load_dotenv: bool = False, env_path: str | None = None) -> 
     Args:
         load_dotenv: When True, populate unset env vars from ``.env`` first.
         env_path: Optional explicit ``.env`` file path when ``load_dotenv=True``.
+
+    Raises:
+        ValueError: If any configuration variable fails validation.
     """
     if load_dotenv:
         _load_dotenv(env_path=env_path, force=True)
@@ -342,6 +448,10 @@ def reload_config(*, load_dotenv: bool = False, env_path: str | None = None) -> 
         )
 
     provider_settings = _resolve_provider_defaults()
+    max_papers_per_chunk = _parse_positive_int_env('MAX_PAPERS_PER_CHUNK', 25)
+    allowed_nets = _parse_allowed_nets(os.getenv('ALLOWED_NETS', ''))
+    auto_publish_site = _parse_env_bool('AUTO_PUBLISH_SITE', False)
+    publish_refresh_citations = _parse_env_bool('PUBLISH_REFRESH_CITATIONS', False)
     raw_repo_url = os.getenv('SITE_REPO_URL')
     resolved_repo_url = (
         resolve_site_repo_url('auto')
@@ -360,14 +470,12 @@ def reload_config(*, load_dotenv: bool = False, env_path: str | None = None) -> 
             'ENABLE_ASTRO_OBJECTS': enable_objects_raw,
             'CITATION_PROVIDER': citation_provider,
             'AGY_CLI': os.getenv('AGY_CLI', '').strip(),
-            'MAX_PAPERS_PER_CHUNK': int(os.getenv('MAX_PAPERS_PER_CHUNK', '25')),
+            'MAX_PAPERS_PER_CHUNK': max_papers_per_chunk,
             'CODEX_CLI': os.getenv('CODEX_CLI', '').strip(),
-            'OBSIDIAN_VAULT_PATH': os.path.expanduser(os.getenv('OBSIDIAN_VAULT_PATH', '')).strip(),
+            'OBSIDIAN_VAULT_PATH': os.path.expanduser(os.getenv('OBSIDIAN_VAULT_PATH', '').strip()),
             'OBSIDIAN_ARXIV_FOLDER': os.getenv('OBSIDIAN_ARXIV_FOLDER', 'Arxiv-Notes'),
             'ARXIV_DATA_DIR': os.getenv('ARXIV_DATA_DIR', './reports/.data'),
-            'ALLOWED_NETS': tuple(
-                cidr.strip() for cidr in os.getenv('ALLOWED_NETS', '').split(',') if cidr.strip()
-            ),
+            'ALLOWED_NETS': allowed_nets,
             'UI_TOKEN': os.getenv('UI_TOKEN', ''),
             'SCIX_API_URL': os.getenv(
                 'SCIX_API_URL', 'https://api.adsabs.harvard.edu/v1/search/query'
@@ -376,15 +484,15 @@ def reload_config(*, load_dotenv: bool = False, env_path: str | None = None) -> 
             'SITE_OUTPUT_DIR': os.getenv('SITE_OUTPUT_DIR', './dist/site'),
             'SITE_TITLE': os.getenv('SITE_TITLE', 'arXiv Lens'),
             'SITE_REPO_URL': resolved_repo_url,
-            'AUTO_PUBLISH_SITE': _parse_env_bool('AUTO_PUBLISH_SITE', False),
+            'AUTO_PUBLISH_SITE': auto_publish_site,
             'PUBLISH_REMOTE': os.getenv('PUBLISH_REMOTE', 'origin').strip() or 'origin',
             'PUBLISH_BRANCH': os.getenv('PUBLISH_BRANCH', 'gh-pages').strip() or 'gh-pages',
-            'PUBLISH_REFRESH_CITATIONS': _parse_env_bool('PUBLISH_REFRESH_CITATIONS', False),
+            'PUBLISH_REFRESH_CITATIONS': publish_refresh_citations,
         }
     )
 
 
-# Declared defaults populated immediately by reload_config() below.
+# declared defaults populated immediately by reload_config() below
 ARXIV_CATEGORIES: tuple[str, ...] = ('astro-ph.HE',)
 ARXIV_CATEGORY: str = 'astro-ph.HE'
 DOMAIN_PROFILE: str = 'auto'

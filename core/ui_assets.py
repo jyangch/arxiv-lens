@@ -3,9 +3,9 @@
 import hashlib
 import os
 
-from core import topics
+from core import config, topics
 
-_STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'static')
+_STATIC_DIR = os.path.join(config.PROJECT_ROOT, 'static')
 _ASSET_VERSION_CACHE: dict[str, tuple[int, int, str]] = {}
 
 GOOGLE_FONTS_HREF = (
@@ -109,14 +109,14 @@ def render_brand_icon_svg(*, cls: str = 'brand-icon', id_prefix: str = 'jet') ->
         f'<clipPath id="{id_prefix}-clip"><rect x="1" y="1" width="30" height="30" rx="8.2"/></clipPath>'
         '</defs>'
         f'<rect x="1" y="1" width="30" height="30" rx="8.2" fill="url(#{id_prefix}-bg)"/>'
-        '<rect x="1.5" y="1.5" width="29" height="29" rx="7.7" stroke="rgba(186,230,253,0.28)" stroke-width="1"/>'
+        '<rect x="1.5" y="1.5" width="29" height="29" rx="7.7" stroke="#bae6fd" stroke-opacity="0.28" stroke-width="1"/>'
         f'<g class="logo-mark" clip-path="url(#{id_prefix}-clip)">'
         '<path d="M6.0 4.0 L6.5 5.5 L8.0 6.0 L6.5 6.5 L6.0 8.0 L5.5 6.5 L4.0 6.0 L5.5 5.5 Z" fill="#e0f2fe" opacity="0.95"/>'
         f'<circle cx="14.5" cy="14.5" r="8.2" fill="url(#{id_prefix}-glass)"/>'
         '<circle cx="14.5" cy="14.5" r="8.2" stroke="#ffffff" stroke-width="1.85" opacity="0.96"/>'
         '<path d="M20.6 20.6 L26.2 26.2" stroke="#ffffff" stroke-width="2.55" stroke-linecap="round"/>'
         '<g transform="rotate(38 14.5 14.5)">'
-        '<path d="M7.6 14.5 A6.9 2.15 0 0 1 21.4 14.5" stroke="rgba(186,230,253,0.46)" stroke-width="1.2" stroke-linecap="round"/>'
+        '<path d="M7.6 14.5 A6.9 2.15 0 0 1 21.4 14.5" stroke="#bae6fd" stroke-opacity="0.46" stroke-width="1.2" stroke-linecap="round"/>'
         f'<path d="M13.75 12.4 Q13.1 7.4 10.6 1.2 L18.4 1.2 Q15.9 7.4 15.25 12.4 Z" fill="url(#{id_prefix}-up)"/>'
         '<path d="M14.12 12.3 L13.25 2.4 L15.75 2.4 L14.88 12.3 Z" fill="#ffffff" opacity="0.62"/>'
         f'<path d="M13.75 16.6 Q13.1 21.6 10.6 27.8 L18.4 27.8 Q15.9 21.6 15.25 16.6 Z" fill="url(#{id_prefix}-dn)"/>'
@@ -133,7 +133,7 @@ FAVICON_SVG = render_brand_icon_svg(cls='', id_prefix='jet')
 
 
 def render_shell_topic_dot_css() -> str:
-    """Generate dynamic ``--dot`` CSS rules for active profile topic pills in shell views.
+    """Generate dynamic ``--dot`` CSS rules for active profile topic pills.
 
     Returns:
         CSS rule string covering light, explicit dark, and system-dark themes.
@@ -250,12 +250,6 @@ def render_topic_chip_css(include_scroll_fade: bool = True) -> str:
         '    border-color: var(--primary);\n'
         '    font-weight: 600;\n'
         '}\n'
-        '.topic-chip[data-topic="all"].is-active {\n'
-        '    background: var(--primary-soft);\n'
-        '    color: var(--primary);\n'
-        '    border-color: var(--primary);\n'
-        '    font-weight: 600;\n'
-        '}\n'
         '.topic-chip .chip-count {\n'
         '    opacity: 0.65;\n'
         '    font-variant-numeric: tabular-nums;\n'
@@ -349,14 +343,21 @@ def render_topic_chip_css(include_scroll_fade: bool = True) -> str:
         '    border-color: rgba(180, 83, 9, 0.22);\n'
         '    font-weight: 600;\n'
         '}\n'
+        '.scix-tag.is-cited:hover {\n'
+        '    background: #fde68a;\n'
+        '    color: #78350f;\n'
+        '    border-color: rgba(180, 83, 9, 0.45);\n'
+        '}\n'
         '.scix-tag.is-cited .ui-sep {\n'
         '    background: color-mix(in srgb, currentColor 35%, transparent);\n'
         '}\n'
         + '\n'.join(light_rules)
         + '\n:root[data-theme="dark"] .scix-tag.is-cited { background: rgba(251, 191, 36, 0.14); color: #fbbf24; border-color: rgba(251, 191, 36, 0.28); }\n'
+        + ':root[data-theme="dark"] .scix-tag.is-cited:hover { background: rgba(251, 191, 36, 0.24); color: #fde68a; border-color: rgba(251, 191, 36, 0.5); }\n'
         + '\n'.join(dark_rules)
         + '\n@media (prefers-color-scheme: dark) {\n'
         + '    :root:not([data-theme="light"]) .scix-tag.is-cited { background: rgba(251, 191, 36, 0.14); color: #fbbf24; border-color: rgba(251, 191, 36, 0.28); }\n'
+        + '    :root:not([data-theme="light"]) .scix-tag.is-cited:hover { background: rgba(251, 191, 36, 0.24); color: #fde68a; border-color: rgba(251, 191, 36, 0.5); }\n'
         + '\n'.join(media_dark_rules)
         + '\n}'
     )
@@ -386,9 +387,7 @@ def render_shared_polish_css(*, include_scroll_fade: bool = True) -> str:
     initial-value: 0px;
 }
 @supports (animation-timeline: scroll(self inline)) {
-    .mini-index,
-    .timeline-bars,
-    .t-bars {
+    .mini-index {
         --fade-size: 2rem;
         scroll-padding-inline: var(--fade-size);
         mask:
@@ -430,28 +429,26 @@ select {{
         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa4b4' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
     }}
 }}
-:where(button, .tool-btn, .paper-action-btn, .topic-chip, .nav-btn, .nav-step, .cal-trigger, .dim-tab, .topbar-pill, .cal-day.has-report, .cal-wk.has-data, .cal-period-cell, .card-action-btn):not(:disabled):not(.is-disabled) {{
+:where(button, .tool-btn, .paper-action-btn, .topic-chip):not(:disabled):not(.is-disabled) {{
     transition-property: background-color, border-color, color, box-shadow, transform, opacity;
     transition-duration: var(--dur-press, 140ms);
     transition-timing-function: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }}
 @media (prefers-reduced-motion: no-preference) {{
-    :where(button, .tool-btn, .paper-action-btn, .topic-chip, .nav-btn, .nav-step, .cal-trigger, .dim-tab, .topbar-pill, .cal-day.has-report, .cal-wk.has-data, .cal-period-cell, .card-action-btn):not(:disabled):not(.is-disabled):active {{
+    :where(button, .tool-btn, .paper-action-btn, .topic-chip):not(:disabled):not(.is-disabled):active {{
         transform: scale(0.97);
     }}
 }}
-.paper-item:nth-child(n+5),
-.corpus-card:nth-child(n+5),
-.s-card:nth-child(n+5) {{
+.paper-item:nth-child(n+5) {{
     content-visibility: auto;
     contain-intrinsic-size: auto none auto 280px;
 }}
-html, body, .mini-index, .matrix-scroll, .timeline-bars, .t-bars {{
+html, body, .mini-index {{
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb, #7b8391) transparent;
 }}
 @supports not (scrollbar-color: auto) {{
-    html, body, .mini-index, .matrix-scroll, .timeline-bars, .t-bars {{
+    html, body, .mini-index {{
         scrollbar-width: auto;
     }}
     *::-webkit-scrollbar {{ width: 7px; height: 7px; }}

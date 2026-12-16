@@ -14,9 +14,12 @@
       }
       try {
         var lang = localStorage.getItem('arxiv-report:lang');
-        document.documentElement.dataset.lang = lang === 'en' ? 'en' : 'zh';
+        var normLang = lang === 'en' ? 'en' : 'zh';
+        document.documentElement.dataset.lang = normLang;
+        document.documentElement.lang = normLang === 'en' ? 'en' : 'zh-CN';
       } catch (_e) {
         document.documentElement.dataset.lang = 'zh';
+        document.documentElement.lang = 'zh-CN';
       }
       var meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
       try {

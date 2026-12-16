@@ -1,7 +1,6 @@
 """HTML rendering: wrap the LLM-generated body content in a styled standalone document."""
 
 import datetime
-import glob
 from html import escape as _html_escape
 import os
 import re
@@ -10,8 +9,7 @@ from urllib.parse import quote_plus
 import warnings
 
 from core import config, topics
-from core.citations import build_scix_abs_url, get_citation_map
-from core.config import REPORTS_DIR, STARRED_REPORT
+from core.citations import build_citation_url, get_citation_map
 from core.corpus import get_status_map
 from core.fragments import (
     extract_bare_arxiv_id,
@@ -27,8 +25,7 @@ from core.fragments import (
 from core.io_utils import (
     atomic_write_text,
     build_report_path,
-    get_report_filename_prefix,
-    get_report_filename_re,
+    list_report_dates,
     resolve_db_path,
     safe_inline_json,
 )
@@ -85,6 +82,279 @@ def _normalize_external_links(fragment_html: str) -> str:
         return f'<a{attrs}>'
 
     return _EXTERNAL_ANCHOR_RE.sub(_rewrite, fragment_html)
+
+
+def _sanitize_html_comment(value: str) -> str:
+    """Strip comment-terminating dashes before embedding text in an HTML comment."""
+    return str(value or '').replace('--', '-').replace('>', '').strip()
+
+
+def _render_head_init_script() -> str:
+    """Return a synchronous ``<head>`` init script to prevent theme/lang/frame FOUC."""
+    return (
+        '<script data-role="head-init">'
+        '(function(){'
+        'try{'
+        'var r=document.documentElement;'
+        'if(window.self!==window.top)r.classList.add("in-frame");'
+        'var t=localStorage.getItem("arxiv-report:theme");'
+        'if(t==="light"||t==="dark"){'
+        'r.setAttribute("data-theme",t);'
+        'var m=document.querySelector(\'meta[name="color-scheme"]\');'
+        'if(m)m.setAttribute("content",t);'
+        '}'
+        'var l=localStorage.getItem("arxiv-report:lang");'
+        'if(l==="en"||l==="zh"){'
+        'r.setAttribute("data-lang",l);'
+        'r.lang=l==="en"?"en":"zh-CN";'
+        '}'
+        '}catch(_e){}'
+        '})();'
+        '</script>'
+    )
+
+
+def _render_theme_tokens_css() -> str:
+    """Return shared light and dark CSS custom property definitions."""
+    dark_tokens = (
+        '    color-scheme: dark;\n'
+        '    --bg: #0b0d11;\n'
+        '    --surface: #14171f;\n'
+        '    --surface-alt: #1c202b;\n'
+        '    --text: #dde2ea;\n'
+        '    --text-bright: #f4f6fa;\n'
+        '    --text-muted: #9aa4b4;\n'
+        '    --text-dim: #8893a5;\n'
+        '    --title-en: #cbd4e1;\n'
+        '    --primary: #68a6f8;\n'
+        '    --primary-soft: rgba(104, 166, 248, 0.14);\n'
+        '    --highlight: #fbbf24;\n'
+        '    --highlight-bg: rgba(251, 191, 36, 0.06);\n'
+        '    --highlight-pill: rgba(251, 191, 36, 0.16);\n'
+        '    --highlight-border: rgba(251, 191, 36, 0.28);\n'
+        '    --obsidian-bg: rgba(139, 92, 246, 0.16);\n'
+        '    --obsidian-fg: #c4b5fd;\n'
+        '    --obsidian-border: rgba(196, 181, 253, 0.35);\n'
+        '    --accent: #6ee7a3;\n'
+        '    --danger: #f87171;\n'
+        '    --status-published-bg: rgba(110, 231, 163, 0.15);\n'
+        '    --status-published-fg: #6ee7a3;\n'
+        '    --status-accepted-bg: rgba(104, 166, 248, 0.16);\n'
+        '    --status-accepted-fg: #68a6f8;\n'
+        '    --status-submitted-bg: rgba(140, 150, 165, 0.16);\n'
+        '    --status-submitted-fg: #a1a8b0;\n'
+        '    --border: rgba(255, 255, 255, 0.08);\n'
+        '    --border-strong: rgba(255, 255, 255, 0.16);\n'
+        '    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);\n'
+        '    --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);\n'
+        '    --link: #79b8ff;\n'
+        '    --scrollbar-thumb: #6f798a;\n'
+    )
+    media_dark = '\n'.join(f'    {line}' for line in dark_tokens.splitlines())
+    return (
+        ':root {\n'
+        '    color-scheme: light dark;\n'
+        '    --bg: #f5f5f7;\n'
+        '    --surface: #ffffff;\n'
+        '    --surface-alt: #f0f1f4;\n'
+        '    --text: #22262e;\n'
+        '    --text-bright: #111318;\n'
+        '    --text-muted: #525965;\n'
+        '    --text-dim: #606874;\n'
+        '    --title-en: #333c4a;\n'
+        '    --primary: #1858a8;\n'
+        '    --primary-soft: rgba(24, 88, 168, 0.09);\n'
+        '    --highlight: #92400e;\n'
+        '    --highlight-bg: #fbf9f3;\n'
+        '    --highlight-pill: rgba(217, 119, 6, 0.13);\n'
+        '    --highlight-border: rgba(180, 83, 9, 0.22);\n'
+        '    --obsidian-bg: #f4f0ff;\n'
+        '    --obsidian-fg: #6d28d9;\n'
+        '    --obsidian-border: #d7c7fd;\n'
+        '    --accent: #166534;\n'
+        '    --danger: #dc2626;\n'
+        '    --status-published-bg: rgba(22, 101, 52, 0.10);\n'
+        '    --status-published-fg: #166534;\n'
+        '    --status-accepted-bg: rgba(24, 88, 168, 0.10);\n'
+        '    --status-accepted-fg: #1858a8;\n'
+        '    --status-submitted-bg: var(--surface-alt);\n'
+        '    --status-submitted-fg: #525965;\n'
+        '    --border: rgba(15, 23, 42, 0.08);\n'
+        '    --border-strong: rgba(15, 23, 42, 0.15);\n'
+        '    --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.03);\n'
+        '    --card-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.055);\n'
+        '    --link: #1858a8;\n'
+        '    --scrollbar-thumb: #7b8391;\n'
+        '    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);\n'
+        '    --dur-press: 140ms;\n'
+        '    --dur-popover: 170ms;\n'
+        '    --dur-popover-out: 120ms;\n'
+        '}\n'
+        ':root[data-theme="light"] {\n'
+        '    color-scheme: light;\n'
+        '}\n'
+        ':root[data-theme="dark"] {\n'
+        f'{dark_tokens}'
+        '}\n'
+        '@media (prefers-color-scheme: dark) {\n'
+        '    :root:not([data-theme="light"]) {\n'
+        f'{media_dark}\n'
+        '    }\n'
+        '}'
+    )
+
+
+def _render_shared_card_js() -> str:
+    """Return shared JS helpers used by both daily reports and ``starred.html``."""
+    return r"""function normalizeText(value) {
+    return (value || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function escapeRegExp(value) {
+    return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isSafeHref(href) {
+    const clean = String(href || '').trim();
+    if (!clean) return false;
+    return /^(?:https?:\/\/|\/|#|index\.html#)/i.test(clean);
+}
+
+function getPostMessageOrigin() {
+    if (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null') {
+        return window.location.origin;
+    }
+    return '*';
+}
+
+function isTrustedMessageOrigin(event) {
+    if (!event) return false;
+    if (typeof window === 'undefined' || !window.location) return true;
+    const own = window.location.origin;
+    if (!own || own === 'null') {
+        return !event.origin || event.origin === 'null';
+    }
+    return event.origin === own;
+}
+
+function normalizeStatusLabel(label) {
+    const s = String(label || '').trim();
+    if (!s) return '';
+    if (s.includes('Published') || s.includes('Accepted') || s.includes('Submitted')) return s;
+    const mPub = s.match(/^(.+?)\s*已发表$/);
+    if (mPub) return 'Published (' + mPub[1].trim() + ')';
+    const mAcc = s.match(/^(.+?)\s*已接收$/);
+    if (mAcc) return 'Accepted (' + mAcc[1].trim() + ')';
+    const mSub = s.match(/^(.+?)\s*已投稿$/);
+    if (mSub) return 'Submitted (' + mSub[1].trim() + ')';
+    if (s === '已发表') return 'Published';
+    if (s === '已接收') return 'Accepted';
+    if (s === '已投稿') return 'Submitted';
+    return s;
+}
+
+function iconSvg(name) {
+    const icons = {
+        star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>',
+        'star-filled': '<svg class="is-filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>',
+        bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v15l-6-3.3-6 3.3v-15a1 1 0 0 1 1-1z"/></svg>',
+        'bookmark-filled': '<svg class="is-filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v15l-6-3.3-6 3.3v-15a1 1 0 0 1 1-1z"/></svg>',
+        copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>',
+        check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>',
+        similar: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>'
+    };
+    return icons[name] || '';
+}
+
+function setButtonIcon(btn, name) {
+    btn.innerHTML = iconSvg(name);
+}
+
+function extractMethodParts(method, methodTag) {
+    const rawMethod = String(method || '').trim();
+    const rawTag = String(methodTag || '').trim().replace(/^\[|\]$/g, '').trim();
+    const m = rawMethod.match(/^\s*\[([A-Za-z][A-Za-z0-9_-]*)\]\s*/);
+    if (m) {
+        const extracted = m[1];
+        let rest = rawMethod.slice(m[0].length).trim();
+        const dup = rest.match(/^\s*\[([A-Za-z][A-Za-z0-9_-]*)\]\s*/);
+        if (dup && dup[1].toLowerCase() === extracted.toLowerCase()) {
+            rest = rest.slice(dup[0].length).trim();
+        }
+        const finalTag = rawTag || extracted;
+        return {tag: finalTag, body: rest ? '[' + finalTag + '] ' + rest : '[' + finalTag + ']'};
+    }
+    if (rawTag && rawMethod) return {tag: rawTag, body: '[' + rawTag + '] ' + rawMethod};
+    return {tag: rawTag, body: rawMethod};
+}
+
+function buildObsidianMarkdownFromData(data, note) {
+    const isEn = typeof currentReportLang === 'function' && currentReportLang() === 'en';
+    const arxivId = String(data.arxivId || '').trim();
+    const url = String(data.url || '').trim();
+    const titleEn = String(data.titleEn || data.titleZh || '').trim() || 'Unknown';
+    const authorsRaw = String(data.authors || '').trim();
+    const qText = isEn ? (data.questionEn || data.question || '') : (data.question || data.questionEn || '');
+    const mRaw = isEn ? (data.methodEn || data.method || '') : (data.method || data.methodEn || '');
+    const rText = isEn ? (data.resultEn || data.result || '') : (data.result || data.resultEn || '');
+    const cText = isEn ? (data.caveatEn || data.caveat || '') : (data.caveat || data.caveatEn || '');
+    const summaryText = String(data.summary || '').trim();
+    const methodParts = extractMethodParts(mRaw, data.methodTag);
+    const noteText = String(note || '').trim();
+
+    const lines = [
+        titleEn,
+        '',
+        '[arXiv:' + (arxivId || 'Unknown') + '](' + url + ')',
+        '',
+        (isEn ? '**Authors:** ' : '**作者：** ') + (authorsRaw || 'Unknown'),
+        ''
+    ];
+    const analysis = [];
+    if (qText) analysis.push((isEn ? '**Research Question:** ' : '**研究问题：** ') + qText);
+    if (methodParts.body) analysis.push((isEn ? '**Method:** ' : '**研究方法：** ') + methodParts.body);
+    if (rText) analysis.push((isEn ? '**Results:** ' : '**研究结果：** ') + rText);
+    if (cText) analysis.push((isEn ? '**Limitations & Next Steps:** ' : '**潜在不足与延伸方向：** ') + cText);
+    if (!analysis.length && summaryText) {
+        analysis.push((isEn ? '**Abstract:** ' : '**摘要：** ') + summaryText);
+    }
+    if (analysis.length) lines.push(analysis.join('\n'));
+    if (noteText) lines.push('', '---', '', (isEn ? '**Personal Note:** ' : '**个人备注：** ') + noteText);
+    return lines.join('\n') + '\n';
+}
+
+function fallbackCopyText(value) {
+    const area = document.createElement('textarea');
+    area.value = value;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-9999px';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    if (!ok) throw new Error('copy command failed');
+}
+
+function copyText(value, btn) {
+    const done = function() {
+        const old = btn.innerHTML;
+        setButtonIcon(btn, 'check');
+        if (typeof window !== 'undefined' && window.ArxivUI) {
+            window.ArxivUI.toast('Copied Markdown', { kind: 'success' });
+        }
+        setTimeout(function() { btn.innerHTML = old; }, 1500);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(value).then(done).catch(function() {
+            fallbackCopyText(value);
+            done();
+        });
+    } else {
+        fallbackCopyText(value);
+        done();
+    }
+}"""
 
 
 def _format_report_date_label(date_str: str) -> str:
@@ -215,8 +485,12 @@ def _render_bilingual_report_css(*, include_highlights: bool = True) -> str:
         ':root:not([data-lang="en"]) .paper-item p.p-field-en.has-zh-pair { display: none; }\n'
         ':root[data-lang="en"] .paper-item p.has-en-pair { display: none; }\n'
         '.paper-item .method-tag-en { margin: 0 2px 0 6px; }\n'
-        ':root[data-lang="en"] .paper-item p:not(.has-en-pair) > strong[data-en-label]::before {\n'
+        ':root[data-lang="en"] .paper-item p:not(.has-en-pair) > strong[data-en-label]:not(.sr-only-label) {\n'
+        '    font-size: 0;\n'
+        '}\n'
+        ':root[data-lang="en"] .paper-item p:not(.has-en-pair) > strong[data-en-label]:not(.sr-only-label)::before {\n'
         '    content: attr(data-en-label) ": ";\n'
+        '    font-size: 1rem;\n'
         '    font-weight: 700;\n'
         '}'
     )
@@ -263,6 +537,7 @@ function applyReportLang(lang, persist) {
     const norm = lang === 'en' ? 'en' : 'zh';
     if (typeof document !== 'undefined' && document.documentElement && document.documentElement.setAttribute) {
         document.documentElement.setAttribute('data-lang', norm);
+        document.documentElement.lang = norm === 'en' ? 'en' : 'zh-CN';
     }
     if (persist) {
         try { localStorage.setItem('arxiv-report:lang', norm); } catch (err) {}
@@ -283,27 +558,40 @@ function currentReportTheme() {
     }
     return 'light';
 }
-function applyReportTheme(theme, persist) {
-    const norm = theme === 'dark' ? 'dark' : 'light';
-    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.setAttribute) {
-        document.documentElement.setAttribute('data-theme', norm);
-    }
-    const meta = (typeof document !== 'undefined' && document.querySelector)
-        ? document.querySelector('meta[name="color-scheme"]')
-        : null;
-    if (meta && meta.setAttribute) meta.setAttribute('content', norm);
-    if (persist) {
-        try { localStorage.setItem('arxiv-report:theme', norm); } catch (err) {}
-    }
+function syncReportThemeButton() {
     const tbtn = (typeof document !== 'undefined' && document.getElementById)
         ? document.getElementById('standalone-theme-toggle')
         : null;
     if (tbtn && tbtn.setAttribute) {
-        tbtn.setAttribute('aria-pressed', norm === 'dark' ? 'true' : 'false');
+        const effective = currentReportTheme();
+        tbtn.setAttribute('aria-pressed', effective === 'dark' ? 'true' : 'false');
+        tbtn.title = effective === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme';
     }
+}
+function applyReportTheme(theme, persist) {
+    const explicit = theme === 'dark' || theme === 'light' ? theme : '';
+    if (typeof document !== 'undefined' && document.documentElement) {
+        if (explicit && document.documentElement.setAttribute) {
+            document.documentElement.setAttribute('data-theme', explicit);
+        } else if (!explicit && document.documentElement.removeAttribute) {
+            document.documentElement.removeAttribute('data-theme');
+        }
+    }
+    const meta = (typeof document !== 'undefined' && document.querySelector)
+        ? document.querySelector('meta[name="color-scheme"]')
+        : null;
+    if (meta && meta.setAttribute) meta.setAttribute('content', explicit || 'light dark');
+    if (persist) {
+        try {
+            if (explicit) localStorage.setItem('arxiv-report:theme', explicit);
+            else localStorage.removeItem('arxiv-report:theme');
+        } catch (err) {}
+    }
+    syncReportThemeButton();
 }
 function initStandaloneLangUi() {
     applyReportLang(currentReportLang(), false);
+    syncReportThemeButton();
     const btn = (typeof document !== 'undefined' && document.getElementById)
         ? document.getElementById('standalone-lang-toggle')
         : null;
@@ -318,7 +606,7 @@ function initStandaloneLangUi() {
         : null;
     if (tbtn && tbtn.addEventListener && !(tbtn.dataset && tbtn.dataset.themeBound === '1')) {
         if (tbtn.dataset) tbtn.dataset.themeBound = '1';
-        if (tbtn.setAttribute) tbtn.setAttribute('aria-pressed', currentReportTheme() === 'dark' ? 'true' : 'false');
+        syncReportThemeButton();
         tbtn.addEventListener('click', function() {
             applyReportTheme(currentReportTheme() === 'dark' ? 'light' : 'dark', true);
         });
@@ -326,13 +614,19 @@ function initStandaloneLangUi() {
     if (typeof window !== 'undefined' && window.addEventListener && !window.__arxivLangStorageBound) {
         window.__arxivLangStorageBound = true;
         window.addEventListener('storage', function(e) {
-            if (e && e.key === 'arxiv-report:lang' && (e.newValue === 'zh' || e.newValue === 'en')) {
-                applyReportLang(e.newValue, false);
+            if (e && e.key === 'arxiv-report:lang') {
+                applyReportLang(e.newValue === 'en' ? 'en' : 'zh', false);
             }
-            if (e && e.key === 'arxiv-report:theme' && (e.newValue === 'light' || e.newValue === 'dark')) {
-                applyReportTheme(e.newValue, false);
+            if (e && e.key === 'arxiv-report:theme') {
+                applyReportTheme(e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : '', false);
             }
         });
+        if (window.matchMedia) {
+            const mq = window.matchMedia('(prefers-color-scheme: dark)');
+            if (mq && mq.addEventListener) {
+                mq.addEventListener('change', function() { syncReportThemeButton(); });
+            }
+        }
     }
 }"""
 
@@ -500,32 +794,32 @@ def _render_frame_shortcuts_js() -> str:
         }
         if (typeof window !== 'undefined' && window.self !== window.top && window.parent && window.parent.postMessage) {
             if (typeof e.preventDefault === 'function') e.preventDefault();
-            window.parent.postMessage({type: 'arxiv-focus-search'}, '*');
+            window.parent.postMessage({type: 'arxiv-focus-search'}, getPostMessageOrigin());
         }
     });
 }"""
 
 
-def write_starred_html(
-    provider: str,
-    *,
-    reports_dir: str | None = None,
-) -> str:
-    """Write the standalone ``localStorage``-backed starred paper list.
+def render_starred_html(provider: str = 'local') -> str:
+    """Render the standalone ``localStorage``-backed starred paper list HTML.
 
     Args:
-        provider: Generation provenance tag (kept for caller consistency).
-        reports_dir: Optional target directory; defaults to ``REPORTS_DIR``.
+        provider: Generation provenance tag embedded as an HTML comment.
 
     Returns:
-        Path to the written ``starred.html`` file.
+        Complete UTF-8 standalone HTML document string.
     """
-    _ = provider
+    site_title_html = _html_escape(config.SITE_TITLE)
+    safe_provider_comment = _sanitize_html_comment(provider)
+    head_init_script = _render_head_init_script()
+    theme_tokens_css = _render_theme_tokens_css()
+    shared_card_js = _render_shared_card_js()
     starred_bilingual_css = _render_bilingual_report_css(include_highlights=False)
     starred_lang_btn_html = _render_lang_toggle_button_html()
     starred_theme_btn_html = _render_theme_toggle_button_html()
     starred_bilingual_js = _render_bilingual_report_js()
     starred_citations_enabled = 'true' if config.get_citation_mode() != 'off' else 'false'
+    starred_objects_enabled = 'true' if config.is_astro_objects_enabled() else 'false'
     starred_topic_catalog_json = safe_inline_json(
         [
             {'slug': topic.slug, 'short': topic.short, 'label': topic.label_en}
@@ -546,125 +840,13 @@ def write_starred_html(
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light dark">
-<title>Starred Papers · arXiv Lens</title>
+<title>Starred Papers \u00b7 {site_title_html}</title>
+{head_init_script}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="{GOOGLE_FONTS_HREF}">
 <style>
-:root {{
-    color-scheme: light dark;
-    --bg: #f5f5f7;
-    --surface: #ffffff;
-    --surface-alt: #f0f1f4;
-    --text: #22262e;
-    --text-bright: #111318;
-    --text-muted: #525965;
-    --text-dim: #606874;
-    --title-en: #333c4a;
-    --primary: #1858a8;
-    --primary-soft: rgba(24, 88, 168, 0.09);
-    --highlight: #92400e;
-    --highlight-bg: #fbf9f3;
-    --highlight-pill: rgba(217, 119, 6, 0.13);
-    --highlight-border: rgba(180, 83, 9, 0.22);
-    --obsidian-bg: #f4f0ff;
-    --obsidian-fg: #6d28d9;
-    --obsidian-border: #d7c7fd;
-    --accent: #166534;
-    --accent-soft: #e7f6ec;
-    --danger: #dc2626;
-    --status-published-bg: rgba(22, 101, 52, 0.10);
-    --status-published-fg: #166534;
-    --status-accepted-bg: rgba(24, 88, 168, 0.10);
-    --status-accepted-fg: #1858a8;
-    --status-submitted-bg: var(--surface-alt);
-    --status-submitted-fg: #525965;
-    --border: rgba(15, 23, 42, 0.08);
-    --border-strong: rgba(15, 23, 42, 0.15);
-    --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.03);
-    --card-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.055);
-    --link: #1858a8;
-    --scrollbar-thumb: #7b8391;
-    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-    --dur-press: 140ms;
-    --dur-popover: 170ms;
-    --dur-popover-out: 120ms;
-}}
-:root[data-theme="light"] {{
-    color-scheme: light;
-}}
-:root[data-theme="dark"] {{
-    color-scheme: dark;
-    --bg: #0b0d11;
-    --surface: #14171f;
-    --surface-alt: #1c202b;
-    --text: #dde2ea;
-    --text-bright: #f4f6fa;
-    --text-muted: #9aa4b4;
-    --text-dim: #8893a5;
-    --title-en: #cbd4e1;
-    --primary: #68a6f8;
-    --primary-soft: rgba(104, 166, 248, 0.14);
-    --highlight: #fbbf24;
-    --highlight-bg: rgba(251, 191, 36, 0.06);
-    --highlight-pill: rgba(251, 191, 36, 0.16);
-    --highlight-border: rgba(251, 191, 36, 0.28);
-    --obsidian-bg: rgba(139, 92, 246, 0.16);
-    --obsidian-fg: #c4b5fd;
-    --obsidian-border: rgba(196, 181, 253, 0.35);
-    --accent: #6ee7a3;
-    --accent-soft: rgba(110, 231, 163, 0.14);
-    --danger: #f87171;
-    --status-published-bg: rgba(110, 231, 163, 0.15);
-    --status-published-fg: #6ee7a3;
-    --status-accepted-bg: rgba(104, 166, 248, 0.16);
-    --status-accepted-fg: #68a6f8;
-    --status-submitted-bg: rgba(140, 150, 165, 0.16);
-    --status-submitted-fg: #a1a8b0;
-    --border: rgba(255, 255, 255, 0.08);
-    --border-strong: rgba(255, 255, 255, 0.16);
-    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
-    --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
-    --link: #79b8ff;
-    --scrollbar-thumb: #6f798a;
-}}
-@media (prefers-color-scheme: dark) {{
-    :root:not([data-theme="light"]) {{
-        color-scheme: dark;
-        --bg: #0b0d11;
-        --surface: #14171f;
-        --surface-alt: #1c202b;
-        --text: #dde2ea;
-        --text-bright: #f4f6fa;
-        --text-muted: #9aa4b4;
-        --text-dim: #8893a5;
-        --title-en: #cbd4e1;
-        --primary: #68a6f8;
-        --primary-soft: rgba(104, 166, 248, 0.14);
-        --highlight: #fbbf24;
-        --highlight-bg: rgba(251, 191, 36, 0.06);
-        --highlight-pill: rgba(251, 191, 36, 0.16);
-        --highlight-border: rgba(251, 191, 36, 0.28);
-        --obsidian-bg: rgba(139, 92, 246, 0.16);
-        --obsidian-fg: #c4b5fd;
-        --obsidian-border: rgba(196, 181, 253, 0.35);
-        --accent: #6ee7a3;
-        --accent-soft: rgba(110, 231, 163, 0.14);
-        --danger: #f87171;
-        --status-published-bg: rgba(110, 231, 163, 0.15);
-        --status-published-fg: #6ee7a3;
-        --status-accepted-bg: rgba(104, 166, 248, 0.16);
-        --status-accepted-fg: #68a6f8;
-        --status-submitted-bg: rgba(140, 150, 165, 0.16);
-        --status-submitted-fg: #a1a8b0;
-        --border: rgba(255, 255, 255, 0.08);
-        --border-strong: rgba(255, 255, 255, 0.16);
-        --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
-        --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
-        --link: #79b8ff;
-        --scrollbar-thumb: #6f798a;
-    }}
-}}
+{theme_tokens_css}
 * {{ box-sizing: border-box; }}
 html {{ overflow-y: scroll; scrollbar-gutter: stable; }}
 body {{
@@ -742,7 +924,7 @@ h1 {{
     font-weight: 580;
     letter-spacing: -0.022em;
     line-height: 1.15;
-    color: var(--text);
+    color: var(--text-bright);
     font-variant-numeric: lining-nums proportional-nums;
 }}
 .page-head-sep {{
@@ -1143,6 +1325,25 @@ strong {{ color: var(--text-bright); font-weight: 600; }}
     font-weight: 500;
     margin-right: 6px;
 }}
+.empty-state {{
+    margin: 20px 0;
+    padding: 36px 24px;
+    border: 1px dashed var(--border-strong);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--text-muted);
+    text-align: center;
+}}
+.empty-state strong {{
+    display: block;
+    margin-bottom: 6px;
+    font-size: 1rem;
+    color: var(--text-bright);
+}}
+.empty-state p {{
+    margin: 0;
+    font-size: 0.88rem;
+}}
 {starred_topic_css}
 {starred_shared_css}
 {starred_search_hl_css}
@@ -1169,7 +1370,7 @@ strong {{ color: var(--text-bright); font-weight: 600; }}
 </style>
 </head>
 <body>
-<!-- source: {provider} -->
+<!-- source: {safe_provider_comment} -->
 <div class="container">
     <header class="header">
         <div class="page-heading">
@@ -1192,7 +1393,7 @@ strong {{ color: var(--text-bright); font-weight: 600; }}
         <div class="tool-row">
             <input id="report-search" type="search" placeholder="Search title, author, method, result..." autocomplete="off" />
             <select id="status-filter" aria-label="Filter by status">
-                <option value="all">All status</option>
+                <option value="all">All statuses</option>
                 <option value="accepted">Accepted</option>
                 <option value="published">Published</option>
                 <option value="submitted">Submitted</option>
@@ -1212,12 +1413,15 @@ strong {{ color: var(--text-bright); font-weight: 600; }}
 <script>
 const UNMARKED_PREFIX = 'arxiv-report-obsidian-unmarked:';
 const CITATIONS_ENABLED = {starred_citations_enabled};
+const OBJECTS_ENABLED = {starred_objects_enabled};
 const TOPIC_CATALOG = {starred_topic_catalog_json};
 const TOPIC_BY_SLUG = Object.create(null);
 TOPIC_CATALOG.forEach(function(spec) {{ TOPIC_BY_SLUG[spec.slug] = spec; }});
 let activeStarredTopic = 'all';
 let starredCardTopicHandler = null;
 let starredTopicClickBound = false;
+
+{shared_card_js}
 
 function savedObsidianIds() {{
     return Array.isArray(window.__OBSIDIAN_SAVED_IDS__)
@@ -1248,30 +1452,20 @@ function stateEntries(kind) {{
         }} catch (_err) {{}}
     }}
     rows.sort(function(a, b) {{
-        return String(b.reportDate || '').localeCompare(String(a.reportDate || ''))
-            || String(a.number || '').localeCompare(String(b.number || ''));
+        const dateCmp = String(b.reportDate || '').localeCompare(String(a.reportDate || ''));
+        if (dateCmp !== 0) return dateCmp;
+        const numA = parseInt(String(a.number || ''), 10);
+        const numB = parseInt(String(b.number || ''), 10);
+        if (!Number.isNaN(numA) && !Number.isNaN(numB) && numA !== numB) {{
+            return numA - numB;
+        }}
+        return String(a.number || '').localeCompare(String(b.number || ''));
     }});
     return rows;
 }}
 
 function text(value) {{
     return value || 'Unknown';
-}}
-
-function normalizeStatusLabel(label) {{
-    const s = String(label || '').trim();
-    if (!s) return '';
-    if (s.includes('Published') || s.includes('Accepted') || s.includes('Submitted')) return s;
-    const mPub = s.match(/^(.+?)\\s*已发表$/);
-    if (mPub) return 'Published (' + mPub[1].trim() + ')';
-    const mAcc = s.match(/^(.+?)\\s*已接收$/);
-    if (mAcc) return 'Accepted (' + mAcc[1].trim() + ')';
-    const mSub = s.match(/^(.+?)\\s*已投稿$/);
-    if (mSub) return 'Submitted (' + mSub[1].trim() + ')';
-    if (s === '已发表') return 'Published';
-    if (s === '已接收') return 'Accepted';
-    if (s === '已投稿') return 'Submitted';
-    return s;
 }}
 
 function arxivUrl(data) {{
@@ -1283,11 +1477,9 @@ function arxivUrl(data) {{
     if (id && id !== 'Unknown' && id !== '未记录') {{
         return 'https://arxiv.org/abs/' + id;
     }}
-    return rawUrl || data.reportHref || '#';
-}}
-
-function normalizeText(value) {{
-    return (value || '').toLowerCase().replace(/\\s+/g, ' ').trim();
+    if (isSafeHref(rawUrl)) return rawUrl;
+    if (isSafeHref(data.reportHref)) return String(data.reportHref).trim();
+    return '#';
 }}
 
 function rowStatus(data) {{
@@ -1336,6 +1528,7 @@ function rowTopics(data) {{
 }}
 
 function rowObjects(data) {{
+    if (!OBJECTS_ENABLED) return [];
     let raw = [];
     if (Array.isArray(data && data.objects) && data.objects.length) {{
         raw = data.objects;
@@ -1355,29 +1548,39 @@ function rowObjects(data) {{
 }}
 
 function rowCitation(data) {{
+    if (!CITATIONS_ENABLED) {{
+        return {{scixUrl: '', citationCount: 0, source: 'SCIX', badgeLabel: 'SciX', providerName: 'NASA SciX'}};
+    }}
     const meta = rowMeta(data);
     const bare = normalizeBarePid(data && data.arxivId);
-    const scixUrl = String(
+    const rawSource = String(
+        (meta && meta.cite_source)
+        || (data && data.citeSource)
+        || 'scix'
+    ).trim().toLowerCase();
+    const isInspire = rawSource === 'inspire';
+    const fallbackUrl = (bare && bare !== 'Unknown' && bare !== '未记录')
+        ? (isInspire
+            ? 'https://inspirehep.net/literature?q=' + encodeURIComponent('find eprint ' + bare)
+            : 'https://scixplorer.org/abs/arXiv:' + encodeURIComponent(bare) + '/abstract')
+        : '';
+    const candidateUrl = String(
         (meta && meta.scix_url)
         || (data && data.scixUrl)
-        || (CITATIONS_ENABLED && bare && bare !== 'Unknown' && bare !== '未记录'
-            ? 'https://scixplorer.org/abs/arXiv:' + bare + '/abstract'
-            : '')
+        || fallbackUrl
     ).trim();
+    const scixUrl = /^https?:\\/\\//i.test(candidateUrl) ? candidateUrl : '';
     const countVal = Number(
         (meta && meta.citation_count != null)
             ? meta.citation_count
             : ((data && data.citationCount != null) ? data.citationCount : 0)
     );
-    const source = String(
-        (meta && meta.cite_source)
-        || (data && data.citeSource)
-        || 'scix'
-    ).toUpperCase();
     return {{
         scixUrl: scixUrl,
         citationCount: Number.isFinite(countVal) && countVal > 0 ? Math.floor(countVal) : 0,
-        source: source
+        source: isInspire ? 'INSPIRE' : 'SCIX',
+        badgeLabel: isInspire ? 'INSPIRE' : 'SciX',
+        providerName: isInspire ? 'INSPIRE-HEP' : 'NASA SciX'
     }};
 }}
 
@@ -1399,29 +1602,13 @@ function rowSearchText(data) {{
         data.resultEn,
         data.caveat,
         data.caveatEn,
+        data.summary,
         data.statusLabel,
         data.reportDate
     ].concat(topicLabels, rowObjects(data)).join(' '));
 }}
 
-function iconSvg(name) {{
-    const icons = {{
-        star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>',
-        'star-filled': '<svg class="is-filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>',
-        bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v15l-6-3.3-6 3.3v-15a1 1 0 0 1 1-1z"/></svg>',
-        copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>',
-        check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>',
-        external: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7"/><path d="M9 7h8v8"/><path d="M19 17v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg>',
-        similar: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>'
-    }};
-    return icons[name] || '';
-}}
-
 {starred_overlay_js}
-
-function setButtonIcon(btn, name) {{
-    btn.innerHTML = iconSvg(name);
-}}
 
 function field(label, value, enLabel, pClass, hideLabel) {{
     const p = document.createElement('p');
@@ -1449,7 +1636,7 @@ function enPairField(enLabel, value, methodTag, hasZhPair) {{
     }}
     let body = text(value);
     if (methodTag) {{
-        body = body.replace(new RegExp('^\\\\s*\\\\[?' + methodTag + '\\\\]?\\\\s*'), '');
+        body = body.replace(new RegExp('^\\\\s*\\\\[?' + escapeRegExp(methodTag) + '\\\\]?\\\\s*'), '');
     }}
     p.appendChild(document.createTextNode(body));
     return p;
@@ -1469,7 +1656,7 @@ function methodField(data) {{
     }}
     let methodText = text(data.method);
     if (data.methodTag) {{
-        methodText = methodText.replace(new RegExp('^\\\\s*\\\\[?' + data.methodTag + '\\\\]?\\\\s*'), '');
+        methodText = methodText.replace(new RegExp('^\\\\s*\\\\[?' + escapeRegExp(data.methodTag) + '\\\\]?\\\\s*'), '');
     }}
     p.appendChild(document.createTextNode(methodText));
     return p;
@@ -1487,85 +1674,22 @@ function writeState(data, kind, value) {{
     }}
 }}
 
-function extractMethodParts(method, methodTag) {{
-    const rawMethod = String(method || '').trim();
-    const rawTag = String(methodTag || '').trim().replace(/^\\[|\\]$/g, '').trim();
-    const m = rawMethod.match(/^\\s*\\[([A-Za-z][A-Za-z0-9_-]*)\\]\\s*/);
-    if (m) {{
-        const extracted = m[1];
-        let rest = rawMethod.slice(m[0].length).trim();
-        const dup = rest.match(/^\\s*\\[([A-Za-z][A-Za-z0-9_-]*)\\]\\s*/);
-        if (dup && dup[1].toLowerCase() === extracted.toLowerCase()) {{
-            rest = rest.slice(dup[0].length).trim();
-        }}
-        const finalTag = rawTag || extracted;
-        return {{tag: finalTag, body: rest ? '[' + finalTag + '] ' + rest : '[' + finalTag + ']'}};
+function prunePaperSnapshotIfUnused(data) {{
+    const hasAny = localStorage.getItem(stateKey(data, 'starred')) === '1'
+        || localStorage.getItem(stateKey(data, 'obsidian')) === '1'
+        || localStorage.getItem(stateKey(data, 'crafted')) === '1';
+    if (!hasAny) {{
+        localStorage.removeItem(stateKey(data, 'paper'));
     }}
-    if (rawTag && rawMethod) return {{tag: rawTag, body: '[' + rawTag + '] ' + rawMethod}};
-    return {{tag: rawTag, body: rawMethod}};
 }}
 
 function buildObsidianMarkdown(data, note) {{
-    const arxivId = String(data.arxivId || '').trim();
-    const url = String(data.url || '').trim();
-    const titleEn = text(data.titleEn);
-    const authorsRaw = String(data.authors || '').trim();
-    const methodParts = extractMethodParts(data.method, data.methodTag);
-    const noteText = String(note || '').trim();
-
-    const lines = [
-        titleEn,
-        '',
-        '[arXiv:' + (arxivId || 'Unknown') + '](' + url + ')',
-        '',
-        '**作者：** ' + (authorsRaw || 'Unknown'),
-        ''
-    ];
-    const analysis = [];
-    if (data.question) analysis.push('**研究问题：** ' + data.question);
-    if (methodParts.body) analysis.push('**研究方法：** ' + methodParts.body);
-    if (data.result) analysis.push('**研究结果：** ' + data.result);
-    if (data.caveat) analysis.push('**潜在不足与延伸方向：** ' + data.caveat);
-    if (analysis.length) lines.push(analysis.join('\\n'));
-    if (noteText) lines.push('', '---', '', '**个人备注：** ' + noteText);
-    return lines.join('\\n') + '\\n';
-}}
-
-function fallbackCopyText(value) {{
-    const area = document.createElement('textarea');
-    area.value = value;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.left = '-9999px';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    if (!ok) throw new Error('copy command failed');
-}}
-
-function copyText(value, btn) {{
-    const done = function() {{
-        const old = btn.innerHTML;
-        setButtonIcon(btn, 'check');
-        if (typeof window !== 'undefined' && window.ArxivUI) {{
-            window.ArxivUI.toast('Copied Markdown', {{ kind: 'success' }});
-        }}
-        setTimeout(function() {{ btn.innerHTML = old; }}, 1500);
-    }};
-    if (navigator.clipboard && window.isSecureContext) {{
-        navigator.clipboard.writeText(value).then(done).catch(function() {{
-            fallbackCopyText(value);
-            done();
-        }});
-    }} else {{
-        fallbackCopyText(value);
-        done();
-    }}
+    return buildObsidianMarkdownFromData(data, note);
 }}
 
 function toggleStarred(data) {{
     writeState(data, 'starred', '');
+    prunePaperSnapshotIfUnused(data);
     render();
 }}
 
@@ -1575,6 +1699,7 @@ function toggleObsidian(data, btn) {{
         writeState(data, 'obsidian', '');
         writeState(data, 'crafted', '');
         if (id) localStorage.setItem(UNMARKED_PREFIX + id, '1');
+        prunePaperSnapshotIfUnused(data);
         render();
         if (typeof window !== 'undefined' && window.ArxivUI) {{
             window.ArxivUI.toast('Removed Obsidian mark', {{ kind: 'info' }});
@@ -1719,7 +1844,13 @@ function initStarredTools(rows) {{
                 chip.className = 'topic-chip' + (activeStarredTopic === spec.slug ? ' is-active' : '');
                 chip.dataset.topic = spec.slug;
                 chip.title = spec.label;
-                chip.innerHTML = '<span>' + spec.short + '</span><span class="chip-count">' + cnt + '</span>';
+                const labelSpan = document.createElement('span');
+                labelSpan.textContent = spec.short;
+                const countSpan = document.createElement('span');
+                countSpan.className = 'chip-count';
+                countSpan.textContent = String(cnt);
+                chip.appendChild(labelSpan);
+                chip.appendChild(countSpan);
                 chip.addEventListener('click', function() {{
                     activeStarredTopic = activeStarredTopic === spec.slug ? 'all' : spec.slug;
                     syncTopicChipUi();
@@ -1801,16 +1932,25 @@ function reportLinkHref(data) {{
     }} else if (!href && data.reportDate) {{
         href = '/r/' + data.reportDate + (data.number ? '#p' + data.number : '');
     }}
-    return href;
+    return isSafeHref(href) ? href : '';
 }}
 
-function render(kind) {{
+function render() {{
     const list = document.getElementById('list');
     const meta = document.getElementById('meta');
     const rows = stateEntries('starred');
     list.innerHTML = '';
-    meta.textContent = rows.length + ' starred papers';
+    meta.textContent = rows.length + (rows.length === 1 ? ' starred paper' : ' starred papers');
     if (!rows.length) {{
+        const emptyBox = document.createElement('div');
+        emptyBox.className = 'empty-state';
+        const heading = document.createElement('strong');
+        heading.textContent = 'No starred papers yet';
+        const hint = document.createElement('p');
+        hint.textContent = 'Click the star icon on any paper card in daily reports or search results to save it here.';
+        emptyBox.appendChild(heading);
+        emptyBox.appendChild(hint);
+        list.appendChild(emptyBox);
         initStarredTools(rows);
         return;
     }}
@@ -1836,7 +1976,7 @@ function render(kind) {{
         obsidianBtn.className = 'paper-action-btn obsidian-save-btn' + (data.obsidian ? ' is-active' : '');
         obsidianBtn.title = data.obsidian ? 'Remove Obsidian mark' : 'Save to Obsidian';
         obsidianBtn.setAttribute('aria-label', obsidianBtn.title);
-        setButtonIcon(obsidianBtn, 'bookmark');
+        setButtonIcon(obsidianBtn, data.obsidian ? 'bookmark-filled' : 'bookmark');
         obsidianBtn.addEventListener('click', function() {{ toggleObsidian(data, obsidianBtn); }});
         if (typeof window !== 'undefined' && window.__ARXIV_CAN_WRITE__ === false) {{
             obsidianBtn.style.display = 'none';
@@ -1869,10 +2009,6 @@ function render(kind) {{
                     : '/similar/' + encodeURIComponent(bare);
             }}
         }});
-
-        if (window.__ARXIV_CAN_WRITE__ === false) {{
-            obsidianBtn.style.display = 'none';
-        }}
 
         actions.appendChild(starBtn);
         actions.appendChild(obsidianBtn);
@@ -1929,12 +2065,7 @@ function render(kind) {{
         const normStatus = hasMetaStatus
             ? String(statusMeta.status_label || '')
             : normalizeStatusLabel(data.statusLabel);
-        const showStatus = hasMetaStatus
-            ? Boolean(normStatus && effStatus !== 'submitted')
-            : (
-                data.statusVisible === true
-                || (data.statusVisible === undefined && normStatus && normStatus !== 'Submitted')
-            );
+        const showStatus = Boolean(normStatus && normStatus !== 'Submitted');
         if (showStatus) {{
             const status = document.createElement('span');
             status.className = 'status-tag status-' + effStatus;
@@ -1978,6 +2109,9 @@ function render(kind) {{
         }} else if (data.caveatEn) {{
             item.appendChild(enPairField('Limitations & Next Steps', data.caveatEn, '', false));
         }}
+        if (!data.question && !data.questionEn && !data.method && !data.methodEn && !data.result && !data.resultEn && data.summary) {{
+            item.appendChild(field('摘要：', data.summary, 'Abstract'));
+        }}
         const topics = rowTopics(data);
         const objects = rowObjects(data);
         const cite = rowCitation(data);
@@ -2013,12 +2147,13 @@ function render(kind) {{
                 scix.href = cite.scixUrl;
                 scix.target = '_blank';
                 scix.rel = 'noopener noreferrer';
+                const timesWord = cite.citationCount === 1 ? 'time' : 'times';
                 scix.title = cite.citationCount > 0
-                    ? 'Cited ' + cite.citationCount + ' times (' + cite.source + ') · Open in NASA SciX'
-                    : 'Open in NASA SciX / ADS';
+                    ? 'Cited ' + cite.citationCount + ' ' + timesWord + ' (' + cite.source + ') \u00b7 Open in ' + cite.providerName
+                    : 'Open in ' + cite.providerName;
                 if (cite.citationCount > 0) {{
                     const lbl = document.createElement('span');
-                    lbl.textContent = 'SciX';
+                    lbl.textContent = cite.badgeLabel;
                     const sep = document.createElement('span');
                     sep.className = 'ui-sep';
                     sep.setAttribute('aria-hidden', 'true');
@@ -2028,7 +2163,7 @@ function render(kind) {{
                     scix.appendChild(sep);
                     scix.appendChild(num);
                 }} else {{
-                    scix.textContent = 'SciX';
+                    scix.textContent = cite.badgeLabel;
                 }}
                 tagsDiv.appendChild(scix);
             }}
@@ -2055,6 +2190,7 @@ if (typeof document !== 'undefined' && document.documentElement) {{
     initFrameShortcuts();
     if (typeof window !== 'undefined' && window.addEventListener) {{
         window.addEventListener('message', function(e) {{
+            if (!isTrustedMessageOrigin(e)) return;
             const msg = e && e.data;
             if (!msg) return;
             if (msg.type === 'arxiv-lang-change') {{
@@ -2062,14 +2198,7 @@ if (typeof document !== 'undefined' && document.documentElement) {{
                 return;
             }}
             if (msg.type !== 'arxiv-theme-change') return;
-            const meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
-            if (msg.theme === 'light' || msg.theme === 'dark') {{
-                document.documentElement.setAttribute('data-theme', msg.theme);
-                if (meta) meta.setAttribute('content', msg.theme);
-            }} else {{
-                document.documentElement.removeAttribute('data-theme');
-                if (meta) meta.setAttribute('content', 'light dark');
-            }}
+            applyReportTheme(msg.theme === 'light' || msg.theme === 'dark' ? msg.theme : '', false);
         }});
     }}
     if (document.addEventListener) {{
@@ -2081,8 +2210,26 @@ render();
 </body>
 </html>"""
 
-    target_dir = reports_dir or REPORTS_DIR
-    filename = os.path.join(target_dir, STARRED_REPORT)
+    return html
+
+
+def write_starred_html(
+    provider: str,
+    *,
+    reports_dir: str | None = None,
+) -> str:
+    """Write the standalone ``localStorage``-backed starred paper list to disk.
+
+    Args:
+        provider: Generation provenance tag embedded as an HTML comment.
+        reports_dir: Optional target directory; defaults to ``config.REPORTS_DIR``.
+
+    Returns:
+        Path to the written ``starred.html`` file.
+    """
+    html = render_starred_html(provider)
+    target_dir = reports_dir or config.REPORTS_DIR
+    filename = os.path.join(target_dir, config.STARRED_REPORT)
     atomic_write_text(filename, html, encoding='utf-8-sig')
     return filename
 
@@ -2091,7 +2238,8 @@ def _resolve_existing_db_path(
     db_path: str | None,
     reports_dir: str | None = None,
 ) -> str | None:
-    candidate = resolve_db_path(reports_dir or REPORTS_DIR, db_path)
+    """Return an existing SQLite corpus path for ``reports_dir``, or ``None``."""
+    candidate = resolve_db_path(reports_dir or config.REPORTS_DIR, db_path)
     return candidate if os.path.exists(candidate) else None
 
 
@@ -2101,16 +2249,24 @@ def _decorate_fragment_cards(
     *,
     reports_dir: str | None = None,
 ) -> str:
-    """Attach topic attributes and clickable topic, object, and SciX badges onto cards."""
+    """Attach topic attributes and clickable topic, object, and citation badges onto cards."""
     clean = _normalize_external_links(strip_paper_tags(fragment_html))
     parsed = parse_fragment(clean)
     spans = iter_paper_item_spans(clean)
     if not spans:
         return clean
 
+    topic_by_slug = topics.get_topic_by_slug()
+    citation_mode = config.get_citation_mode()
+    citations_enabled = citation_mode != 'off'
+    objects_enabled = config.is_astro_objects_enabled()
     resolved_db = _resolve_existing_db_path(db_path, reports_dir=reports_dir)
     pids = [item.get('pid', '') for item in parsed['items'].values() if item.get('pid')]
-    cite_map = get_citation_map(pids, db_path=resolved_db) if resolved_db and pids else {}
+    cite_map = (
+        get_citation_map(pids, db_path=resolved_db)
+        if resolved_db and pids and citations_enabled
+        else {}
+    )
     status_map = get_status_map(pids, db_path=resolved_db) if resolved_db and pids else {}
 
     out: list[str] = []
@@ -2134,17 +2290,22 @@ def _decorate_fragment_cards(
                 item.get('status') or 'submitted',
                 normalize_status_label(item.get('status_label') or ''),
             )
-        obj_text = '\n'.join(
-            part
-            for part in (
-                item.get('title_en', ''),
-                item.get('title_zh', ''),
-                item.get('question_zh', ''),
-                item.get('result_zh', ''),
+        if objects_enabled:
+            obj_text = '\n'.join(
+                part
+                for part in (
+                    item.get('title_en', ''),
+                    item.get('title_zh', ''),
+                    item.get('question_zh', ''),
+                    item.get('question_en', ''),
+                    item.get('result_zh', ''),
+                    item.get('result_en', ''),
+                )
+                if part
             )
-            if part
-        )
-        objs = extract_objects(obj_text)
+            objs = extract_objects(obj_text)
+        else:
+            objs = []
         if slugs:
             attr = f' data-topics="{_html_escape(",".join(slugs))}"'
             gt_pos = card.find('>')
@@ -2152,7 +2313,6 @@ def _decorate_fragment_cards(
                 card = card[:gt_pos] + attr + card[gt_pos:]
 
         badges: list[str] = []
-        topic_by_slug = topics.get_topic_by_slug()
         for slug in slugs:
             spec = topic_by_slug.get(slug)
             if spec:
@@ -2166,24 +2326,35 @@ def _decorate_fragment_cards(
                 f'<a class="obj-tag" href="{href}" target="_top" data-obj="{_html_escape(obj)}" '
                 f'title="Search {_html_escape(obj)} across corpus">{_html_escape(obj)}</a>'
             )
-        if pid:
+        if pid and citations_enabled:
             cinfo = cite_map.get(pid)
-            citations_enabled = config.get_citation_mode() != 'off'
-            if cinfo or citations_enabled:
-                c_url = cinfo['scix_url'] if cinfo else build_scix_abs_url(pid, '')
-                c_count = cinfo['citation_count'] if cinfo else 0
-                c_src = (cinfo['source'] if cinfo else 'scix').upper()
-                if c_count > 0:
-                    badges.append(
-                        f'<a class="scix-tag is-cited" href="{_html_escape(c_url)}" target="_blank" '
-                        f'rel="noopener noreferrer" title="Cited {c_count} times ({c_src}) | Open in NASA SciX">'
-                        f'<span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>{c_count}</span></a>'
-                    )
-                else:
-                    badges.append(
-                        f'<a class="scix-tag" href="{_html_escape(c_url)}" target="_blank" '
-                        f'rel="noopener noreferrer" title="Open in NASA SciX / ADS">SciX</a>'
-                    )
+            default_src = 'inspire' if citation_mode == 'inspire' else 'scix'
+            raw_src = str(cinfo['source'] if cinfo else default_src).strip().lower()
+            is_inspire = raw_src == 'inspire'
+            c_url = (
+                cinfo['scix_url']
+                if cinfo and cinfo.get('scix_url')
+                else build_citation_url(pid, '', source=raw_src)
+            )
+            c_count = int(cinfo['citation_count']) if cinfo else 0
+            badge_label = 'INSPIRE' if is_inspire else 'SciX'
+            provider_name = 'INSPIRE-HEP' if is_inspire else 'NASA SciX'
+            src_code = 'INSPIRE' if is_inspire else 'SCIX'
+            if c_count > 0:
+                times_word = 'time' if c_count == 1 else 'times'
+                badges.append(
+                    f'<a class="scix-tag is-cited" href="{_html_escape(c_url)}" target="_blank" '
+                    f'rel="noopener noreferrer" data-cite-source="{_html_escape(raw_src)}" '
+                    f'title="Cited {c_count} {times_word} ({src_code}) \u00b7 Open in {provider_name}">'
+                    f'<span>{badge_label}</span><span class="ui-sep" aria-hidden="true"></span>'
+                    f'<span>{c_count}</span></a>'
+                )
+            else:
+                badges.append(
+                    f'<a class="scix-tag" href="{_html_escape(c_url)}" target="_blank" '
+                    f'rel="noopener noreferrer" data-cite-source="{_html_escape(raw_src)}" '
+                    f'title="Open in {provider_name}">{badge_label}</a>'
+                )
 
         if badges and card.endswith('</div>'):
             tags_div = f'<div class="paper-tags">{"".join(badges)}</div>\n</div>'
@@ -2228,8 +2399,16 @@ def render_report_html(
             for topic in topics.get_topics()
         ]
     )
+    safe_site_title = _html_escape(config.SITE_TITLE)
+    safe_date_html = _html_escape(date_str)
+    safe_provider_html = _html_escape(provider)
+    report_date_json = safe_inline_json(date_str)
+    paper_count_label = f'{paper_count} {"paper" if paper_count == 1 else "papers"}'
+    head_init_script = _render_head_init_script()
+    theme_tokens_css = _render_theme_tokens_css()
+    shared_card_js = _render_shared_card_js()
     extra_chip_css = render_topic_chip_css()
-    report_date_label = _format_report_date_label(date_str)
+    report_date_label = _html_escape(_format_report_date_label(date_str))
     report_bilingual_css = _render_bilingual_report_css(include_highlights=True)
     report_lang_btn_html = _render_lang_toggle_button_html()
     report_theme_btn_html = _render_theme_toggle_button_html()
@@ -2247,144 +2426,18 @@ def render_report_html(
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light dark">
-<title>arXiv Lens · {date_str}</title>
+<title>{safe_site_title} \u00b7 {safe_date_html}</title>
+{head_init_script}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="{GOOGLE_FONTS_HREF}">
 <style>
-:root {{
-    color-scheme: light dark;
-    --bg: #f5f5f7;
-    --surface: #ffffff;
-    --surface-alt: #f0f1f4;
-    --text: #22262e;
-    --text-bright: #111318;
-    --text-muted: #525965;
-    --text-dim: #606874;
-    --title-en: #333c4a;
-    --primary: #1858a8;
-    --primary-soft: rgba(24, 88, 168, 0.09);
-    --accent: #166534;
-    --accent-soft: #e7f6ec;
-    --danger: #dc2626;
-    --highlight: #92400e;
-    --highlight-bg: #fbf9f3;
-    --highlight-pill: rgba(217, 119, 6, 0.13);
-    --highlight-border: rgba(180, 83, 9, 0.22);
-    --status-published-bg: rgba(22, 101, 52, 0.10);
-    --status-published-fg: #166534;
-    --status-accepted-bg: rgba(24, 88, 168, 0.10);
-    --status-accepted-fg: #1858a8;
-    --status-submitted-bg: var(--surface-alt);
-    --status-submitted-fg: #525965;
-    --obsidian-bg: #f4f0ff;
-    --obsidian-fg: #6d28d9;
-    --obsidian-border: #d7c7fd;
-    --border: rgba(15, 23, 42, 0.08);
-    --border-strong: rgba(15, 23, 42, 0.15);
-    --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.03);
-    --card-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.055);
-    --link: #1858a8;
-    --scrollbar-thumb: #7b8391;
-    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-    --dur-press: 140ms;
-    --dur-popover: 170ms;
-    --dur-popover-out: 120ms;
-    --shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
-    --report-header-muted: #525965;
-    --report-header-pill-bg: #f0f1f4;
-    --report-header-pill-text: #525965;
-    --report-header-pill-strong: #111318;
-}}
-:root[data-theme="light"] {{
-    color-scheme: light;
-}}
-:root[data-theme="dark"] {{
-    color-scheme: dark;
-    --bg: #0b0d11;
-    --surface: #14171f;
-    --surface-alt: #1c202b;
-    --text: #dde2ea;
-    --text-bright: #f4f6fa;
-    --text-muted: #9aa4b4;
-    --text-dim: #8893a5;
-    --title-en: #cbd4e1;
-    --primary: #68a6f8;
-    --primary-soft: rgba(104, 166, 248, 0.14);
-    --accent: #6ee7a3;
-    --accent-soft: rgba(110, 231, 163, 0.14);
-    --danger: #f87171;
-    --highlight: #fbbf24;
-    --highlight-bg: rgba(251, 191, 36, 0.06);
-    --highlight-pill: rgba(251, 191, 36, 0.16);
-    --highlight-border: rgba(251, 191, 36, 0.28);
-    --status-published-bg: rgba(110, 231, 163, 0.15);
-    --status-published-fg: #6ee7a3;
-    --status-accepted-bg: rgba(104, 166, 248, 0.16);
-    --status-accepted-fg: #68a6f8;
-    --status-submitted-bg: rgba(140, 150, 165, 0.16);
-    --status-submitted-fg: #a1a8b0;
-    --obsidian-bg: rgba(139, 92, 246, 0.16);
-    --obsidian-fg: #c4b5fd;
-    --obsidian-border: rgba(196, 181, 253, 0.35);
-    --border: rgba(255, 255, 255, 0.08);
-    --border-strong: rgba(255, 255, 255, 0.16);
-    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
-    --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
-    --link: #79b8ff;
-    --scrollbar-thumb: #6f798a;
-    --shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
-    --report-header-muted: #9aa4b4;
-    --report-header-pill-bg: #1c202b;
-    --report-header-pill-text: #9aa4b4;
-    --report-header-pill-strong: #f4f6fa;
-}}
-@media (prefers-color-scheme: dark) {{
-    :root:not([data-theme="light"]) {{
-        color-scheme: dark;
-        --bg: #0b0d11;
-        --surface: #14171f;
-        --surface-alt: #1c202b;
-        --text: #dde2ea;
-        --text-bright: #f4f6fa;
-        --text-muted: #9aa4b4;
-        --text-dim: #8893a5;
-        --title-en: #cbd4e1;
-        --primary: #68a6f8;
-        --primary-soft: rgba(104, 166, 248, 0.14);
-        --accent: #6ee7a3;
-        --accent-soft: rgba(110, 231, 163, 0.14);
-        --danger: #f87171;
-        --highlight: #fbbf24;
-        --highlight-bg: rgba(251, 191, 36, 0.06);
-        --highlight-pill: rgba(251, 191, 36, 0.16);
-        --highlight-border: rgba(251, 191, 36, 0.28);
-        --status-published-bg: rgba(110, 231, 163, 0.15);
-        --status-published-fg: #6ee7a3;
-        --status-accepted-bg: rgba(104, 166, 248, 0.16);
-        --status-accepted-fg: #68a6f8;
-        --status-submitted-bg: rgba(140, 150, 165, 0.16);
-        --status-submitted-fg: #a1a8b0;
-        --obsidian-bg: rgba(139, 92, 246, 0.16);
-        --obsidian-fg: #c4b5fd;
-        --obsidian-border: rgba(196, 181, 253, 0.35);
-        --border: rgba(255, 255, 255, 0.08);
-        --border-strong: rgba(255, 255, 255, 0.16);
-        --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
-        --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
-        --link: #79b8ff;
-        --scrollbar-thumb: #6f798a;
-        --shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
-        --report-header-muted: #9aa4b4;
-        --report-header-pill-bg: #1c202b;
-        --report-header-pill-text: #9aa4b4;
-        --report-header-pill-strong: #f4f6fa;
-    }}
-}}
+{theme_tokens_css}
 * {{ box-sizing: border-box; }}
 html {{ overflow-y: scroll; scrollbar-gutter: stable; margin: 0; padding: 0; }}
-body {{ margin: 0; padding: 0; }}
 body {{
+    margin: 0;
+    padding: 0;
     font-family: {FONT_SANS};
     background: var(--bg);
     color: var(--text);
@@ -2406,7 +2459,7 @@ html:not(.in-frame) .paper-item {{ scroll-margin-top: 24px; }}
 @media print {{ .report-tools {{ display: none; }} }}
 a {{ color: var(--link); text-decoration: none; }}
 a:hover {{ text-decoration: underline; }}
-code, .entry-id {{
+code {{
     font-family: {FONT_MONO};
     font-size: 0.9em;
 }}
@@ -2592,8 +2645,6 @@ code, .entry-id {{
     border-color: var(--border-strong);
     color: var(--text-bright);
 }}
-.tool-link {{ text-decoration: none; }}
-.tool-link:hover {{ text-decoration: none; }}
 .tool-btn:hover {{
     background: var(--primary-soft);
     border-color: var(--primary);
@@ -2736,39 +2787,7 @@ code, .entry-id {{
     color: #ffffff;
     text-decoration: none;
 }}
-.index-box {{
-    display: none !important;
-    background: var(--surface-alt);
-    border: 1px solid var(--border);
-    padding: 16px 20px;
-    border-radius: 12px;
-    margin: 22px 0;
-}}
-.index-box p {{ margin: 8px 0; }}
-.index-fold summary {{
-    cursor: pointer;
-    font-size: 0.88em;
-    font-weight: 700;
-    color: var(--text);
-    list-style-position: inside;
-    user-select: none;
-}}
-.index-fold[open] summary {{ margin-bottom: 10px; }}
-.index-box a {{
-    display: inline-block;
-    background: var(--primary-soft);
-    color: var(--primary);
-    padding: 1px 9px;
-    margin: 2px 1px;
-    border-radius: 5px;
-    font-size: 0.88em;
-    transition: background 0.15s, color 0.15s;
-}}
-.index-box a:hover {{
-    background: var(--primary);
-    color: #ffffff;
-    text-decoration: none;
-}}
+.index-box {{ display: none !important; }}
 .paper-item {{
     background: var(--surface);
     border: 1px solid var(--border);
@@ -3026,7 +3045,7 @@ strong {{ color: var(--text); font-weight: 600; }}
 </head>
 <body>
 <div class="container">
-    <header class="report-header" data-provider="{provider}">
+    <header class="report-header" data-provider="{safe_provider_html}">
         <div class="page-heading">
             <span class="page-head-icon" aria-hidden="true">
                 <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4.2" width="14" height="12.8" rx="2.2" stroke="currentColor" stroke-width="1.5" /><path d="M3 8.2h14M6.8 2.5v2.8M13.2 2.5v2.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
@@ -3038,7 +3057,7 @@ strong {{ color: var(--text); font-weight: 600; }}
             </div>
         </div>
         <div class="header-right">
-            <p class="meta" title="{date_str} · Generated by {provider}">{paper_count} papers</p>
+            <p class="meta" title="{safe_date_html} \u00b7 Generated by {safe_provider_html}">{paper_count_label}</p>
             {report_lang_btn_html}
             {report_theme_btn_html}
         </div>
@@ -3047,7 +3066,7 @@ strong {{ color: var(--text); font-weight: 600; }}
         <div class="tool-row">
             <input id="report-search" type="search" placeholder="Search title, author, method, result..." autocomplete="off" />
             <select id="status-filter" aria-label="Filter by status">
-                <option value="all">All status</option>
+                <option value="all">All statuses</option>
                 <option value="accepted">Accepted</option>
                 <option value="published">Published</option>
                 <option value="submitted">Submitted</option>
@@ -3065,6 +3084,7 @@ strong {{ color: var(--text); font-weight: 600; }}
     {decorated_body}
 </div>
 <script>
+{shared_card_js}
 function focusPaperHash(raw) {{
     const id = String(raw || '').replace(/^#/, '');
     if (!/^p\\d+$/.test(id) || typeof document === 'undefined') return;
@@ -3102,6 +3122,7 @@ if (typeof document !== 'undefined' && document.documentElement) {{
     initFrameShortcuts();
     if (typeof window !== 'undefined' && window.addEventListener) {{
         window.addEventListener('message', function(e) {{
+            if (!isTrustedMessageOrigin(e)) return;
             const msg = e && e.data;
             if (!msg) return;
             if (msg.type === 'arxiv-scroll-target') {{
@@ -3113,14 +3134,7 @@ if (typeof document !== 'undefined' && document.documentElement) {{
                 return;
             }}
             if (msg.type !== 'arxiv-theme-change') return;
-            const meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
-            if (msg.theme === 'light' || msg.theme === 'dark') {{
-                document.documentElement.setAttribute('data-theme', msg.theme);
-                if (meta) meta.setAttribute('content', msg.theme);
-            }} else {{
-                document.documentElement.removeAttribute('data-theme');
-                if (meta) meta.setAttribute('content', 'light dark');
-            }}
+            applyReportTheme(msg.theme === 'light' || msg.theme === 'dark' ? msg.theme : '', false);
         }});
         window.addEventListener('hashchange', function() {{
             if (window.location && window.location.hash) {{
@@ -3143,13 +3157,9 @@ document.addEventListener('click', function(e) {{
 }});
 </script>
 <script>
-const REPORT_DATE = '{date_str}';
+const REPORT_DATE = {report_date_json};
 const TOPIC_CATALOG = {topic_catalog_json};
 const UNMARKED_PREFIX = 'arxiv-report-obsidian-unmarked:';
-
-function normalizeText(text) {{
-    return (text || '').toLowerCase().replace(/\\s+/g, ' ').trim();
-}}
 
 function paperField(item, label) {{
     const paras = item.querySelectorAll('p');
@@ -3177,22 +3187,6 @@ function paperFieldAny(item, labels) {{
         if (val) return val;
     }}
     return '';
-}}
-
-function normalizeStatusLabel(label) {{
-    const s = String(label || '').trim();
-    if (!s) return '';
-    if (s.includes('Published') || s.includes('Accepted') || s.includes('Submitted')) return s;
-    const mPub = s.match(/^(.+?)\\s*已发表$/);
-    if (mPub) return 'Published (' + mPub[1].trim() + ')';
-    const mAcc = s.match(/^(.+?)\\s*已接收$/);
-    if (mAcc) return 'Accepted (' + mAcc[1].trim() + ')';
-    const mSub = s.match(/^(.+?)\\s*已投稿$/);
-    if (mSub) return 'Submitted (' + mSub[1].trim() + ')';
-    if (s === '已发表') return 'Published';
-    if (s === '已接收') return 'Accepted';
-    if (s === '已投稿') return 'Submitted';
-    return s;
 }}
 
 function paperNumber(item) {{
@@ -3249,11 +3243,13 @@ function paperCitation(item) {{
     const el = item && item.querySelector ? item.querySelector('.scix-tag') : null;
     if (!el) return {{scixUrl: '', citationCount: 0, citeSource: 'scix'}};
     const txt = String(el.textContent || '');
-    const m = txt.match(/SciX\\s*(?:[·|]\\s*)?(\\d+)/i);
+    const m = txt.match(/(?:SciX|INSPIRE)\\s*(?:[\\u00b7|]\\s*)?(\\d+)/i);
+    const srcAttr = el.getAttribute ? (el.getAttribute('data-cite-source') || '') : '';
+    const citeSource = srcAttr || (/inspire/i.test(txt) ? 'inspire' : 'scix');
     return {{
-        scixUrl: String(el.href || el.getAttribute && el.getAttribute('href') || '').trim(),
+        scixUrl: String(el.href || (el.getAttribute && el.getAttribute('href')) || '').trim(),
         citationCount: m ? parseInt(m[1], 10) : 0,
-        citeSource: 'scix'
+        citeSource: citeSource
     }};
 }}
 
@@ -3279,6 +3275,7 @@ function buildPaperData(item) {{
             'Limitations and Next Steps:',
             'Limitations and Next Steps'
         ]),
+        summary: paperFieldAny(item, ['摘要：', 'Abstract:', 'Abstract']),
         status: paperStatus(item),
         reportDate: REPORT_DATE
     }};
@@ -3316,12 +3313,28 @@ function paperSnapshot(item) {{
     }});
 }}
 
+function hasActivePaperState(item) {{
+    return readPaperState(item, 'starred') === '1'
+        || readPaperState(item, 'obsidian') === '1'
+        || readPaperState(item, 'crafted') === '1';
+}}
+
 function writePaperSnapshot(item) {{
     try {{
         localStorage.setItem(paperStateBase(item) + ':paper', JSON.stringify(paperSnapshot(item)));
     }} catch (_err) {{
-        // Browsers may block localStorage in some embedded contexts.
+        // browsers may block localStorage in some embedded contexts
     }}
+}}
+
+function syncPaperSnapshot(item) {{
+    if (hasActivePaperState(item)) {{
+        writePaperSnapshot(item);
+        return;
+    }}
+    try {{
+        localStorage.removeItem(paperStateBase(item) + ':paper');
+    }} catch (_err) {{}}
 }}
 
 function readPaperState(item, kind) {{
@@ -3340,27 +3353,11 @@ function writePaperState(item, kind, value) {{
             localStorage.removeItem(paperStateKey(item, kind));
         }}
     }} catch (_err) {{
-        // Browsers may block localStorage in some embedded contexts.
+        // browsers may block localStorage in some embedded contexts
     }}
 }}
 
-function iconSvg(name) {{
-    const icons = {{
-        star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>',
-        'star-filled': '<svg class="is-filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>',
-        bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v15l-6-3.3-6 3.3v-15a1 1 0 0 1 1-1z"/></svg>',
-        copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>',
-        check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>',
-        similar: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>'
-    }};
-    return icons[name] || '';
-}}
-
 {report_overlay_js}
-
-function setButtonIcon(btn, name) {{
-    btn.innerHTML = iconSvg(name);
-}}
 
 function readRawStorage(key) {{
     try {{
@@ -3407,6 +3404,7 @@ function syncPaperState(item) {{
     }}
     const obsidianBtn = item.querySelector('.obsidian-save-btn');
     if (obsidianBtn) {{
+        setButtonIcon(obsidianBtn, isObsidian ? 'bookmark-filled' : 'bookmark');
         obsidianBtn.classList.toggle('is-active', isObsidian);
         obsidianBtn.title = isObsidian ? 'Remove Obsidian mark' : 'Save to Obsidian';
         obsidianBtn.setAttribute('aria-label', obsidianBtn.title);
@@ -3422,82 +3420,8 @@ function notifyPaperStateChanged() {{
     document.dispatchEvent(new CustomEvent('paper-state-change'));
 }}
 
-function extractMethodParts(method, methodTag) {{
-    const rawMethod = String(method || '').trim();
-    const rawTag = String(methodTag || '').trim().replace(/^\\[|\\]$/g, '').trim();
-    const m = rawMethod.match(/^\\s*\\[([A-Za-z][A-Za-z0-9_-]*)\\]\\s*/);
-    if (m) {{
-        const extracted = m[1];
-        let rest = rawMethod.slice(m[0].length).trim();
-        const dup = rest.match(/^\\s*\\[([A-Za-z][A-Za-z0-9_-]*)\\]\\s*/);
-        if (dup && dup[1].toLowerCase() === extracted.toLowerCase()) {{
-            rest = rest.slice(dup[0].length).trim();
-        }}
-        const finalTag = rawTag || extracted;
-        return {{tag: finalTag, body: rest ? '[' + finalTag + '] ' + rest : '[' + finalTag + ']'}};
-    }}
-    if (rawTag && rawMethod) return {{tag: rawTag, body: '[' + rawTag + '] ' + rawMethod}};
-    return {{tag: rawTag, body: rawMethod}};
-}}
-
 function buildObsidianMarkdown(item, note) {{
-    const data = buildPaperData(item);
-    const arxivId = String(data.arxivId || '').trim();
-    const url = String(data.url || '').trim();
-    const titleEn = String(data.titleEn || '').trim() || 'Unknown';
-    const authorsRaw = String(data.authors || '').trim();
-    const methodParts = extractMethodParts(data.method, data.methodTag);
-    const noteText = String(note || '').trim();
-
-    const lines = [
-        titleEn,
-        '',
-        '[arXiv:' + (arxivId || 'Unknown') + '](' + url + ')',
-        '',
-        '**作者：** ' + (authorsRaw || 'Unknown'),
-        ''
-    ];
-    const analysis = [];
-    if (data.question) analysis.push('**研究问题：** ' + data.question);
-    if (methodParts.body) analysis.push('**研究方法：** ' + methodParts.body);
-    if (data.result) analysis.push('**研究结果：** ' + data.result);
-    if (data.caveat) analysis.push('**潜在不足与延伸方向：** ' + data.caveat);
-    if (analysis.length) lines.push(analysis.join('\\n'));
-    if (noteText) lines.push('', '---', '', '**个人备注：** ' + noteText);
-    return lines.join('\\n') + '\\n';
-}}
-
-function fallbackCopyText(text) {{
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.left = '-9999px';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    if (!ok) throw new Error('copy command failed');
-}}
-
-function copyText(text, btn) {{
-    const done = function() {{
-        const old = btn.innerHTML;
-        setButtonIcon(btn, 'check');
-        if (typeof window !== 'undefined' && window.ArxivUI) {{
-            window.ArxivUI.toast('Copied Markdown', {{ kind: 'success' }});
-        }}
-        setTimeout(function() {{ btn.innerHTML = old; }}, 1500);
-    }};
-    if (navigator.clipboard && window.isSecureContext) {{
-        navigator.clipboard.writeText(text).then(done).catch(function() {{
-            fallbackCopyText(text);
-            done();
-        }});
-    }} else {{
-        fallbackCopyText(text);
-        done();
-    }}
+    return buildObsidianMarkdownFromData(buildPaperData(item), note);
 }}
 
 function toggleObsidianSave(item, btn, e) {{
@@ -3508,7 +3432,7 @@ function toggleObsidianSave(item, btn, e) {{
         writePaperState(item, 'obsidian', '');
         writePaperState(item, 'crafted', '');
         if (id) writeRawStorage(UNMARKED_PREFIX + id, '1');
-        writePaperSnapshot(item);
+        syncPaperSnapshot(item);
         syncPaperState(item);
         notifyPaperStateChanged();
         if (typeof window !== 'undefined' && window.ArxivUI) {{
@@ -3593,7 +3517,7 @@ document.querySelectorAll('.paper-item').forEach(function(item) {{
     starBtn.addEventListener('click', function() {{
         const next = readPaperState(item, 'starred') === '1' ? '' : '1';
         writePaperState(item, 'starred', next);
-        writePaperSnapshot(item);
+        syncPaperSnapshot(item);
         syncPaperState(item);
         notifyPaperStateChanged();
     }});
@@ -3644,7 +3568,6 @@ document.querySelectorAll('.paper-item').forEach(function(item) {{
     actions.appendChild(copyMd);
     actions.appendChild(similarBtn);
     h3.appendChild(actions);
-    writePaperSnapshot(item);
     syncPaperState(item);
 }});
 }}
@@ -3714,7 +3637,7 @@ function initReportTools() {{
         rawTopics.forEach(function(slug) {{
             topicCounts[slug] = (topicCounts[slug] || 0) + 1;
         }});
-        writePaperSnapshot(item);
+        if (hasActivePaperState(item)) writePaperSnapshot(item);
         const a = document.createElement('a');
         a.href = '#' + item.id;
         a.dataset.targetId = item.id;
@@ -3756,7 +3679,13 @@ function initReportTools() {{
             chip.className = 'topic-chip';
             chip.dataset.topic = spec.slug;
             chip.title = spec.label;
-            chip.innerHTML = '<span>' + spec.short + '</span><span class="chip-count">' + cnt + '</span>';
+            const labelSpan = document.createElement('span');
+            labelSpan.textContent = spec.short;
+            const countSpan = document.createElement('span');
+            countSpan.className = 'chip-count';
+            countSpan.textContent = String(cnt);
+            chip.appendChild(labelSpan);
+            chip.appendChild(countSpan);
             chip.addEventListener('click', function() {{
                 wantedTopic = wantedTopic === spec.slug ? 'all' : spec.slug;
                 syncTopicChipUi();
@@ -3777,7 +3706,7 @@ function initReportTools() {{
     document.addEventListener('click', function(e) {{
         const objTag = e.target.closest ? e.target.closest('.obj-tag') : null;
         if (objTag && window.__ARXIV_STATIC_SITE__) {{
-            const q = objTag.dataset.obj || objTag.textContent.replace(/^⌖\\s*/, '').trim();
+            const q = objTag.dataset.obj || (objTag.textContent || '').trim();
             if (q) {{
                 e.preventDefault();
                 window.top.location.href = 'index.html#search/' + encodeURIComponent(q);
@@ -3926,7 +3855,7 @@ def save_html(
 ) -> str:
     """Wrap the LLM-generated body in a styled HTML shell and write it to disk.
 
-    Also stores the raw fragment under ``REPORTS_DIR/fragments/<date>.html``,
+    Also stores the raw fragment under ``<reports_dir>/fragments/<date>.html``,
     runs fallback completion for any missing paper cards, writes
     ``starred.html``, and synchronizes the SQLite corpus when real arXiv IDs
     are present.
@@ -3935,39 +3864,41 @@ def save_html(
         papers: Original paper list for completeness checks and corpus syncing.
         report: HTML body fragment produced by ``generate_report``.
         provider: Provider slug shown in the report header.
-        as_of: Reference timestamp for the filename and header date.
+        as_of: Reference timestamp for the filename and header date; defaults
+            to the active arXiv announcement date in US Eastern Time.
 
     Returns:
         The path the file was written to.
     """
-    date_str = (as_of or datetime.datetime.now()).strftime('%Y-%m-%d')
+    if as_of is None:
+        from core.fetcher import resolve_announcement_as_of
+
+        as_of = resolve_announcement_as_of()
+    date_str = as_of.strftime('%Y-%m-%d')
     body_content, fragment_warnings = finalize_fragment(report, papers, normalize_method_tags)
     for warning in fragment_warnings:
-        print(f'⚠️ {warning}')
+        print(f'[WARN] {warning}')
 
-    os.makedirs(REPORTS_DIR, exist_ok=True)
-    save_fragment(date_str, body_content, provider, reports_dir=REPORTS_DIR)
+    target_dir = config.REPORTS_DIR
+    os.makedirs(target_dir, exist_ok=True)
+    save_fragment(date_str, body_content, provider, reports_dir=target_dir)
 
     html_layout = render_report_html(
         date_str=date_str,
         paper_count=len(papers),
         provider=provider,
         body_content=body_content,
-        reports_dir=REPORTS_DIR,
+        reports_dir=target_dir,
     )
-    filename = build_report_path(date_str, REPORTS_DIR)
+    filename = build_report_path(date_str, target_dir)
     atomic_write_text(filename, html_layout, encoding='utf-8-sig')
-    write_starred_html(provider, reports_dir=REPORTS_DIR)
+    write_starred_html(provider, reports_dir=target_dir)
 
     if any(extract_bare_arxiv_id(paper.get('url', '')) for paper in papers):
         try:
             from core import corpus
 
-            custom_db = (
-                os.path.join(REPORTS_DIR, '.data', 'papers.db')
-                if os.path.normpath(REPORTS_DIR) != 'reports'
-                else None
-            )
+            custom_db = resolve_db_path(target_dir)
             corpus.sync_daily_report(date_str, papers, body_content, db_path=custom_db)
         except (sqlite3.Error, OSError) as exc:
             warnings.warn(
@@ -3976,7 +3907,7 @@ def save_html(
                 stacklevel=2,
             )
 
-    print(f'✨ Sync version of daily report (Index + Details) generated: {filename}')
+    print(f'[OK] Daily report generated: {filename}')
     return filename
 
 
@@ -3989,7 +3920,7 @@ def rerender_report(
 
     Args:
         date_str: Target date formatted as ``YYYY-MM-DD``.
-        reports_dir: Root reports directory; defaults to ``REPORTS_DIR``.
+        reports_dir: Root reports directory; defaults to ``config.REPORTS_DIR``.
         db_path: Optional SQLite database path override for citation lookup.
 
     Returns:
@@ -3999,7 +3930,7 @@ def rerender_report(
         FileNotFoundError: If neither fragment nor HTML report exists for ``date_str``.
         ValueError: If parsed card count mismatches the existing report HTML.
     """
-    target_dir = reports_dir or REPORTS_DIR
+    target_dir = reports_dir or config.REPORTS_DIR
     report_path = build_report_path(date_str, target_dir)
     loaded = load_fragment(date_str, target_dir)
     if loaded is None:
@@ -4041,22 +3972,16 @@ def rerender_all_reports(
     """Re-render every existing daily report HTML and ``starred.html`` in place.
 
     Args:
-        reports_dir: Root reports directory; defaults to ``REPORTS_DIR``.
+        reports_dir: Root reports directory; defaults to ``config.REPORTS_DIR``.
         db_path: Optional SQLite corpus path override.
 
     Returns:
         Number of daily report HTML files re-rendered.
     """
-    target_dir = reports_dir or REPORTS_DIR
-    prefix = get_report_filename_prefix()
-    name_re = get_report_filename_re()
-    pattern = os.path.join(target_dir, f'{prefix}*.html')
+    target_dir = reports_dir or config.REPORTS_DIR
     count = 0
-    for path in sorted(glob.glob(pattern)):
-        match = name_re.fullmatch(os.path.basename(path))
-        if not match:
-            continue
-        rerender_report(match.group(1), reports_dir=target_dir, db_path=db_path)
+    for date_str in reversed(list_report_dates(target_dir)):
+        rerender_report(date_str, reports_dir=target_dir, db_path=db_path)
         count += 1
     write_starred_html('local', reports_dir=target_dir)
     return count

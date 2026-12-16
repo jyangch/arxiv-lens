@@ -1,4 +1,12 @@
 <div class="alert alert-info">
-  <h3>No report for {{ date }} yet</h3>
-  <p>Click <strong>+ Generate</strong> in the top bar to create one.</p>
+  {% if date %}
+    <h3>No report for {{ date }} yet</h3>
+  {% else %}
+    <h3>No reports yet</h3>
+  {% endif %}
+  {% if can_write is not defined or can_write %}
+    <p>Click <strong>+ Generate</strong> in the top bar to create one.</p>
+  {% else %}
+    <p>No daily digest is archived for this date yet.</p>
+  {% endif %}
 </div>

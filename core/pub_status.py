@@ -363,60 +363,68 @@ _JOURNAL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r'\bPRL\b'), 'PRL'),
     (
         re.compile(
-            r'\bphysical\s+review\s+research\b|\bphys\.?\s*rev\.?\s*research\b|\bPRR\b',
+            r'\bphysical\s+review\s+research\b|\bphys\.?\s*rev\.?\s*research\b',
             re.IGNORECASE,
         ),
         'PRR',
     ),
+    (re.compile(r'\bPRR\b'), 'PRR'),
     (
         re.compile(
-            r'\bphysical\s+review\s+d\b|\bphys\.?\s*rev\.?\s*d\b|\bPRD\b',
+            r'\bphysical\s+review\s+d\b|\bphys\.?\s*rev\.?\s*d\b',
             re.IGNORECASE,
         ),
         'PRD',
     ),
+    (re.compile(r'\bPRD\b'), 'PRD'),
     (
         re.compile(
-            r'\bphysical\s+review\s+c\b|\bphys\.?\s*rev\.?\s*c\b|\bPRC\b',
+            r'\bphysical\s+review\s+c\b|\bphys\.?\s*rev\.?\s*c\b',
             re.IGNORECASE,
         ),
         'PRC',
     ),
+    (re.compile(r'\bPRC\b'), 'PRC'),
     (
         re.compile(
-            r'\bphysical\s+review\s+b\b|\bphys\.?\s*rev\.?\s*b\b|\bPRB\b',
+            r'\bphysical\s+review\s+b\b|\bphys\.?\s*rev\.?\s*b\b',
             re.IGNORECASE,
         ),
         'PRB',
     ),
+    (re.compile(r'\bPRB\b'), 'PRB'),
     (
         re.compile(
-            r'\bphysical\s+review\s+a\b|\bphys\.?\s*rev\.?\s*a\b|\bPRA\b',
+            r'\bphysical\s+review\s+a\b|\bphys\.?\s*rev\.?\s*a\b',
             re.IGNORECASE,
         ),
         'PRA',
     ),
+    (re.compile(r'\bPRA\b'), 'PRA'),
     (
         re.compile(
-            r'\bphysical\s+review\s+e\b|\bphys\.?\s*rev\.?\s*e\b|\bPRE\b',
+            r'\bphysical\s+review\s+e\b|\bphys\.?\s*rev\.?\s*e\b',
             re.IGNORECASE,
         ),
         'PRE',
     ),
+    (re.compile(r'\bPRE\b'), 'PRE'),
     (
         re.compile(
-            r'\bphysical\s+review\s+x\b|\bphys\.?\s*rev\.?\s*x\b|\bPRX\b',
+            r'\bphysical\s+review\s+x\b|\bphys\.?\s*rev\.?\s*x\b',
             re.IGNORECASE,
         ),
         'PRX',
     ),
+    (re.compile(r'\bPRX\b'), 'PRX'),
     (
         re.compile(
-            r'\breviews\s+of\s+modern\s+physics\b|\brev\.?\s*mod\.?\s*phys\.?(?=\s|$|[,;:\d(])|\bRMP\b',
+            r'\breviews\s+of\s+modern\s+physics\b|\brev\.?\s*mod\.?\s*phys\.?(?=\s|$|[,;:\d(])',
             re.IGNORECASE,
         ),
         'RMP',
     ),
+    (re.compile(r'\bRMP\b'), 'RMP'),
     (
         re.compile(r'\baps\s+open\s+sci\.?', re.IGNORECASE),
         'APS Open Sci.',
@@ -433,9 +441,10 @@ _JOURNAL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         'JHEP',
     ),
     (
-        re.compile(r'\bphysics\s+letters\s+b\b|\bphys\.?\s*lett\.?\s*b\b|\bPLB\b', re.IGNORECASE),
+        re.compile(r'\bphysics\s+letters\s+b\b|\bphys\.?\s*lett\.?\s*b\b', re.IGNORECASE),
         'PLB',
     ),
+    (re.compile(r'\bPLB\b'), 'PLB'),
     (
         re.compile(r'\bnuclear\s+physics\s+b\b|\bnucl\.?\s*phys\.?\s*b\b', re.IGNORECASE),
         'Nucl. Phys. B',
@@ -454,15 +463,17 @@ _JOURNAL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r'\bclassical\s+and\s+quantum\s+gravity\b|\bclass\.?\s*quantum\s+grav\.?|\bCQG\b',
+            r'\bclassical\s+and\s+quantum\s+gravity\b|\bclass\.?\s*quantum\s+grav\.?',
             re.IGNORECASE,
         ),
         'CQG',
     ),
+    (re.compile(r'\bCQG\b'), 'CQG'),
     (
-        re.compile(r'\bgeneral\s+relativity\s+and\s+gravitation\b|\bGRG\b', re.IGNORECASE),
+        re.compile(r'\bgeneral\s+relativity\s+and\s+gravitation\b', re.IGNORECASE),
         'GRG',
     ),
+    (re.compile(r'\bGRG\b'), 'GRG'),
     (
         re.compile(
             r'\b(?:the\s+)?european\s+physical\s+journal\s+c\b|\beur\.?\s*phys\.?\s*j\.?\s*c\b|\bepjc\b',
@@ -495,11 +506,12 @@ _JOURNAL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r'\bjournal\s+of\s+plasma\s+physics\b|\bj\.?\s*plasma\s+phys\.?|\bJPP\b',
+            r'\bjournal\s+of\s+plasma\s+physics\b|\bj\.?\s*plasma\s+phys\.?',
             re.IGNORECASE,
         ),
         'J. Plasma Phys.',
     ),
+    (re.compile(r'\bJPP\b'), 'J. Plasma Phys.'),
     (
         re.compile(r'\bphysics[- ]uspekhi\b|\bphys\.?\s*usp\.?', re.IGNORECASE),
         'Phys. Usp.',
@@ -540,11 +552,62 @@ _JOURNAL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         'ESO Messenger',
     ),
     (
+        re.compile(r'\bproceedings\s+of\s+science\b', re.IGNORECASE),
+        'PoS',
+    ),
+    (
+        re.compile(r'\bPoS\s*\(|\bPoS(?:--|-)[\w-]+|\bPoS\s+[A-Za-z]'),
+        'PoS',
+    ),
+    (
         re.compile(
-            r'\bproceedings\s+of\s+science\b|\bpos\s*\(|\bpos(?:--|-)[\w-]+|\bpos\s+[a-z]',
+            r'\b(?:neurips|nips)\b|\badvances\s+in\s+neural\s+information\s+processing\b',
             re.IGNORECASE,
         ),
-        'PoS',
+        'NeurIPS',
+    ),
+    (
+        re.compile(
+            r'\biclr\b|\binternational\s+conference\s+on\s+learning\s+representations\b',
+            re.IGNORECASE,
+        ),
+        'ICLR',
+    ),
+    (
+        re.compile(
+            r'\bicml\b|\binternational\s+conference\s+on\s+machine\s+learning\b', re.IGNORECASE
+        ),
+        'ICML',
+    ),
+    (
+        re.compile(r'\bcvpr\b|\bcomputer\s+vision\s+and\s+pattern\s+recognition\b', re.IGNORECASE),
+        'CVPR',
+    ),
+    (
+        re.compile(
+            r'\biccv\b|\binternational\s+conference\s+on\s+computer\s+vision\b', re.IGNORECASE
+        ),
+        'ICCV',
+    ),
+    (
+        re.compile(r'\beccv\b|\beuropean\s+conference\s+on\s+computer\s+vision\b', re.IGNORECASE),
+        'ECCV',
+    ),
+    (re.compile(r'\bACL\b'), 'ACL'),
+    (re.compile(r'\bEMNLP\b'), 'EMNLP'),
+    (re.compile(r'\bNAACL\b'), 'NAACL'),
+    (re.compile(r'\bAAAI\b'), 'AAAI'),
+    (re.compile(r'\bIJCAI\b'), 'IJCAI'),
+    (re.compile(r'\bSIGKDD\b|\bKDD\b'), 'KDD'),
+    (
+        re.compile(r'\bJMLR\b|\bjournal\s+of\s+machine\s+learning\s+research\b', re.IGNORECASE),
+        'JMLR',
+    ),
+    (
+        re.compile(
+            r'\bTMLR\b|\btransactions\s+on\s+machine\s+learning\s+research\b', re.IGNORECASE
+        ),
+        'TMLR',
     ),
     (
         re.compile(r'\bproc\.?\s*spie\b|\bspie\b', re.IGNORECASE),
@@ -773,9 +836,9 @@ _BAD_COMMENT_LEAD_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Status-anchored journal clause extraction from arXiv comments.
-# Allows single-word abbreviation periods like "Phys. Rev. D" while stopping at
-# semicolons, newlines, or sentence breaks.
+# status-anchored journal clause extraction from arXiv comments;
+# allows single-word abbreviation periods like "Phys. Rev. D" while stopping at
+# semicolons, newlines, or sentence breaks
 _CLAUSE_BODY = r'([^;\n()\[\]]+?)(?=\.\s+(?:\d|[A-Z][a-z]+\s)|[;\n()\[\]]|$)'
 _STATUS_CLAUSE_RES: dict[str, tuple[re.Pattern[str], ...]] = {
     'published': (
@@ -792,7 +855,7 @@ _STATUS_CLAUSE_RES: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(
             r'\b(?:accepted|approved)(?:\s*\([^)]*\))?'
             r'(?:\s+(?:for\s+publication|to\s+be\s+published))?'
-            rf'\s+(?:in|by|to|for)\s+(?:the\s+)?["\'`\u201c]?{_CLAUSE_BODY}',
+            rf'\s+(?:in|by|to|for|at)\s+(?:the\s+)?["\'`\u201c]?{_CLAUSE_BODY}',
             re.IGNORECASE,
         ),
         re.compile(
@@ -925,7 +988,7 @@ def _clean_fallback_journal(raw: str, *, from_comment: bool = False) -> str:
     if not text:
         return ''
 
-    # Strip leading author citations like "Wang et al. 2026, ...".
+    # strip leading author citations like "Wang et al. 2026, ..."
     if re.search(r'\bet\s+al\.?\b', text, re.IGNORECASE):
         after_etal = re.split(
             r'\bet\s+al\.?,?\s*(?:\(?(?:19|20)\d{2}\)?\s*,?\s*)?', text, maxsplit=1
@@ -940,7 +1003,7 @@ def _clean_fallback_journal(raw: str, *, from_comment: bool = False) -> str:
     if m_tail:
         text = text[: m_tail.start()].strip()
 
-    # Keep only the primary journal name before column/subtitle commas.
+    # keep only the primary journal name before column/subtitle commas
     if ',' in text:
         text = text.split(',', 1)[0].strip()
 
@@ -948,7 +1011,7 @@ def _clean_fallback_journal(raw: str, *, from_comment: bool = False) -> str:
     if not text:
         return ''
 
-    # Re-check canonical registry after trimming boilerplate.
+    # re-check canonical registry after trimming boilerplate
     known = _match_known_journal(text, allow_strict=True)
     if known:
         return known
@@ -968,8 +1031,13 @@ def _clean_fallback_journal(raw: str, *, from_comment: bool = False) -> str:
         low,
     ):
         return ''
-    # Reject single words that are likely city/person names from free comment prose.
-    if from_comment and ' ' not in text and not text.isupper():
+    # reject plain single words (likely city/person names) while allowing mixed-case acronyms like CoRL
+    if (
+        from_comment
+        and ' ' not in text
+        and not text.isupper()
+        and not re.search(r'[A-Z].*[A-Z]', text)
+    ):
         return ''
     return text
 
@@ -1002,8 +1070,8 @@ def _extract_journal_from_comment(comment: str, status_kind: str = '') -> str:
     )
     clauses: list[str] = []
     for pat in clause_patterns:
-        for m in pat.finditer(raw):
-            clause = m.group(1).strip()
+        for match in pat.finditer(raw):
+            clause = match.group(1).strip()
             if not clause:
                 continue
             clauses.append(clause)
@@ -1011,8 +1079,8 @@ def _extract_journal_from_comment(comment: str, status_kind: str = '') -> str:
             if known:
                 return known
 
-    # Scan full comment for unambiguous astronomy/physics journals before falling
-    # back to raw clause cleaning (handles "A&A accepted" or "in (PASJ) ...").
+    # scan full comment for unambiguous known journals before falling
+    # back to raw clause cleaning (handles "A&A accepted" or "in (PASJ) ...")
     known_full = _match_known_journal(raw, allow_strict=False)
     if known_full:
         return known_full

@@ -1,18 +1,21 @@
 """LLM provider clients, individual generators, and the fallback dispatcher."""
 
 from collections.abc import Callable
+import contextlib
 import json
 import math
 import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 
 from core import config
 from core.fragments import merge_chunk_fragments
 from core.prompt import build_prompt
 
+_DEFAULT_CLI_TIMEOUT_SECONDS = 900.0
 DEFAULT_AGY_CLI_PATHS = (
     os.path.join(os.path.expanduser('~'), '.local', 'bin', 'agy'),
     '/opt/homebrew/bin/agy',
@@ -76,7 +79,56 @@ def _split_into_batches(total: int, max_per_chunk: int) -> list[tuple[int, int]]
     return batches
 
 
+def _get_cli_timeout() -> float:
+    """Return the configured subprocess timeout in seconds for CLI LLM backends."""
+    raw = os.getenv('LLM_CLI_TIMEOUT', '').strip()
+    if not raw:
+        return _DEFAULT_CLI_TIMEOUT_SECONDS
+    try:
+        parsed = float(raw)
+    except ValueError:
+        return _DEFAULT_CLI_TIMEOUT_SECONDS
+    return max(10.0, parsed)
+
+
+def _start_stderr_drain(stream) -> tuple[list[str], threading.Thread | None]:
+    """Drain a subprocess stderr pipe on a daemon thread to avoid pipe deadlocks."""
+    chunks: list[str] = []
+    if stream is None:
+        return chunks, None
+
+    def _drain() -> None:
+        try:
+            chunks.append(stream.read())
+        except OSError:
+            pass
+        finally:
+            with contextlib.suppress(OSError):
+                stream.close()
+
+    thread = threading.Thread(target=_drain, daemon=True)
+    thread.start()
+    return chunks, thread
+
+
+def _read_drained_stderr(chunks: list[str], thread: threading.Thread | None) -> str:
+    """Join the stderr drain thread and return the captured stderr string."""
+    if thread is not None:
+        thread.join(timeout=5)
+    return ''.join(chunks)
+
+
+def _terminate_process(proc: subprocess.Popen) -> None:
+    """Terminate a running subprocess and reap it cleanly."""
+    if proc.poll() is None:
+        with contextlib.suppress(OSError):
+            proc.kill()
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        proc.wait(timeout=5)
+
+
 def _generate_with_claude_api(prompt: str) -> str:
+    """Generate text via the official Anthropic Messages API."""
     if not config.CLAUDE_API_KEY:
         raise RuntimeError('Claude API key is missing. Set CLAUDE_API_KEY.')
     import anthropic
@@ -87,14 +139,21 @@ def _generate_with_claude_api(prompt: str) -> str:
         max_tokens=16000,
         messages=[{'role': 'user', 'content': prompt}],
     )
-    text = next((block.text for block in response.content if block.type == 'text'), None)
-    if not text or not text.strip():
+    if getattr(response, 'stop_reason', None) == 'max_tokens':
+        raise RuntimeError('Claude API hit max_output_tokens limit (stop_reason=max_tokens).')
+    parts = [
+        block.text
+        for block in (getattr(response, 'content', None) or [])
+        if getattr(block, 'type', None) == 'text' and getattr(block, 'text', None)
+    ]
+    text = ''.join(parts)
+    if not text.strip():
         raise RuntimeError('Claude API returned an empty response.')
     return text
 
 
 def _generate_with_claude_cli(prompt: str) -> str:
-    """Headless Claude Code CLI: opus, streams progress, consumes Max quota.
+    """Generate text via headless Claude Code CLI using the configured model.
 
     Uses ``--output-format stream-json --include-partial-messages`` so each
     text delta and ``api_retry`` event is surfaced live. Without streaming a
@@ -106,8 +165,9 @@ def _generate_with_claude_cli(prompt: str) -> str:
 
     Raises:
         subprocess.CalledProcessError: If the CLI exits non-zero.
-        RuntimeError: If the stream ends without a ``result`` event.
+        RuntimeError: If the CLI times out, returns empty output, or ends without a ``result`` event.
     """
+    timeout_s = _get_cli_timeout()
     proc = subprocess.Popen(
         [
             'claude',
@@ -117,7 +177,7 @@ def _generate_with_claude_cli(prompt: str) -> str:
             '--include-partial-messages',
             '--verbose',
             '--model',
-            'opus',
+            config.CLAUDE_MODEL,
             '--tools',
             '',
             '--no-session-persistence',
@@ -127,8 +187,16 @@ def _generate_with_claude_cli(prompt: str) -> str:
         stderr=subprocess.PIPE,
         text=True,
     )
-    proc.stdin.write(prompt)
-    proc.stdin.close()
+    stderr_chunks, stderr_thread = _start_stderr_drain(proc.stderr)
+    timed_out = threading.Event()
+
+    def _on_timeout() -> None:
+        timed_out.set()
+        _terminate_process(proc)
+
+    timer = threading.Timer(timeout_s, _on_timeout)
+    timer.daemon = True
+    timer.start()
 
     start = time.monotonic()
     output_chars = 0
@@ -136,6 +204,14 @@ def _generate_with_claude_cli(prompt: str) -> str:
     result_text: str | None = None
 
     try:
+        try:
+            assert proc.stdin is not None
+            proc.stdin.write(prompt)
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+
+        assert proc.stdout is not None
         for line in proc.stdout:
             line = line.strip()
             if not line:
@@ -184,21 +260,31 @@ def _generate_with_claude_cli(prompt: str) -> str:
                     f'{output_chars} chars{cost_str}'
                 )
     except BaseException:
-        proc.kill()
+        timer.cancel()
+        _terminate_process(proc)
         raise
+    finally:
+        timer.cancel()
+        if proc.stdout is not None:
+            with contextlib.suppress(OSError):
+                proc.stdout.close()
 
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
+        _terminate_process(proc)
 
+    stderr = _read_drained_stderr(stderr_chunks, stderr_thread)
+    if timed_out.is_set():
+        raise RuntimeError(f'Claude CLI timed out after {int(timeout_s)}s.')
     if proc.returncode != 0:
-        stderr = proc.stderr.read() if proc.stderr else ''
         raise subprocess.CalledProcessError(proc.returncode, proc.args, stderr=stderr)
     if result_text is None:
         raise RuntimeError('Claude CLI finished without a result event.')
-    return result_text.strip()
+    cleaned = result_text.strip()
+    if not cleaned:
+        raise RuntimeError('Claude CLI returned an empty response.')
+    return cleaned
 
 
 def _generate_with_claude(prompt: str) -> str:
@@ -208,11 +294,12 @@ def _generate_with_claude(prompt: str) -> str:
     return _generate_with_claude_cli(prompt)
 
 
-def _resolve_agy_cli() -> str:
+def resolve_agy_cli() -> str:
+    """Resolve the Antigravity CLI executable path from config, defaults, or PATH."""
     if config.AGY_CLI:
         return config.AGY_CLI
     for path in DEFAULT_AGY_CLI_PATHS:
-        if os.path.exists(path):
+        if os.path.isfile(path) and os.access(path, os.X_OK):
             return path
     path = shutil.which('agy')
     if path:
@@ -220,13 +307,24 @@ def _resolve_agy_cli() -> str:
     return 'agy'
 
 
+_resolve_agy_cli = resolve_agy_cli
+
+
 def _generate_with_gemini_api(prompt: str) -> str:
+    """Generate text via the official Google GenAI SDK."""
     if not config.GEMINI_API_KEY:
         raise RuntimeError('Gemini API key is missing. Set GEMINI_API_KEY.')
     from google import genai
 
     client = genai.Client(api_key=config.GEMINI_API_KEY)
     response = client.models.generate_content(model=config.GEMINI_MODEL, contents=prompt)
+    candidates = getattr(response, 'candidates', None) or []
+    if candidates:
+        finish_reason = getattr(candidates[0], 'finish_reason', None)
+        if finish_reason is not None and 'MAX_TOKENS' in str(finish_reason).upper():
+            raise RuntimeError(
+                f'Gemini API hit max_output_tokens limit (finish_reason={finish_reason}).'
+            )
     text = getattr(response, 'text', None)
     if not text or not text.strip():
         raise RuntimeError('Gemini API returned an empty response.')
@@ -234,7 +332,7 @@ def _generate_with_gemini_api(prompt: str) -> str:
 
 
 def _generate_with_gemini_cli(prompt: str) -> str:
-    """Headless Antigravity CLI (agy): streams progress, consumes Gemini subscription.
+    """Generate text via headless Antigravity CLI (``agy``) with streaming logs.
 
     Uses ``--input-format stream-json --output-format stream-json`` so the full
     prompt is piped over stdin without argv length limits and each text delta
@@ -242,11 +340,13 @@ def _generate_with_gemini_cli(prompt: str) -> str:
 
     Raises:
         subprocess.CalledProcessError: If the CLI exits non-zero.
-        RuntimeError: If the stream reports an error or ends without a ``result`` event.
+        RuntimeError: If the stream reports an error, times out, returns empty
+            output, or ends without a ``result`` event.
     """
+    timeout_s = _get_cli_timeout()
     proc = subprocess.Popen(
         [
-            _resolve_agy_cli(),
+            resolve_agy_cli(),
             '--model',
             config.GEMINI_MODEL,
             '--disable-slash-commands',
@@ -262,12 +362,21 @@ def _generate_with_gemini_cli(prompt: str) -> str:
         stderr=subprocess.PIPE,
         text=True,
     )
+    stderr_chunks, stderr_thread = _start_stderr_drain(proc.stderr)
+    timed_out = threading.Event()
+
+    def _on_timeout() -> None:
+        timed_out.set()
+        _terminate_process(proc)
+
+    timer = threading.Timer(timeout_s, _on_timeout)
+    timer.daemon = True
+    timer.start()
+
     payload = json.dumps(
         {'event': 'user', 'message': {'role': 'user', 'content': prompt}},
         ensure_ascii=False,
     )
-    proc.stdin.write(payload + '\n')
-    proc.stdin.close()
 
     start = time.monotonic()
     output_chars = 0
@@ -277,6 +386,14 @@ def _generate_with_gemini_cli(prompt: str) -> str:
     stream_error: str | None = None
 
     try:
+        try:
+            assert proc.stdin is not None
+            proc.stdin.write(payload + '\n')
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+
+        assert proc.stdout is not None
         for line in proc.stdout:
             line = line.strip()
             if not line:
@@ -306,32 +423,42 @@ def _generate_with_gemini_cli(prompt: str) -> str:
                             )
                             last_tick = now
             elif ev_type == 'result':
-                res = event.get('result', {})
-                if res.get('status') == 'ERROR' or res.get('error'):
-                    stream_error = res.get('error') or 'unknown error'
+                result_payload = event.get('result', {})
+                if result_payload.get('status') == 'ERROR' or result_payload.get('error'):
+                    stream_error = result_payload.get('error') or 'unknown error'
                 else:
-                    result_text = res.get('response', '')
+                    result_text = result_payload.get('response', '')
                     print(
                         f'   [gemini] done in {time.monotonic() - start:.0f}s, {output_chars} chars'
                     )
     except BaseException:
-        proc.kill()
+        timer.cancel()
+        _terminate_process(proc)
         raise
+    finally:
+        timer.cancel()
+        if proc.stdout is not None:
+            with contextlib.suppress(OSError):
+                proc.stdout.close()
 
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
+        _terminate_process(proc)
 
+    stderr = _read_drained_stderr(stderr_chunks, stderr_thread)
+    if timed_out.is_set():
+        raise RuntimeError(f'Gemini CLI timed out after {int(timeout_s)}s.')
     if stream_error:
         raise RuntimeError(f'Gemini CLI error: {stream_error}')
     if proc.returncode != 0:
-        stderr = proc.stderr.read() if proc.stderr else ''
         raise subprocess.CalledProcessError(proc.returncode, proc.args, stderr=stderr)
     if result_text is None:
         raise RuntimeError('Gemini CLI finished without a result event.')
-    return result_text.strip()
+    cleaned = result_text.strip()
+    if not cleaned:
+        raise RuntimeError('Gemini CLI returned an empty response.')
+    return cleaned
 
 
 def _generate_with_gemini(prompt: str) -> str:
@@ -342,6 +469,7 @@ def _generate_with_gemini(prompt: str) -> str:
 
 
 def _generate_with_openai_api(prompt: str) -> str:
+    """Generate text via the official OpenAI Chat Completions API."""
     if not config.OPENAI_API_KEY:
         raise RuntimeError('OpenAI API key is missing. Set OPENAI_API_KEY.')
     from openai import OpenAI
@@ -351,17 +479,21 @@ def _generate_with_openai_api(prompt: str) -> str:
         model=config.OPENAI_MODEL,
         messages=[{'role': 'user', 'content': prompt}],
     )
-    text = response.choices[0].message.content if response.choices else None
+    choices = getattr(response, 'choices', None) or []
+    if choices and getattr(choices[0], 'finish_reason', None) == 'length':
+        raise RuntimeError('OpenAI API hit max_output_tokens limit (finish_reason=length).')
+    text = choices[0].message.content if choices else None
     if not text or not text.strip():
         raise RuntimeError('OpenAI API returned an empty response.')
     return text
 
 
-def _resolve_codex_cli() -> str:
+def resolve_codex_cli() -> str:
+    """Resolve the Codex CLI executable path from config, defaults, or PATH."""
     if config.CODEX_CLI:
         return config.CODEX_CLI
     for path in DEFAULT_CODEX_CLI_PATHS:
-        if os.path.exists(path):
+        if os.path.isfile(path) and os.access(path, os.X_OK):
             return path
     path = shutil.which('codex')
     if path:
@@ -369,9 +501,17 @@ def _resolve_codex_cli() -> str:
     return 'codex'
 
 
+_resolve_codex_cli = resolve_codex_cli
+
+
 def _build_codex_env(codex_cli: str) -> dict[str, str]:
+    """Build subprocess environment for Codex CLI without adding CWD to ``PATH``."""
     env = os.environ.copy()
-    path_parts = [os.path.dirname(codex_cli) or '.', *CODEX_EXTRA_PATHS]
+    path_parts: list[str] = []
+    cli_dir = os.path.dirname(codex_cli)
+    if cli_dir:
+        path_parts.append(cli_dir)
+    path_parts.extend(CODEX_EXTRA_PATHS)
     existing = env.get('PATH')
     if existing:
         path_parts.append(existing)
@@ -380,10 +520,11 @@ def _build_codex_env(codex_cli: str) -> dict[str, str]:
 
 
 def _generate_with_openai_codex(prompt: str) -> str:
-    """Headless Codex CLI backend, using the logged-in ChatGPT/Codex account."""
+    """Generate text via headless Codex CLI using the logged-in account."""
+    timeout_s = _get_cli_timeout()
     with tempfile.TemporaryDirectory(prefix='arxiv-lens-codex-') as tmp_dir:
         output_path = os.path.join(tmp_dir, 'last-message.txt')
-        codex_cli = _resolve_codex_cli()
+        codex_cli = resolve_codex_cli()
         args = [
             codex_cli,
             'exec',
@@ -405,19 +546,26 @@ def _generate_with_openai_codex(prompt: str) -> str:
                 input=prompt,
                 capture_output=True,
                 text=True,
+                timeout=timeout_s,
                 check=True,
                 env=_build_codex_env(codex_cli),
             )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f'Codex CLI timed out after {int(timeout_s)}s.') from exc
         except subprocess.CalledProcessError as exc:
             detail = (exc.stderr or exc.stdout or str(exc)).strip()
             raise RuntimeError(
                 f'Codex CLI failed with exit code {exc.returncode}: {detail}'
             ) from exc
         with open(output_path, encoding='utf-8') as f:
-            return f.read().strip()
+            cleaned = f.read().strip()
+        if not cleaned:
+            raise RuntimeError('Codex CLI returned an empty response.')
+        return cleaned
 
 
 def _generate_with_openai(prompt: str) -> str:
+    """Dispatch to the API SDK or Codex CLI depending on ``OPENAI_BACKEND``."""
     if config.OPENAI_BACKEND == 'api':
         return _generate_with_openai_api(prompt)
     return _generate_with_openai_codex(prompt)
@@ -481,9 +629,36 @@ def _generate_slice(
 
 
 def _resolve_provider_order() -> list[str]:
+    """Return deduplicated provider slugs starting with ``PREFERRED_PROVIDER``."""
     return [config.PREFERRED_PROVIDER] + [
         provider for provider in config.FALLBACK_ORDER if provider != config.PREFERRED_PROVIDER
     ]
+
+
+def _run_with_provider_fallback(
+    run_provider: Callable[[str, str, str, Callable[[str], str]], str],
+    emit: Callable[[str], None],
+) -> tuple[str, str]:
+    """Execute ``run_provider`` across configured providers in fallback order."""
+    providers = _resolve_provider_order()
+    last_error: Exception | None = None
+    for idx, provider in enumerate(providers):
+        label, generate = _GENERATORS[provider]
+        model_name = _get_provider_model(provider)
+        try:
+            return run_provider(provider, label, model_name, generate), provider
+        except Exception as exc:
+            last_error = exc
+            next_provider = providers[idx + 1] if idx + 1 < len(providers) else None
+            if _is_quota_error(exc) and next_provider:
+                emit(
+                    f'⚠️ {provider} quota/rate limit hit, falling back to {next_provider}. '
+                    f'Details: {exc}'
+                )
+                continue
+            emit(f'⚠️ {provider} failed: {exc}')
+
+    raise RuntimeError(f'All providers failed. Last error: {last_error}')
 
 
 def generate_text(
@@ -507,24 +682,17 @@ def generate_text(
         if on_progress is not None:
             on_progress(msg)
 
-    providers = _resolve_provider_order()
-    last_error: Exception | None = None
-    for idx, provider in enumerate(providers):
-        label, generate = _GENERATORS[provider]
-        model_name = _get_provider_model(provider)
+    def _run_single(
+        _provider: str,
+        label: str,
+        model_name: str,
+        generate: Callable[[str], str],
+    ) -> str:
         tag = f'{label} ({model_name})' if model_name else label
-        try:
-            _emit(f'Trying {tag}...')
-            return generate(prompt), provider
-        except Exception as exc:
-            last_error = exc
-            next_provider = providers[idx + 1] if idx + 1 < len(providers) else None
-            if _is_quota_error(exc) and next_provider:
-                _emit(f'{provider} rate-limited, falling back to {next_provider}: {exc}')
-                continue
-            _emit(f'{provider} failed: {exc}')
+        _emit(f'Trying {tag}...')
+        return generate(prompt)
 
-    raise RuntimeError(f'All providers failed. Last error: {last_error}')
+    return _run_with_provider_fallback(_run_single, _emit)
 
 
 def generate_report(
@@ -563,48 +731,39 @@ def generate_report(
     providers = _resolve_provider_order()
     print(f'🧠 Preferred provider: {providers[0]}. Generating report ({len(papers)} papers)...')
 
-    last_error: Exception | None = None
-    for i, provider in enumerate(providers):
-        label, generate = _GENERATORS[provider]
-        model_name = _get_provider_model(provider)
+    def _run_batched(
+        provider: str,
+        label: str,
+        model_name: str,
+        generate: Callable[[str], str],
+    ) -> str:
         tag = f'{label} ({model_name})' if model_name else label
-        try:
-            _emit(f'   Trying {tag} in {len(batches)} batch(es)...')
-            if len(batches) == 1:
-                result_html = _generate_slice(
-                    generate,
-                    papers,
-                    1,
-                    per_chunk_highlights,
-                    _emit,
-                )
-                return result_html, provider
+        _emit(f'   Trying {tag} in {len(batches)} batch(es)...')
+        if len(batches) == 1:
+            return _generate_slice(
+                generate,
+                papers,
+                1,
+                per_chunk_highlights,
+                _emit,
+            )
 
-            chunk_outputs: list[tuple[int, int, str]] = []
-            for b_idx, (offset, count) in enumerate(batches, start=1):
-                start_index = offset + 1
-                end_index = offset + count
-                _emit(
-                    f'   [{provider}/{model_name or label}] batch {b_idx}/{len(batches)} '
-                    f'(papers {start_index}-{end_index})...'
-                )
-                chunk_html = _generate_slice(
-                    generate,
-                    papers[offset : offset + count],
-                    start_index,
-                    per_chunk_highlights,
-                    _emit,
-                )
-                chunk_outputs.append((start_index, count, chunk_html))
-            return merge_chunk_fragments(chunk_outputs, max_highlights=3), provider
-        except Exception as e:
-            last_error = e
-            next_provider = providers[i + 1] if i + 1 < len(providers) else None
-            if _is_quota_error(e) and next_provider:
-                _emit(
-                    f'⚠️ {provider} quota/rate limit hit, falling back to {next_provider}. Details: {e}'
-                )
-                continue
-            _emit(f'⚠️ {provider} failed: {e}')
+        chunk_outputs: list[tuple[int, int, str]] = []
+        for batch_idx, (offset, count) in enumerate(batches, start=1):
+            start_index = offset + 1
+            end_index = offset + count
+            _emit(
+                f'   [{provider}/{model_name or label}] batch {batch_idx}/{len(batches)} '
+                f'(papers {start_index}-{end_index})...'
+            )
+            chunk_html = _generate_slice(
+                generate,
+                papers[offset : offset + count],
+                start_index,
+                per_chunk_highlights,
+                _emit,
+            )
+            chunk_outputs.append((start_index, count, chunk_html))
+        return merge_chunk_fragments(chunk_outputs, max_highlights=3)
 
-    raise RuntimeError(f'All providers failed. Last error: {last_error}')
+    return _run_with_provider_fallback(_run_batched, _emit)

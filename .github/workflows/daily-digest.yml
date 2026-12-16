@@ -5,7 +5,7 @@ on:
     # Mon-Fri right after arXiv's Sun-Thu 20:00 ET announcement (with retries)
     - cron: '30 1 * * 1-5'
     - cron: '30 2 * * 1-5'
-    - cron: '0 4 * * 1-5'
+    - cron: '17 4 * * 1-5'
   workflow_dispatch:
     inputs:
       date:
@@ -43,11 +43,6 @@ jobs:
       OPENAI_MODEL: ${{ vars.OPENAI_MODEL || '' }}
       CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL || '' }}
       PUBLISH_REFRESH_CITATIONS: ${{ vars.PUBLISH_REFRESH_CITATIONS || '0' }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
-      SCIX_API_TOKEN: ${{ secrets.SCIX_API_TOKEN }}
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -63,6 +58,8 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Configure git remote and author
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ -n "${GITHUB_ACTOR_ID:-}" ] && [ -n "${GITHUB_ACTOR:-}" ]; then
             git config user.name "${GITHUB_ACTOR}"
@@ -80,10 +77,20 @@ jobs:
         id: generate
         shell: bash
         env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
           INPUT_DATE: ${{ inputs.date }}
           INPUT_FORCE: ${{ inputs.force }}
         run: |
-          before=$(python -c "from core.io_utils import list_report_dates; print(len(list_report_dates()))")
+          if [ -z "${GEMINI_API_KEY:-}" ] && [ -z "${OPENAI_API_KEY:-}" ] && [ -z "${CLAUDE_API_KEY:-}" ]; then
+            echo "Error: configure at least one Actions secret: GEMINI_API_KEY, OPENAI_API_KEY, or CLAUDE_API_KEY." >&2
+            exit 1
+          fi
+          sig() {
+            python -c "import os; from core.io_utils import build_report_path, list_report_dates; from core import config; ds = list_report_dates(config.REPORTS_DIR); print([(d, os.stat(build_report_path(d, config.REPORTS_DIR)).st_mtime_ns) for d in ds])"
+          }
+          before_sig=$(sig)
           args=(--allow-not-ready --skip-empty)
           if [ "$INPUT_FORCE" != "true" ]; then
             args+=(--skip-existing)
@@ -92,8 +99,9 @@ jobs:
             args+=(--date "$INPUT_DATE")
           fi
           python report.py "${args[@]}"
-          after=$(python -c "from core.io_utils import list_report_dates; print(len(list_report_dates()))")
-          if [ "$after" -gt 0 ] && { [ "$after" -gt "$before" ] || [ "$INPUT_FORCE" = "true" ]; }; then
+          after_sig=$(sig)
+          after_count=$(python -c "from core.io_utils import list_report_dates; from core import config; print(len(list_report_dates(config.REPORTS_DIR)))")
+          if [ "$after_count" -gt 0 ] && [ "$after_sig" != "$before_sig" ]; then
             echo "should_publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
@@ -101,4 +109,6 @@ jobs:
 
       - name: Publish static site to gh-pages
         if: steps.generate.outputs.should_publish == 'true'
+        env:
+          SCIX_API_TOKEN: ${{ secrets.SCIX_API_TOKEN }}
         run: python pages.py publish

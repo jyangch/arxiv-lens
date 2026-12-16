@@ -1,12 +1,15 @@
 """TF-IDF + structured metadata feature matrix cache for similarity and SVM."""
 
 from contextlib import closing
+import io
+import json
 import os
-import pickle
 import re
 import tempfile
+import zipfile
 
-from scipy.sparse import hstack
+import numpy as np
+from scipy.sparse import csr_matrix, hstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
 
@@ -15,11 +18,73 @@ from core.corpus import connect, ensure_bootstrapped, get_default_db_path
 from core.io_utils import parse_json_list
 from core.objects import normalize_object_token
 
-FEATURE_SCHEMA_VERSION = 2
+FEATURE_SCHEMA_VERSION = 3
 
 _TEXT_TOKEN_PATTERN = r'(?u)\b[a-zA-Z][a-zA-Z0-9_+-]{1,}\b'
 _ET_AL_RE = re.compile(r'\bet\s+al\.?', re.IGNORECASE)
 _NAME_WORD_RE = re.compile(r'[A-Za-z]+')
+
+
+def _save_feature_cache(cache_path: str, index: dict) -> None:
+    """Atomically write the sparse feature index as a pickle-free zip archive."""
+    cache_dir = os.path.dirname(os.path.abspath(cache_path))
+    os.makedirs(cache_dir, exist_ok=True)
+    matrix: csr_matrix = index['matrix'].tocsr()
+    meta = {
+        'fingerprint': list(index['fingerprint']),
+        'pids': index['pids'],
+        'feature_names': index['feature_names'],
+        'shape': [int(matrix.shape[0]), int(matrix.shape[1])],
+    }
+
+    fd, tmp_path = tempfile.mkstemp(prefix='.features_', dir=cache_dir)
+    try:
+        with (
+            os.fdopen(fd, 'wb') as raw_file,
+            zipfile.ZipFile(raw_file, 'w', compression=zipfile.ZIP_DEFLATED) as archive,
+        ):
+            archive.writestr('meta.json', json.dumps(meta, ensure_ascii=False).encode('utf-8'))
+            for array_name, arr in (
+                ('data.npy', matrix.data),
+                ('indices.npy', matrix.indices),
+                ('indptr.npy', matrix.indptr),
+            ):
+                buf = io.BytesIO()
+                np.save(buf, arr, allow_pickle=False)
+                archive.writestr(array_name, buf.getvalue())
+        os.replace(tmp_path, cache_path)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
+
+
+def _load_feature_cache(cache_path: str, expected_fingerprint: tuple) -> dict | None:
+    """Load a cached feature index if valid and matching ``expected_fingerprint``."""
+    try:
+        with zipfile.ZipFile(cache_path, 'r') as archive:
+            meta = json.loads(archive.read('meta.json').decode('utf-8'))
+            if not isinstance(meta, dict):
+                return None
+            if tuple(meta.get('fingerprint') or ()) != expected_fingerprint:
+                return None
+            shape_raw = meta.get('shape') or [0, 0]
+            shape = (int(shape_raw[0]), int(shape_raw[1]))
+            data = np.load(io.BytesIO(archive.read('data.npy')), allow_pickle=False)
+            indices = np.load(io.BytesIO(archive.read('indices.npy')), allow_pickle=False)
+            indptr = np.load(io.BytesIO(archive.read('indptr.npy')), allow_pickle=False)
+            matrix = csr_matrix((data, indices, indptr), shape=shape)
+            pids = [str(pid) for pid in (meta.get('pids') or [])]
+            feature_names = [str(name) for name in (meta.get('feature_names') or [])]
+            return {
+                'fingerprint': expected_fingerprint,
+                'pids': pids,
+                'pid_to_idx': {pid: idx for idx, pid in enumerate(pids)},
+                'matrix': matrix,
+                'feature_names': feature_names,
+            }
+    except (OSError, zipfile.BadZipFile, KeyError, ValueError, TypeError, EOFError):
+        return None
 
 
 def _extract_author_tokens(authors_str: str) -> str:
@@ -38,7 +103,7 @@ def _extract_author_tokens(authors_str: str) -> str:
     return ' '.join(tokens)
 
 
-def _build_structured_tokens(row: dict) -> str:
+def _build_structured_tokens(row: dict, primary_cats: set[str]) -> str:
     tokens: list[str] = []
     for slug in parse_json_list(row['topic_slugs_json']):
         if slug:
@@ -48,7 +113,6 @@ def _build_structured_tokens(row: dict) -> str:
     if method_tag:
         tokens.append(f'method:{method_tag}')
 
-    primary_cats = {cat.lower() for cat in config.ARXIV_CATEGORIES}
     for cat in (row['categories'] or '').split():
         cat_lower = cat.strip().lower()
         if cat_lower and cat_lower not in primary_cats:
@@ -61,7 +125,11 @@ def _build_structured_tokens(row: dict) -> str:
     return ' '.join(tokens)
 
 
-def _format_feature_name(raw_name: str, obj_display_map: dict[str, str]) -> str:
+def _format_feature_name(
+    raw_name: str,
+    obj_display_map: dict[str, str],
+    topic_by_slug: dict[str, topics.TopicSpec],
+) -> str:
     if raw_name.startswith('author_'):
         parts = raw_name[len('author_') :].split('_')
         if len(parts) >= 2:
@@ -69,7 +137,7 @@ def _format_feature_name(raw_name: str, obj_display_map: dict[str, str]) -> str:
         return f'Author: {parts[0].title()}'
     if raw_name.startswith('topic:'):
         slug = raw_name[len('topic:') :]
-        spec = topics.get_topic_by_slug().get(slug)
+        spec = topic_by_slug.get(slug)
         return f'Topic: {spec.short if spec else slug}'
     if raw_name.startswith('method:'):
         return f'Method: {raw_name[len("method:") :].title()}'
@@ -90,7 +158,7 @@ def get_feature_index(
 
     Args:
         db_path: Optional override path for the SQLite corpus file.
-        cache_path: Optional override path for ``features.pkl``.
+        cache_path: Optional override path for ``features.npz``.
         force_rebuild: Bypass cache check and recompute features from SQLite.
 
     Returns:
@@ -99,27 +167,25 @@ def get_feature_index(
     """
     ensure_bootstrapped(db_path=db_path)
     resolved_db = db_path or get_default_db_path()
-    resolved_cache = cache_path or os.path.join(os.path.dirname(resolved_db) or '.', 'features.pkl')
+    resolved_cache = cache_path or os.path.join(os.path.dirname(resolved_db) or '.', 'features.npz')
 
     with closing(connect(resolved_db)) as conn:
         fp_row = conn.execute(
             'SELECT COUNT(*) AS cnt, COALESCE(MAX(updated_ts), 0.0) AS max_ts FROM papers'
         ).fetchone()
         cat_key = ','.join(sorted(cat.lower() for cat in config.ARXIV_CATEGORIES))
+        topic_sig = ','.join(f'{spec.slug}:{spec.short}' for spec in topics.get_topics())
         fingerprint = (
             int(fp_row['cnt'] or 0),
             round(float(fp_row['max_ts'] or 0.0), 3),
             FEATURE_SCHEMA_VERSION,
             cat_key,
+            topic_sig,
         )
         if not force_rebuild and os.path.exists(resolved_cache):
-            try:
-                with open(resolved_cache, 'rb') as f:
-                    cached = pickle.load(f)
-                if isinstance(cached, dict) and cached.get('fingerprint') == fingerprint:
-                    return cached
-            except (OSError, pickle.UnpicklingError, EOFError, AttributeError):
-                pass
+            cached = _load_feature_cache(resolved_cache, fingerprint)
+            if cached is not None:
+                return cached
 
         rows = conn.execute(
             """
@@ -134,17 +200,16 @@ def get_feature_index(
     pid_to_idx = {pid: i for i, pid in enumerate(pids)}
     n_docs = len(rows)
     if n_docs == 0:
-        from scipy.sparse import csr_matrix
-
-        empty_index = {
+        return {
             'fingerprint': fingerprint,
             'pids': [],
             'pid_to_idx': {},
             'matrix': csr_matrix((0, 0)),
             'feature_names': [],
         }
-        return empty_index
 
+    primary_cats = {cat.lower() for cat in config.ARXIV_CATEGORIES}
+    topic_by_slug = topics.get_topic_by_slug()
     obj_display_map: dict[str, str] = {}
     texts: list[str] = []
     author_docs: list[str] = []
@@ -154,7 +219,7 @@ def get_feature_index(
         summary = row['summary'] or ''
         texts.append(f'{title} {title} {summary}')
         author_docs.append(_extract_author_tokens(row['authors'] or ''))
-        struct_docs.append(_build_structured_tokens(dict(row)))
+        struct_docs.append(_build_structured_tokens(dict(row), primary_cats))
         for obj in parse_json_list(row['objects_json']):
             tok = normalize_object_token(obj)
             if tok and tok not in obj_display_map:
@@ -219,11 +284,11 @@ def get_feature_index(
         combined = hstack(blocks).tocsr()
         matrix = normalize(combined, norm='l2', copy=False).tocsr()
     else:
-        from scipy.sparse import csr_matrix
-
         matrix = csr_matrix((n_docs, 0))
 
-    pretty_names = [_format_feature_name(name, obj_display_map) for name in raw_names]
+    pretty_names = [
+        _format_feature_name(name, obj_display_map, topic_by_slug) for name in raw_names
+    ]
     index = {
         'fingerprint': fingerprint,
         'pids': pids,
@@ -231,16 +296,5 @@ def get_feature_index(
         'matrix': matrix,
         'feature_names': pretty_names,
     }
-
-    cache_dir = os.path.dirname(os.path.abspath(resolved_cache))
-    os.makedirs(cache_dir, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix='.features_', dir=cache_dir)
-    try:
-        with os.fdopen(fd, 'wb') as f:
-            pickle.dump(index, f, protocol=pickle.HIGHEST_PROTOCOL)
-        os.replace(tmp_path, resolved_cache)
-    except BaseException:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-        raise
+    _save_feature_cache(resolved_cache, index)
     return index

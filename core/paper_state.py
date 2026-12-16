@@ -7,29 +7,36 @@ those keys here so the collection survives cleared browser data. Only the
 the ``paper`` snapshot of any paper that still carries a flag.
 """
 
-from contextlib import closing, suppress
+from contextlib import closing
 import json
 import os
+import shutil
 import sqlite3
 import threading
+import time
+import warnings
 
 from core import config
-from core.citations import build_scix_abs_url
-from core.config import REPORTS_DIR
+from core.citations import build_citation_url
 from core.corpus import get_default_db_path
 from core.fragments import extract_bare_arxiv_id
-from core.io_utils import atomic_write_text, parse_json_list
+from core.io_utils import atomic_write_text, iter_chunks, parse_json_list
 from core.objects import extract_objects
 from core.pub_status import normalize_status_label
 from core.topics import reclassify_paper_topics
 
-STATE_PATH = os.path.join(REPORTS_DIR, 'paper_state.json')
+STATE_PATH = os.path.join(config.REPORTS_DIR, 'paper_state.json')
 
 KEY_PREFIX = 'arxiv-report:'
 FLAG_KINDS = ('starred', 'obsidian', 'crafted')
 MAX_VALUE_CHARS = 64_000
 
 _lock = threading.Lock()
+
+
+def _resolve_state_path(path: str | None) -> str:
+    """Resolve the active ``paper_state.json`` path dynamically."""
+    return STATE_PATH if path is None else path
 
 
 def _split_key(key: str) -> tuple[str, str] | None:
@@ -48,16 +55,49 @@ def _is_flagged(state: dict[str, str], base: str) -> bool:
     return any(state.get(f'{base}:{kind}') == '1' for kind in FLAG_KINDS)
 
 
-def load_state(path: str = STATE_PATH) -> dict[str, str]:
-    """Read the stored key -> value map; a missing or corrupt file reads as empty."""
+def load_state(path: str | None = None) -> dict[str, str]:
+    """Read the stored key-to-value map; a missing or corrupt file reads as empty.
+
+    Args:
+        path: Optional path override for ``paper_state.json``.
+
+    Returns:
+        Validated dictionary of stored ``arxiv-report:*`` entries.
+    """
+    resolved_path = _resolve_state_path(path)
     try:
-        with open(path, encoding='utf-8') as f:
+        with open(resolved_path, encoding='utf-8') as f:
             data = json.load(f)
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return {}
     if not isinstance(data, dict):
         return {}
     return {key: value for key, value in data.items() if isinstance(value, str) and _split_key(key)}
+
+
+def _backup_corrupt_state(path: str) -> None:
+    """Preserve an unreadable ``paper_state.json`` before overwriting it."""
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, encoding='utf-8') as f:
+            parsed = json.load(f)
+        if isinstance(parsed, dict):
+            return
+    except json.JSONDecodeError:
+        pass
+    except OSError:
+        return
+    backup_path = f'{path}.corrupt.{int(time.time())}'
+    try:
+        shutil.copy2(path, backup_path)
+        warnings.warn(
+            f'Corrupt paper state backed up to {backup_path}',
+            UserWarning,
+            stacklevel=3,
+        )
+    except OSError:
+        pass
 
 
 def _save_state(state: dict[str, str], path: str) -> None:
@@ -68,7 +108,7 @@ def _save_state(state: dict[str, str], path: str) -> None:
 def apply_changes(
     set_items: dict[str, str],
     remove_keys: list[str],
-    path: str = STATE_PATH,
+    path: str | None = None,
 ) -> dict[str, str]:
     """Apply one batch of writes and return the resulting state.
 
@@ -79,13 +119,15 @@ def apply_changes(
     Args:
         set_items: Mapping of ``localStorage`` keys to string values to persist.
         remove_keys: List of keys to delete from the server-side store.
-        path: Target JSON state file path.
+        path: Optional target JSON state file path override.
 
     Returns:
         Updated persisted state dictionary.
     """
+    resolved_path = _resolve_state_path(path)
     with _lock:
-        state = load_state(path)
+        _backup_corrupt_state(resolved_path)
+        state = load_state(resolved_path)
         for key in remove_keys:
             if _split_key(key):
                 state.pop(key, None)
@@ -108,23 +150,23 @@ def apply_changes(
             for key, value in state.items()
             if not key.endswith(':paper') or _is_flagged(state, key.rpartition(':')[0])
         }
-        _save_state(state, path)
+        _save_state(state, resolved_path)
 
     return state
 
 
 def load_starred_meta_map(
-    state_path: str = STATE_PATH,
+    state_path: str | None = None,
     db_path: str | None = None,
 ) -> dict[str, dict]:
     """Build bare-PID -> tag metadata map for currently flagged papers.
 
     Backfills historical starred paper snapshots that predate storing topics,
-    celestial objects, and SciX citation links inside ``localStorage``,
+    celestial objects, and external citation links inside ``localStorage``,
     reading from SQLite first and falling back to rule-based extraction.
 
     Args:
-        state_path: Path to the persisted ``paper_state.json`` store.
+        state_path: Optional path to the persisted ``paper_state.json`` store.
         db_path: Optional SQLite corpus path override.
 
     Returns:
@@ -154,59 +196,73 @@ def load_starred_meta_map(
     if not snaps_by_pid:
         return {}
 
+    cite_mode = config.get_citation_mode()
+    citations_enabled = cite_mode != 'off'
+    default_source = 'inspire' if cite_mode == 'inspire' else ('scix' if citations_enabled else '')
+    objects_enabled = config.is_astro_objects_enabled()
+
     meta_map: dict[str, dict] = {}
     resolved_db = db_path or get_default_db_path()
     if os.path.exists(resolved_db):
         pids = list(snaps_by_pid)
-        placeholders = ','.join('?' for _ in pids)
-        with (
-            suppress(sqlite3.Error, OSError),
-            closing(sqlite3.connect(resolved_db, timeout=5.0)) as conn,
-        ):
-            rows = conn.execute(
-                f'SELECT p.pid, p.topic_slugs_json, p.objects_json, '
-                f'p.pub_status, p.status_label, '
-                f'c.bibcode, c.citation_count, c.source '
-                f'FROM papers p LEFT JOIN citations c ON c.pid = p.pid '
-                f'WHERE p.pid IN ({placeholders})',
-                pids,
-            ).fetchall()
-            for (
-                pid,
-                raw_slugs,
-                raw_objs,
-                pub_status,
-                status_label,
-                bibcode,
-                cite_count,
-                cite_source,
-            ) in rows:
-                clean_pid = str(pid)
-                citations_enabled = config.get_citation_mode() != 'off'
-                meta_map[clean_pid] = {
-                    'topics': parse_json_list(raw_slugs),
-                    'objects': parse_json_list(raw_objs),
-                    'status': str(pub_status or 'submitted'),
-                    'status_label': normalize_status_label(str(status_label or '')),
-                    'scix_url': (
-                        build_scix_abs_url(clean_pid, str(bibcode or ''))
-                        if (citations_enabled or bibcode or cite_count)
-                        else ''
-                    ),
-                    'citation_count': int(cite_count or 0),
-                    'cite_source': str(cite_source or ('scix' if citations_enabled else '')),
-                }
+        try:
+            with closing(sqlite3.connect(resolved_db, timeout=5.0)) as conn:
+                for batch in iter_chunks(pids, 500):
+                    placeholders = ','.join('?' for _ in batch)
+                    rows = conn.execute(
+                        f'SELECT p.pid, p.topic_slugs_json, p.objects_json, '
+                        f'p.pub_status, p.status_label, '
+                        f'c.bibcode, c.citation_count, c.source '
+                        f'FROM papers p LEFT JOIN citations c '
+                        f'ON c.pid = p.pid AND c.found = 1 '
+                        f'WHERE p.pid IN ({placeholders})',
+                        list(batch),
+                    ).fetchall()
+                    for (
+                        pid,
+                        raw_slugs,
+                        raw_objs,
+                        pub_status,
+                        status_label,
+                        bibcode,
+                        cite_count,
+                        cite_source,
+                    ) in rows:
+                        clean_pid = str(pid)
+                        eff_source = str(cite_source or default_source) if citations_enabled else ''
+                        meta_map[clean_pid] = {
+                            'topics': parse_json_list(raw_slugs),
+                            'objects': parse_json_list(raw_objs) if objects_enabled else [],
+                            'status': str(pub_status or 'submitted'),
+                            'status_label': normalize_status_label(str(status_label or '')),
+                            'scix_url': (
+                                build_citation_url(clean_pid, str(bibcode or ''), eff_source)
+                                if citations_enabled
+                                else ''
+                            ),
+                            'citation_count': int(cite_count or 0) if citations_enabled else 0,
+                            'cite_source': eff_source,
+                        }
+        except (sqlite3.Error, OSError) as exc:
+            warnings.warn(
+                f'Failed to load starred metadata from SQLite: {exc}',
+                UserWarning,
+                stacklevel=2,
+            )
 
-    citations_enabled = config.get_citation_mode() != 'off'
     for pid, snap in snaps_by_pid.items():
         entry = meta_map.setdefault(
             pid,
             {
                 'topics': [],
                 'objects': [],
-                'scix_url': build_scix_abs_url(pid, '') if citations_enabled else '',
+                'status': 'submitted',
+                'status_label': '',
+                'scix_url': (
+                    build_citation_url(pid, '', default_source) if citations_enabled else ''
+                ),
                 'citation_count': 0,
-                'cite_source': 'scix' if citations_enabled else '',
+                'cite_source': default_source,
             },
         )
         zh_text = ' '.join(
@@ -223,7 +279,7 @@ def load_starred_meta_map(
                 method_tag=str(snap.get('methodTag') or ''),
                 zh_text=zh_text,
             )
-        if not entry['objects']:
+        if objects_enabled and not entry['objects']:
             entry['objects'] = extract_objects(f'{en_text} {zh_text}')
 
     return meta_map

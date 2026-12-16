@@ -25,9 +25,36 @@ _lock = threading.Lock()
 
 def _sanitize_filename_part(value: str) -> str:
     cleaned = _CONTROL_CHARS_RE.sub('', value or '')
-    cleaned = cleaned.replace('/', '／').replace('\\', '＼').replace(':', '：')
+    cleaned = (
+        cleaned.replace('/', '／')
+        .replace('\\', '＼')
+        .replace(':', '：')
+        .replace('[', '（')
+        .replace(']', '）')
+    )
     cleaned = _WHITESPACE_RE.sub(' ', cleaned).strip().rstrip('.')
     return cleaned
+
+
+def _resolve_vault_folder(vault_path: str, folder_name: str) -> str:
+    """Resolve ``folder_name`` strictly inside ``vault_path``, rejecting traversal."""
+    clean_vault = os.path.expanduser(vault_path or '').strip()
+    if not clean_vault:
+        raise ValueError('OBSIDIAN_VAULT_PATH is not configured')
+    clean_folder = (folder_name or '').strip()
+    if not clean_folder:
+        raise ValueError('OBSIDIAN_ARXIV_FOLDER must not be empty')
+    if os.path.isabs(clean_folder):
+        raise ValueError(f'OBSIDIAN_ARXIV_FOLDER must be relative to vault: {folder_name!r}')
+    real_vault = os.path.realpath(clean_vault)
+    real_folder = os.path.realpath(os.path.join(real_vault, clean_folder))
+    try:
+        inside = os.path.commonpath([real_vault, real_folder]) == real_vault
+    except ValueError:
+        inside = False
+    if not inside:
+        raise ValueError(f'OBSIDIAN_ARXIV_FOLDER escapes vault root: {folder_name!r}')
+    return real_folder
 
 
 def _extract_method_parts(method: str, method_tag: str) -> tuple[str, str]:
@@ -99,10 +126,12 @@ def render_obsidian_markdown(payload: Mapping[str, Any]) -> str:
 
     _, method_body = _extract_method_parts(method_raw, method_tag_raw)
 
+    arxiv_label = f'arXiv:{arxiv_id or "未记录"}'
+    arxiv_line = f'[{arxiv_label}]({url})' if url else arxiv_label
     body_lines = [
         title_en,
         '',
-        f'[arXiv:{arxiv_id or "未记录"}]({url})',
+        arxiv_line,
         '',
         f'**作者：** {authors_raw or "未记录"}',
         '',
@@ -130,7 +159,7 @@ def _extract_arxiv_id_from_file(file_path: str) -> str | None:
     try:
         with open(file_path, encoding='utf-8') as f:
             head = f.read(2048)
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     fm_match = _FRONTMATTER_ARXIV_RE.search(head)
     if fm_match:
@@ -148,10 +177,12 @@ def _find_existing_note(folder_path: str, clean_id: str, raw_id: str) -> str | N
     except FileNotFoundError:
         return None
     for name in names:
-        if name.startswith(prefix) and name.endswith('.md'):
+        if name.startswith('._') or not name.endswith('.md'):
+            continue
+        if name.startswith(prefix):
             return name
     for name in names:
-        if not name.endswith('.md') or _SAVED_NOTE_RE.match(name):
+        if name.startswith('._') or not name.endswith('.md') or _SAVED_NOTE_RE.match(name):
             continue
         found_id = _extract_arxiv_id_from_file(os.path.join(folder_path, name))
         if found_id and (found_id == raw_id or _sanitize_filename_part(found_id) == clean_id):
@@ -189,10 +220,7 @@ def save_obsidian_note(
     if not clean_id:
         raise ValueError('arxiv_id must not be empty')
 
-    clean_vault = os.path.expanduser(vault_path or '').strip()
-    if not clean_vault:
-        raise ValueError('OBSIDIAN_VAULT_PATH is not configured')
-    folder_path = os.path.join(clean_vault, folder_name)
+    folder_path = _resolve_vault_folder(vault_path, folder_name)
     markdown = render_obsidian_markdown(payload)
 
     with _lock:
@@ -210,7 +238,7 @@ def save_obsidian_note(
                     'status': 'appended',
                     'filename': existing_name,
                     'path': existing_path,
-                    'markdown': markdown,
+                    'markdown': updated,
                 }
             return {
                 'status': 'exists',
@@ -243,18 +271,21 @@ def list_saved_arxiv_ids(vault_path: str, folder_name: str) -> list[str]:
     clean_vault = os.path.expanduser(vault_path or '').strip()
     if not clean_vault:
         return []
-    folder_path = os.path.join(clean_vault, folder_name)
+    try:
+        folder_path = _resolve_vault_folder(clean_vault, folder_name)
+    except ValueError:
+        return []
     try:
         names = os.listdir(folder_path)
     except OSError:
         return []
     found: set[str] = set()
     for name in names:
-        if not name.endswith('.md'):
+        if name.startswith('._') or not name.endswith('.md'):
             continue
         match = _SAVED_NOTE_RE.match(name)
         if match:
-            arxiv_id = match.group(1).strip()
+            arxiv_id = match.group(1).strip().replace('／', '/')
             if arxiv_id:
                 found.add(arxiv_id)
             continue

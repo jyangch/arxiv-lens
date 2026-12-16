@@ -1,6 +1,7 @@
-"""Self-hosting CLI for arXiv Lens: init wizard, topic generator, doctor, and scheduler."""
+"""Self-hosting CLI for arXiv Lens setup, topics, diagnostics, and schedules."""
 
 import argparse
+import getpass
 import os
 import sys
 
@@ -21,11 +22,37 @@ _API_KEY_ENV_FOR_PROVIDER: dict[str, str] = {
     'openai': 'OPENAI_API_KEY',
     'claude': 'CLAUDE_API_KEY',
 }
+_MANAGED_INIT_ENV_KEYS: tuple[str, ...] = (
+    'ARXIV_CATEGORY',
+    'PREFERRED_PROVIDER',
+    'FALLBACK_ORDER',
+    'DOMAIN_PROFILE',
+    'TOPICS_FILE',
+    'GEMINI_API_KEY',
+    'OPENAI_API_KEY',
+    'CLAUDE_API_KEY',
+    'ANTHROPIC_API_KEY',
+    'GEMINI_BACKEND',
+    'OPENAI_BACKEND',
+    'CLAUDE_BACKEND',
+    'GEMINI_MODEL',
+    'OPENAI_MODEL',
+    'CLAUDE_MODEL',
+)
 
 
 def _prompt_value(label: str, default: str = '') -> str:
     suffix = f' [{default}]' if default else ''
     raw = input(f'{label}{suffix}: ').strip()
+    return raw or default
+
+
+def _prompt_secret(label: str, default: str = '') -> str:
+    suffix = ' [set]' if default else ''
+    if sys.stdin.isatty():
+        raw = getpass.getpass(f'{label}{suffix}: ').strip()
+    else:
+        raw = input(f'{label}{suffix}: ').strip()
     return raw or default
 
 
@@ -49,59 +76,75 @@ def _print_doctor_checks(checks: list[dict[str, str]]) -> int:
 
 def _handle_init(args: argparse.Namespace) -> int:
     env_path = os.path.abspath(args.env_file)
-    if args.non_interactive:
-        raw_cat = args.category or 'astro-ph.HE'
-        provider = (args.provider or 'gemini').strip().lower()
-        api_key = (args.api_key or '').strip()
-        model = (args.model or '').strip()
-        site_title = (args.site_title or 'arXiv Lens').strip()
-        obsidian_vault = (args.obsidian_vault or '').strip()
-        scix_token = (args.scix_token or '').strip()
-        generate_topics = bool(args.generate_topics)
-    else:
-        print('=== arXiv Lens Setup Wizard ===\nBuilt-in category presets:')
-        for idx, (cat_code, desc) in enumerate(_PRESET_CHOICES, start=1):
-            print(f'  {idx}. {cat_code:12s} - {desc}')
-        print('  Or enter any arXiv category (e.g. cs.AI, quant-ph, astro-ph.GA,gr-qc).')
-        choice = _prompt_value('arXiv category (number or code)', args.category or 'astro-ph.HE')
-        if choice.isdigit() and 1 <= int(choice) <= len(_PRESET_CHOICES):
-            raw_cat = _PRESET_CHOICES[int(choice) - 1][0]
+    try:
+        if args.non_interactive:
+            raw_cat = args.category or 'astro-ph.HE'
+            provider = (args.provider or 'gemini').strip().lower()
+            api_key = (args.api_key or '').strip()
+            model = (args.model or '').strip()
+            site_title = (args.site_title or 'arXiv Lens').strip()
+            obsidian_vault = (args.obsidian_vault or '').strip()
+            scix_token = (args.scix_token or '').strip()
+            generate_topics = bool(args.generate_topics)
         else:
-            raw_cat = choice
-        try:
-            cats_preview = config.parse_arxiv_categories(raw_cat)
-        except ValueError as exc:
-            print(f'Init failed: {exc}', file=sys.stderr)
-            return 1
+            print('=== arXiv Lens Setup Wizard ===\nBuilt-in category presets:')
+            for idx, (cat_code, desc) in enumerate(_PRESET_CHOICES, start=1):
+                print(f'  {idx}. {cat_code:12s} - {desc}')
+            print('  Or enter any arXiv category (e.g. cs.AI, quant-ph, astro-ph.GA,gr-qc).')
+            choice = _prompt_value(
+                'arXiv category (number or code)', args.category or 'astro-ph.HE'
+            )
+            if choice.isdigit() and 1 <= int(choice) <= len(_PRESET_CHOICES):
+                raw_cat = _PRESET_CHOICES[int(choice) - 1][0]
+            else:
+                raw_cat = choice
+            try:
+                cats_preview = config.parse_arxiv_categories(raw_cat)
+            except ValueError as exc:
+                print(f'Init failed: {exc}', file=sys.stderr)
+                return 1
 
-        provider = _prompt_value(
-            'LLM provider (gemini / openai / claude)', args.provider or 'gemini'
-        ).lower()
-        api_key = _prompt_value(
-            f'{_API_KEY_ENV_FOR_PROVIDER.get(provider, "API_KEY")} (leave blank for local CLI)',
-            args.api_key or '',
-        )
-        model = _prompt_value(
-            'Model override (leave blank for recommended default)', args.model or ''
-        )
-        site_title = _prompt_value('Site title', args.site_title or 'arXiv Lens')
-        obsidian_vault = _prompt_value('Obsidian vault path (optional)', args.obsidian_vault or '')
-        scix_token = ''
-        if config.get_citation_mode(cats_preview) != 'off':
-            scix_token = _prompt_value(
-                'NASA SciX / ADS token (optional, INSPIRE fallback if blank)', args.scix_token or ''
+            provider = _prompt_value(
+                'LLM provider (gemini / openai / claude)', args.provider or 'gemini'
+            ).lower()
+            if provider not in _API_KEY_ENV_FOR_PROVIDER:
+                print(
+                    f'Init failed: unsupported provider {provider!r} '
+                    '(choose gemini, openai, or claude)',
+                    file=sys.stderr,
+                )
+                return 1
+            api_key = _prompt_secret(
+                f'{_API_KEY_ENV_FOR_PROVIDER[provider]} (leave blank for local CLI)',
+                args.api_key or '',
             )
-        needs_custom = len(cats_preview) > 1 or cats_preview[0].lower() not in {
-            k.lower() for k in profiles.BUILTIN_PROFILES
-        }
-        generate_topics = bool(args.generate_topics) or (
-            needs_custom
-            and bool(api_key)
-            and _prompt_yes_no(
-                f'Generate a tailored topics.json for {raw_cat} using {provider} now?',
-                default=True,
+            model = _prompt_value(
+                'Model override (leave blank for recommended default)', args.model or ''
             )
-        )
+            site_title = _prompt_value('Site title', args.site_title or 'arXiv Lens')
+            obsidian_vault = _prompt_value(
+                'Obsidian vault path (optional)', args.obsidian_vault or ''
+            )
+            scix_token = ''
+            if config.get_citation_mode(cats_preview) != 'off':
+                scix_token = _prompt_secret(
+                    'NASA SciX / ADS token (optional, INSPIRE fallback if blank)',
+                    args.scix_token or '',
+                )
+            needs_custom = len(cats_preview) > 1 or cats_preview[0].lower() not in {
+                profile_key.lower() for profile_key in profiles.BUILTIN_PROFILES
+            }
+            generate_topics = bool(args.generate_topics) or (
+                needs_custom
+                and bool(api_key)
+                and _prompt_yes_no(
+                    f'Generate a tailored topics.json for {raw_cat} using {provider} now?',
+                    default=True,
+                )
+            )
+    except (KeyboardInterrupt, EOFError):
+        print('\nInit cancelled.', file=sys.stderr)
+        return 1
 
     try:
         categories = config.parse_arxiv_categories(raw_cat)
@@ -131,12 +174,17 @@ def _handle_init(args: argparse.Namespace) -> int:
     if scix_token:
         env_values['SCIX_API_TOKEN'] = scix_token
 
+    had_existing_env = os.path.exists(env_path)
     written_path = setup_tools.write_env_file(env_values, env_path, backup=True)
+    if had_existing_env:
+        print(f'Backed up existing config to {written_path}.bak (mode 0600).')
     print(f'Saved configuration to {written_path} (mode 0600).')
 
     if generate_topics:
-        for key, val in env_values.items():
-            os.environ[key] = val
+        for managed_key in _MANAGED_INIT_ENV_KEYS:
+            os.environ.pop(managed_key, None)
+        for key, env_val in env_values.items():
+            os.environ[key] = env_val
         config.reload_config()
         topics_out = os.path.join(os.path.dirname(written_path), 'topics.json')
         try:
@@ -168,8 +216,16 @@ def _handle_topics(args: argparse.Namespace) -> int:
         except ValueError as exc:
             print(f'Invalid topics file: {exc}', file=sys.stderr)
             return 1
-        print(f'Valid topics file ({len(specs)} topics): ' + ', '.join(t.short for t in specs))
+        print(
+            f'Valid topics file ({len(specs)} topics): ' + ', '.join(spec.short for spec in specs)
+        )
         return 0
+
+    try:
+        config.require_valid_config()
+    except (ValueError, RuntimeError) as exc:
+        print(f'Invalid configuration: {exc}', file=sys.stderr)
+        return 1
 
     category = args.category or config.ARXIV_CATEGORY
     try:
@@ -195,23 +251,40 @@ def _handle_doctor(args: argparse.Namespace) -> int:
 
 def _handle_schedule(args: argparse.Namespace) -> int:
     if args.sched_cmd == 'status':
-        st = setup_tools.get_schedule_status(platform_name=args.platform)
-        print(f'Platform: {st["platform"]}')
-        print(f'Daily schedule installed: {st["daily_installed"]}')
-        if st.get('daily_path'):
-            print(f'  Daily plist: {st["daily_path"]}')
-        if st.get('web_path'):
-            print(f'  Web plist:   {st["web_path"]} (installed={st["web_installed"]})')
+        try:
+            status_info = setup_tools.get_schedule_status(platform_name=args.platform)
+        except (ValueError, RuntimeError, OSError) as exc:
+            print(f'Schedule status failed: {exc}', file=sys.stderr)
+            return 1
+        print(f'Platform: {status_info["platform"]}')
+        print(f'Daily schedule installed: {status_info["daily_installed"]}')
+        if status_info.get('daily_path'):
+            print(f'  Daily plist: {status_info["daily_path"]}')
+        if status_info.get('web_path'):
+            print(
+                f'  Web plist:   {status_info["web_path"]} '
+                f'(installed={status_info["web_installed"]})'
+            )
         return 0
 
     if args.sched_cmd == 'uninstall':
-        res = setup_tools.uninstall_schedule(platform_name=args.platform, dry_run=args.dry_run)
+        try:
+            res = setup_tools.uninstall_schedule(platform_name=args.platform, dry_run=args.dry_run)
+        except (ValueError, RuntimeError, OSError) as exc:
+            print(f'Schedule uninstall failed: {exc}', file=sys.stderr)
+            return 1
         prefix = 'Would remove' if res['dry_run'] else 'Removed'
         print(f'{prefix}: {", ".join(res["removed"]) or "nothing installed"}')
         return 0
 
     if args.sched_cmd == 'install':
+        if not 1 <= args.port <= 65535:
+            print(
+                f'Schedule install failed: port must be 1..65535, got {args.port}', file=sys.stderr
+            )
+            return 1
         try:
+            config.require_valid_config()
             slots = setup_tools.parse_schedule_times(args.times)
             res = setup_tools.install_schedule(
                 platform_name=args.platform,
@@ -221,7 +294,7 @@ def _handle_schedule(args: argparse.Namespace) -> int:
                 port=args.port,
                 dry_run=bool(args.dry_run),
             )
-        except (ValueError, RuntimeError) as exc:
+        except (ValueError, RuntimeError, OSError) as exc:
             print(f'Schedule install failed: {exc}', file=sys.stderr)
             return 1
 
@@ -239,58 +312,95 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description='Initialize, diagnose, and schedule your self-hosted arXiv Lens instance.'
     )
-    sub = parser.add_subparsers(dest='cmd', required=True)
+    subparsers = parser.add_subparsers(dest='cmd', required=True)
 
-    p_init = sub.add_parser('init', help='Interactive (or scripted) .env configuration wizard.')
-    p_init.add_argument('--non-interactive', action='store_true', help='Skip interactive prompts.')
-    p_init.add_argument('--env-file', default='.env', help='Target .env path (default: .env).')
-    p_init.add_argument('--category', default=None, help='arXiv category or comma-separated list.')
-    p_init.add_argument('--provider', default=None, help='LLM provider (gemini, openai, claude).')
-    p_init.add_argument('--api-key', default=None, help='Provider API key.')
-    p_init.add_argument('--model', default=None, help='Optional model override.')
-    p_init.add_argument('--site-title', default=None, help='Site header title.')
-    p_init.add_argument('--obsidian-vault', default=None, help='Optional Obsidian vault path.')
-    p_init.add_argument('--scix-token', default=None, help='Optional NASA SciX / ADS token.')
-    p_init.add_argument(
+    init_parser = subparsers.add_parser(
+        'init', help='Interactive (or scripted) .env configuration wizard.'
+    )
+    init_parser.add_argument(
+        '--non-interactive', action='store_true', help='Skip interactive prompts.'
+    )
+    init_parser.add_argument('--env-file', default='.env', help='Target .env path (default: .env).')
+    init_parser.add_argument(
+        '--category', default=None, help='arXiv category or comma-separated list.'
+    )
+    init_parser.add_argument(
+        '--provider', default=None, help='LLM provider (gemini, openai, claude).'
+    )
+    init_parser.add_argument('--api-key', default=None, help='Provider API key.')
+    init_parser.add_argument('--model', default=None, help='Optional model override.')
+    init_parser.add_argument('--site-title', default=None, help='Site header title.')
+    init_parser.add_argument('--obsidian-vault', default=None, help='Optional Obsidian vault path.')
+    init_parser.add_argument('--scix-token', default=None, help='Optional NASA SciX / ADS token.')
+    init_parser.add_argument(
         '--generate-topics',
         action='store_true',
         help='Generate topics.json using the configured LLM.',
     )
 
-    p_topics = sub.add_parser('topics', help='Generate or validate a custom topics.json file.')
-    p_topics.add_argument('--category', default=None, help='Target arXiv category code(s).')
-    p_topics.add_argument('--out', default='topics.json', help='Output JSON path.')
-    p_topics.add_argument('--count', type=int, default=8, help='Target topic count (4-14).')
-    p_topics.add_argument('--validate', default=None, help='Validate an existing topics JSON file.')
+    topics_parser = subparsers.add_parser(
+        'topics', help='Generate or validate a custom topics.json file.'
+    )
+    topics_parser.add_argument('--category', default=None, help='Target arXiv category code(s).')
+    topics_parser.add_argument('--out', default='topics.json', help='Output JSON path.')
+    topics_parser.add_argument('--count', type=int, default=8, help='Target topic count (4-14).')
+    topics_parser.add_argument(
+        '--validate', default=None, help='Validate an existing topics JSON file.'
+    )
 
-    p_doc = sub.add_parser('doctor', help='Verify Python deps, config, profile, and LLM setup.')
-    p_doc.add_argument('--live', action='store_true', help='Run live arXiv and LLM pings.')
+    doctor_parser = subparsers.add_parser(
+        'doctor', help='Verify Python deps, config, profile, and LLM setup.'
+    )
+    doctor_parser.add_argument('--live', action='store_true', help='Run live arXiv and LLM pings.')
 
-    p_sched = sub.add_parser('schedule', help='Install, inspect, or remove local daily schedules.')
-    sched_sub = p_sched.add_subparsers(dest='sched_cmd', required=True)
+    schedule_parser = subparsers.add_parser(
+        'schedule', help='Install, inspect, or remove local daily schedules.'
+    )
+    sched_subparsers = schedule_parser.add_subparsers(dest='sched_cmd', required=True)
 
-    p_si = sched_sub.add_parser('install', help='Install macOS launchd or Linux cron schedule.')
-    p_si.add_argument(
+    install_parser = sched_subparsers.add_parser(
+        'install', help='Install macOS launchd or Linux cron schedule.'
+    )
+    install_parser.add_argument(
         '--times',
         default=None,
-        help='Comma-separated HH:MM local times (default: 09:30,10:30,11:30,12:30,14:00,16:00).',
+        help=(
+            'Comma-separated HH:MM local times '
+            '(default: 09:30,10:30,11:30,12:30,14:00,16:00; tuned for UTC+8).'
+        ),
     )
-    p_si.add_argument(
+    install_parser.add_argument(
         '--auto-publish', action='store_true', help='Publish to gh-pages after digest.'
     )
-    p_si.add_argument(
+    install_parser.add_argument(
         '--with-web', action='store_true', help='Also install macOS web server agent.'
     )
-    p_si.add_argument('--port', type=int, default=8080, help='Web server port (default: 8080).')
-    p_si.add_argument('--platform', default=None, help='Override platform (darwin or linux).')
-    p_si.add_argument('--dry-run', action='store_true', help='Preview without modifying OS config.')
+    install_parser.add_argument(
+        '--port', type=int, default=8080, help='Web server port 1-65535 (default: 8080).'
+    )
+    install_parser.add_argument(
+        '--platform', default=None, help='Override platform (darwin or linux).'
+    )
+    install_parser.add_argument(
+        '--dry-run', action='store_true', help='Preview without modifying OS config.'
+    )
 
-    p_ss = sched_sub.add_parser('status', help='Check installed local schedule status.')
-    p_ss.add_argument('--platform', default=None, help='Override platform (darwin or linux).')
+    status_parser = sched_subparsers.add_parser(
+        'status', help='Check installed local schedule status.'
+    )
+    status_parser.add_argument(
+        '--platform', default=None, help='Override platform (darwin or linux).'
+    )
 
-    p_su = sched_sub.add_parser('uninstall', help='Remove managed local schedule.')
-    p_su.add_argument('--platform', default=None, help='Override platform (darwin or linux).')
-    p_su.add_argument('--dry-run', action='store_true', help='Preview without modifying OS config.')
+    uninstall_parser = sched_subparsers.add_parser(
+        'uninstall', help='Remove managed local schedule.'
+    )
+    uninstall_parser.add_argument(
+        '--platform', default=None, help='Override platform (darwin or linux).'
+    )
+    uninstall_parser.add_argument(
+        '--dry-run', action='store_true', help='Preview without modifying OS config.'
+    )
 
     return parser
 

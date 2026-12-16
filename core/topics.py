@@ -2,10 +2,11 @@
 
 from html import unescape as _html_unescape
 import re
+import warnings
 
 from core.profiles import BUILTIN_PROFILES, DomainProfile, TopicSpec, resolve_domain_profile
 
-# Maps legacy astro-ph.HE labels, slugs, and short names (lowercased) to an
+# maps legacy astro-ph.HE labels, slugs, and short names (lowercased) to an
 # intermediate key so historical migration can distinguish SNe/TDE, BH/Jet,
 # and Theory/Inst before collapsing to canonical slugs.
 LEGACY_RAW_TO_KEY: dict[str, str] = {
@@ -59,7 +60,7 @@ _RX_INST_ONLY = re.compile(
     re.I,
 )
 _RX_FXT = re.compile(
-    r'\b(fast x-ray transients?|efxts?|fxts?|ep\s*2[456]\d{4}[a-z]?|wxt\s*2[456]\d{4}|lfbots?)\b',
+    r'\b(fast x-ray transients?|efxts?|fxts?|ep\s*2\d\d{4}[a-z]?|wxt\s*2\d\d{4}|lfbots?)\b',
     re.I,
 )
 _RX_EP = re.compile(r'\b(einstein probe|ep-wxt|ep-fxt)\b', re.I)
@@ -101,28 +102,40 @@ _RX_XRB = re.compile(
     re.I,
 )
 
+PROFILE_STARTUP_ERROR: str | None = None
 try:
     _active_profile: DomainProfile = resolve_domain_profile()
-except ValueError:
+except ValueError as _profile_exc:
+    PROFILE_STARTUP_ERROR = str(_profile_exc)
+    warnings.warn(
+        f'Falling back to general topic profile: {_profile_exc}',
+        UserWarning,
+        stacklevel=1,
+    )
     _active_profile = BUILTIN_PROFILES['general']
 TOPICS: tuple[TopicSpec, ...] = _active_profile.topics
-TOPIC_BY_SLUG: dict[str, TopicSpec] = {t.slug: t for t in TOPICS}
-TOPIC_BY_LABEL: dict[str, TopicSpec] = {t.label: t for t in TOPICS}
-TOPIC_BY_SHORT: dict[str, TopicSpec] = {t.short.lower(): t for t in TOPICS}
+TOPIC_BY_SLUG: dict[str, TopicSpec] = {topic.slug: topic for topic in TOPICS}
+TOPIC_BY_LABEL: dict[str, TopicSpec] = {topic.label: topic for topic in TOPICS}
+TOPIC_BY_SHORT: dict[str, TopicSpec] = {topic.short.lower(): topic for topic in TOPICS}
 
 
 def reload_active_profile() -> DomainProfile:
-    """Re-resolve the active ``DomainProfile`` from ``core.config`` and sync lookup tables.
+    """Re-resolve the active ``DomainProfile`` and refresh topic lookup tables.
 
     Returns:
         Newly active ``DomainProfile``.
+
+    Raises:
+        ValueError: If ``DOMAIN_PROFILE`` or ``TOPICS_FILE`` is invalid.
     """
-    global _active_profile, TOPICS, TOPIC_BY_SLUG, TOPIC_BY_LABEL, TOPIC_BY_SHORT
+    global PROFILE_STARTUP_ERROR, _active_profile, TOPICS, TOPIC_BY_SLUG
+    global TOPIC_BY_LABEL, TOPIC_BY_SHORT
     _active_profile = resolve_domain_profile()
+    PROFILE_STARTUP_ERROR = None
     TOPICS = _active_profile.topics
-    TOPIC_BY_SLUG = {t.slug: t for t in TOPICS}
-    TOPIC_BY_LABEL = {t.label: t for t in TOPICS}
-    TOPIC_BY_SHORT = {t.short.lower(): t for t in TOPICS}
+    TOPIC_BY_SLUG = {topic.slug: topic for topic in TOPICS}
+    TOPIC_BY_LABEL = {topic.label: topic for topic in TOPICS}
+    TOPIC_BY_SHORT = {topic.short.lower(): topic for topic in TOPICS}
     return _active_profile
 
 
@@ -137,41 +150,18 @@ def get_topics() -> tuple[TopicSpec, ...]:
 
 
 def get_topic_by_slug() -> dict[str, TopicSpec]:
-    """Return the active slug-to-``TopicSpec`` lookup mapping."""
-    return TOPIC_BY_SLUG
+    """Return a copy of the active slug-to-``TopicSpec`` lookup mapping."""
+    return dict(TOPIC_BY_SLUG)
 
 
 def get_topic_by_short() -> dict[str, TopicSpec]:
-    """Return the active lowercase-short-name-to-``TopicSpec`` lookup mapping."""
-    return TOPIC_BY_SHORT
+    """Return a copy of the active lowercase-short-name-to-``TopicSpec`` mapping."""
+    return dict(TOPIC_BY_SHORT)
 
 
 def get_active_method_tags() -> tuple[str, ...]:
     """Return the method tags configured for the active ``DomainProfile``."""
     return _active_profile.method_tags
-
-
-def classify_legacy_key(raw: str) -> str:
-    """Return an intermediate legacy or canonical slug key from a raw topic string.
-
-    Preserves legacy HE bucket keys such as ``sne_tde``, ``bh_jet``, and
-    ``theory_inst`` when ``astro-ph.HE`` is active so offline migration can
-    split them using paper text.
-
-    Args:
-        raw: Topic label, slug, or short badge label.
-
-    Returns:
-        Matched legacy key or canonical topic slug, or empty string if unknown.
-    """
-    cleaned = _html_unescape(raw or '').strip().rstrip('：:').strip()
-    if not cleaned:
-        return ''
-    lower = cleaned.lower()
-    if _active_profile.is_legacy_he and lower in LEGACY_RAW_TO_KEY:
-        return LEGACY_RAW_TO_KEY[lower]
-    spec = resolve_topic(cleaned)
-    return spec.slug if spec else ''
 
 
 def resolve_topic(raw: str) -> TopicSpec | None:
@@ -201,6 +191,29 @@ def resolve_topic(raw: str) -> TopicSpec | None:
         if spec.label.lower() == lower or spec.label_en.lower() == lower:
             return spec
     return None
+
+
+def classify_legacy_key(raw: str) -> str:
+    """Return an intermediate legacy or canonical slug key from a raw topic string.
+
+    Preserves legacy HE bucket keys such as ``sne_tde``, ``bh_jet``, and
+    ``theory_inst`` when ``astro-ph.HE`` is active so offline migration can
+    split them using paper text.
+
+    Args:
+        raw: Topic label, slug, or short badge label.
+
+    Returns:
+        Matched legacy key or canonical topic slug, or empty string if unknown.
+    """
+    cleaned = _html_unescape(raw or '').strip().rstrip('：:').strip()
+    if not cleaned:
+        return ''
+    lower = cleaned.lower()
+    if _active_profile.is_legacy_he and lower in LEGACY_RAW_TO_KEY:
+        return LEGACY_RAW_TO_KEY[lower]
+    spec = resolve_topic(cleaned)
+    return spec.slug if spec else ''
 
 
 def reclassify_paper_topics(
@@ -240,9 +253,9 @@ def reclassify_paper_topics(
 
     legacy_keys: list[str] = []
     for raw in raw_topics:
-        k = classify_legacy_key(raw)
-        if k and k not in legacy_keys:
-            legacy_keys.append(k)
+        legacy_key = classify_legacy_key(raw)
+        if legacy_key and legacy_key not in legacy_keys:
+            legacy_keys.append(legacy_key)
 
     text = f'{title} {summary}'
     cats = set((categories or '').split())

@@ -1,6 +1,13 @@
 <div align="center">
-  <img src="static/favicon.svg" alt="arXiv Lens" width="76" height="76" />
-  <h1>arXiv Lens</h1>
+  <p>
+    <a href="https://jyangch.github.io/arxiv-lens/">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="static/logo-dark.svg" />
+        <source media="(prefers-color-scheme: light)" srcset="static/logo-light.svg" />
+        <img src="static/logo-light.svg" alt="arXiv Lens" height="48" />
+      </picture>
+    </a>
+  </p>
   <p>Bilingual (<code>中 / EN</code>) daily <code>astro-ph.HE</code> literature workbench and static digest for high-energy astrophysics.</p>
   <p><a href="https://jyangch.github.io/arxiv-lens/"><strong>Live Daily Digest →</strong></a></p>
 </div>

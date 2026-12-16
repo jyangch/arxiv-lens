@@ -47,19 +47,9 @@ python lens.py schedule install --dry-run   # Preview first
 python lens.py schedule install
 ```
 
-## CLI Commands
-
-```bash
-python lens.py init | topics | doctor | schedule {install,status,uninstall}
-python report.py [--date YYYY-MM-DD] [--skip-existing] [--allow-not-ready] [--skip-empty]
-python corpus.py search "query" | similar <arxiv_id> | recommend --days 30 | rerender
-python citations.py refresh --days 30 --rerender
-python pages.py build | publish [--dry-run] | restore
-```
-
 ## Configuration
 
-Copy [`.env.example`](.env.example) to `.env` or run `python lens.py init`. Setting any API key automatically activates its public API backend (`gemini-2.5-flash`, `gpt-4.1-mini`, or `claude-sonnet-4-6`). See [`core/config.py`](core/config.py) for all options and defaults.
+Copy [`.env.example`](.env.example) to `.env` or run `python lens.py init`. Setting any API key automatically activates its public API backend (`gemini-3.8-flash`, `gpt-6.2-sol`, or `claude-sonnet-5-5`, overridable via `*_MODEL`). See [`core/config.py`](core/config.py) for all options and defaults.
 
 | Variable | Purpose | Default |
 |---|---|---|

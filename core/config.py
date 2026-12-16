@@ -38,9 +38,9 @@ _ASTRO_OBJECT_PREFIXES = ('astro-ph', 'gr-qc')
 _PHYSICS_CITATION_PREFIXES = ('astro-ph', 'gr-qc', 'hep-', 'nucl-')
 
 _API_DEFAULT_MODELS: dict[str, str] = {
-    'gemini': 'gemini-2.5-flash',
-    'openai': 'gpt-4.1-mini',
-    'claude': 'claude-sonnet-4-6',
+    'gemini': 'gemini-3.8-flash',
+    'openai': 'gpt-6.2-sol',
+    'claude': 'claude-sonnet-5-5',
 }
 _CLI_DEFAULT_MODELS: dict[str, str] = {
     'gemini': 'gemini-4-hydrogen-high',

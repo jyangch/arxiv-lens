@@ -119,13 +119,10 @@
           </div>
         {% endif %}
 
-        {% if p.nearest_positive %}
+        {% if p.matched_labels is defined and p.matched_labels %}
           <div class="rec-reason">
-            <span class="rec-reason-kicker">Similar to</span>
-            <a class="rec-reason-link" href="{{ p.nearest_positive.similar_href if p.nearest_positive.similar_href is defined and p.nearest_positive.similar_href else '/similar/' ~ p.nearest_positive.pid }}"{% if link_target %} target="{{ link_target }}"{% endif %}>
-              {%- if p.nearest_positive.title_zh %}<span class="corpus-lang-zh{% if p.nearest_positive.title %} has-en-pair{% endif %}">{{ p.nearest_positive.title_zh }}</span>{% endif -%}
-              {%- if p.nearest_positive.title %}<span class="corpus-lang-en{% if p.nearest_positive.title_zh %} has-zh-pair{% endif %}">{{ p.nearest_positive.title }}</span>{% endif -%}
-            </a>
+            <span class="rec-reason-kicker">Matched</span>
+            <span class="rec-reason-text">{% for term in p.matched_labels %}{% if not loop.first %}<span class="ui-sep" aria-hidden="true"></span>{% endif %}<span>{{ term }}</span>{% endfor %}</span>
           </div>
         {% elif p.shared_labels is defined and p.shared_labels %}
           <div class="rec-reason">

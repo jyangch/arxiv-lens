@@ -979,11 +979,18 @@ def recommend_papers(
                 contribs = row_vec.data * weights[row_vec.indices]
                 pos_mask = contribs > 0
                 if np.any(pos_mask):
-                    best = np.argsort(-contribs)[:4]
+                    best = np.argsort(-contribs)[:12]
                     for b in best:
                         if contribs[b] > 0:
                             matched_terms.append(feature_names[int(row_vec.indices[b])])
             card['matched_terms'] = matched_terms
+            card['matched_labels'] = [
+                sig['label']
+                for sig in format_profile_signals(
+                    [{'term': t} for t in matched_terms],
+                    max_items=4,
+                )
+            ]
 
             sims_to_pos = (pos_submatrix @ row_vec.T).toarray().ravel()
             best_pos_local = int(np.argmax(sims_to_pos))

@@ -54,12 +54,13 @@ def _format_env_value(value: str) -> str:
     return cleaned
 
 
-def write_env_file(values: dict[str, str], env_path: str) -> str:
+def write_env_file(values: dict[str, str], env_path: str, *, backup: bool = True) -> str:
     """Atomically write ``.env`` with ``0o600`` permissions, backing up any existing file.
 
     Args:
         values: Ordered mapping of environment variable names to string values.
         env_path: Destination ``.env`` file path.
+        backup: When True (default), copy any existing file at ``env_path`` to ``.env.bak``.
 
     Returns:
         Absolute path to the written ``.env`` file.
@@ -68,7 +69,7 @@ def write_env_file(values: dict[str, str], env_path: str) -> str:
     parent = os.path.dirname(abs_path) or '.'
     os.makedirs(parent, exist_ok=True)
 
-    if os.path.isfile(abs_path):
+    if backup and os.path.isfile(abs_path):
         backup_path = abs_path + '.bak'
         shutil.copy2(abs_path, backup_path)
         with contextlib.suppress(OSError):
@@ -262,6 +263,9 @@ def run_doctor(*, live: bool = False, reports_dir: str | None = None) -> list[di
             ),
         }
     )
+
+    if config.STARTUP_ERROR:
+        checks.append({'status': 'FAIL', 'name': 'Config', 'detail': config.STARTUP_ERROR})
 
     try:
         profile = profiles.resolve_domain_profile()

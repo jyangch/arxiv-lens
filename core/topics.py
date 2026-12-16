@@ -1,8 +1,9 @@
 """Single-source topic taxonomy, prompt lines, classifier, and active profile state."""
 
+from html import unescape as _html_unescape
 import re
 
-from core.profiles import DomainProfile, TopicSpec, resolve_domain_profile
+from core.profiles import BUILTIN_PROFILES, DomainProfile, TopicSpec, resolve_domain_profile
 
 # Maps legacy astro-ph.HE labels, slugs, and short names (lowercased) to an
 # intermediate key so historical migration can distinguish SNe/TDE, BH/Jet,
@@ -100,7 +101,10 @@ _RX_XRB = re.compile(
     re.I,
 )
 
-_active_profile: DomainProfile = resolve_domain_profile()
+try:
+    _active_profile: DomainProfile = resolve_domain_profile()
+except ValueError:
+    _active_profile = BUILTIN_PROFILES['general']
 TOPICS: tuple[TopicSpec, ...] = _active_profile.topics
 TOPIC_BY_SLUG: dict[str, TopicSpec] = {t.slug: t for t in TOPICS}
 TOPIC_BY_LABEL: dict[str, TopicSpec] = {t.label: t for t in TOPICS}
@@ -160,7 +164,7 @@ def classify_legacy_key(raw: str) -> str:
     Returns:
         Matched legacy key or canonical topic slug, or empty string if unknown.
     """
-    cleaned = (raw or '').strip().rstrip('：:').strip()
+    cleaned = _html_unescape(raw or '').strip().rstrip('：:').strip()
     if not cleaned:
         return ''
     lower = cleaned.lower()
@@ -179,7 +183,7 @@ def resolve_topic(raw: str) -> TopicSpec | None:
     Returns:
         Matching ``TopicSpec``, or ``None`` if unrecognized.
     """
-    cleaned = (raw or '').strip().rstrip('：:').strip()
+    cleaned = _html_unescape(raw or '').strip().rstrip('：:').strip()
     if not cleaned:
         return None
     if cleaned in TOPIC_BY_LABEL:

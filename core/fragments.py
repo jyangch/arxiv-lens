@@ -5,8 +5,8 @@ from html import escape as _html_escape, unescape as _html_unescape
 import os
 import re
 
-from core import topics
-from core.io_utils import atomic_write_text
+from core import config, topics
+from core.io_utils import atomic_write_text, category_to_slug
 from core.pub_status import classify_pub_status, normalize_status_label
 from core.topics import (
     classify_legacy_key,
@@ -168,8 +168,22 @@ def extract_fragment_from_report_html(full_html: str) -> tuple[str, str]:
     return strip_paper_tags(chunk), provider
 
 
+def get_fragments_dir(reports_dir: str) -> str:
+    """Return the category-isolated fragments directory for ``reports_dir``.
+
+    Preserves the legacy ``<reports_dir>/fragments`` path for the canonical
+    single ``astro-ph.HE`` feed and namespaces all other category feeds under
+    ``<reports_dir>/fragments/<category_slug>`` to prevent cross-category bleed.
+    """
+    base_dir = os.path.join(reports_dir, 'fragments')
+    active = config.ARXIV_CATEGORIES
+    if len(active) == 1 and active[0].lower() == 'astro-ph.he':
+        return base_dir
+    return os.path.join(base_dir, category_to_slug(active))
+
+
 def save_fragment(date_str: str, fragment_html: str, provider: str, reports_dir: str) -> str:
-    """Persist a clean body fragment under ``<reports_dir>/fragments/<date>.html``.
+    """Persist a clean body fragment under the active category's fragments directory.
 
     Args:
         date_str: Report date formatted as ``YYYY-MM-DD``.
@@ -180,7 +194,7 @@ def save_fragment(date_str: str, fragment_html: str, provider: str, reports_dir:
     Returns:
         Path of the written fragment file.
     """
-    frag_dir = os.path.join(reports_dir, 'fragments')
+    frag_dir = get_fragments_dir(reports_dir)
     path = os.path.join(frag_dir, f'{date_str}.html')
     clean_body = strip_paper_tags(fragment_html).strip()
     content = f'<!-- provider: {provider} -->\n{clean_body}\n'
@@ -198,7 +212,7 @@ def load_fragment(date_str: str, reports_dir: str) -> tuple[str, str] | None:
     Returns:
         Tuple ``(fragment_html, provider)``, or ``None`` if the file is absent.
     """
-    path = os.path.join(reports_dir, 'fragments', f'{date_str}.html')
+    path = os.path.join(get_fragments_dir(reports_dir), f'{date_str}.html')
     if not os.path.exists(path):
         return None
     with open(path, encoding='utf-8-sig') as f:
@@ -363,7 +377,7 @@ def parse_fragment(fragment_html: str) -> dict:
             m_lbl = re.search(r'<strong>([^<]+)</strong>', line)
             if not m_lbl:
                 continue
-            raw_label = m_lbl.group(1).strip().rstrip('：:').strip()
+            raw_label = _clean_text(m_lbl.group(1)).rstrip('：:').strip()
             spec = resolve_topic(raw_label)
             canonical_label = spec.label if spec else raw_label
             for num_s in re.findall(r'href="#p(\d+)"', line):

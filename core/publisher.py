@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import threading
 
-from core import citations, config, corpus, site_builder
+from core import citations, config, corpus, fragments, site_builder
 from core.io_utils import (
     ANY_REPORT_FILENAME_RE,
     get_report_filename_prefix,
@@ -382,7 +382,7 @@ def _has_exportable_reports(reports_dir: str) -> bool:
     for path in glob.glob(pattern):
         if name_re.fullmatch(os.path.basename(path)):
             return True
-    frag_dir = os.path.join(reports_dir, 'fragments')
+    frag_dir = fragments.get_fragments_dir(reports_dir)
     if os.path.isdir(frag_dir):
         for path in glob.glob(os.path.join(frag_dir, '*.html')):
             if _FRAGMENT_DATE_FILE_RE.match(os.path.basename(path)):

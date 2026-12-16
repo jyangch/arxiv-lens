@@ -14,6 +14,7 @@ from core.fragments import (
     extract_bare_arxiv_id,
     extract_display_arxiv_id,
     extract_fragment_from_report_html,
+    get_fragments_dir,
     load_fragment,
     migrate_fragment_topics,
     parse_fragment,
@@ -578,7 +579,7 @@ def bootstrap_corpus(
             _apply_digest_with_conn(conn, date_str, frag_html)
             reports += 1
 
-        frag_dir = os.path.join(reports_dir, 'fragments')
+        frag_dir = get_fragments_dir(reports_dir)
         if os.path.isdir(frag_dir):
             for path in sorted(glob.glob(os.path.join(frag_dir, '*.html'))):
                 m_f = _FRAG_FILE_RE.match(os.path.basename(path))
@@ -856,7 +857,7 @@ def migrate_all_fragments(
             except (OSError, ValueError):
                 continue
 
-        frag_dir = os.path.join(reports_dir, 'fragments')
+        frag_dir = get_fragments_dir(reports_dir)
         if os.path.isdir(frag_dir):
             for path in sorted(glob.glob(os.path.join(frag_dir, '*.html'))):
                 m_f = _FRAG_FILE_RE.match(os.path.basename(path))

@@ -16,6 +16,7 @@ from core.config import STARRED_REPORT
 from core.corpus import connect, ensure_bootstrapped
 from core.fragments import (
     extract_fragment_from_report_html,
+    get_fragments_dir,
     iter_paper_item_spans,
     load_fragment,
     parse_fragment,
@@ -104,7 +105,7 @@ def _export_daily_reports(
     resolved_db: str | None,
 ) -> list[str]:
     dates_set: set[str] = set()
-    frag_dir = os.path.join(reports_dir, 'fragments')
+    frag_dir = get_fragments_dir(reports_dir)
     if os.path.isdir(frag_dir):
         for path in glob.glob(os.path.join(frag_dir, '*.html')):
             base = os.path.basename(path)

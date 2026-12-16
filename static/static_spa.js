@@ -245,9 +245,12 @@
     var oHtml = (item.objects || []).map(function(o) {
       return '<a class="obj-tag" href="#search/' + encodeURIComponent(o) + '">' + esc(o) + '</a>';
     }).join('');
-    var citeHtml = item.citation_count > 0
-      ? '<a class="scix-tag is-cited" href="' + esc(item.scix_url) + '" target="_blank" rel="noopener noreferrer" title="Cited ' + item.citation_count + ' times · Open in NASA SciX"><span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>' + item.citation_count + '</span></a>'
-      : '<a class="scix-tag" href="' + esc(item.scix_url) + '" target="_blank" rel="noopener noreferrer" title="Open in NASA SciX / ADS">SciX</a>';
+    var citeHtml = '';
+    if (item.scix_url) {
+      citeHtml = item.citation_count > 0
+        ? '<a class="scix-tag is-cited" href="' + esc(item.scix_url) + '" target="_blank" rel="noopener noreferrer" title="Cited ' + item.citation_count + ' times · Open in NASA SciX"><span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>' + item.citation_count + '</span></a>'
+        : '<a class="scix-tag" href="' + esc(item.scix_url) + '" target="_blank" rel="noopener noreferrer" title="Open in NASA SciX / ADS">SciX</a>';
+    }
 
     var payload = esc(JSON.stringify({
       url: item.url || '',

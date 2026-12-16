@@ -525,6 +525,7 @@ def write_starred_html(
     starred_lang_btn_html = _render_lang_toggle_button_html()
     starred_theme_btn_html = _render_theme_toggle_button_html()
     starred_bilingual_js = _render_bilingual_report_js()
+    starred_citations_enabled = 'true' if config.get_citation_mode() != 'off' else 'false'
     starred_topic_catalog_json = safe_inline_json(
         [
             {'slug': topic.slug, 'short': topic.short, 'label': topic.label_en}
@@ -1210,6 +1211,7 @@ strong {{ color: var(--text-bright); font-weight: 600; }}
 </div>
 <script>
 const UNMARKED_PREFIX = 'arxiv-report-obsidian-unmarked:';
+const CITATIONS_ENABLED = {starred_citations_enabled};
 const TOPIC_CATALOG = {starred_topic_catalog_json};
 const TOPIC_BY_SLUG = Object.create(null);
 TOPIC_CATALOG.forEach(function(spec) {{ TOPIC_BY_SLUG[spec.slug] = spec; }});
@@ -1358,7 +1360,7 @@ function rowCitation(data) {{
     const scixUrl = String(
         (meta && meta.scix_url)
         || (data && data.scixUrl)
-        || (bare && bare !== 'Unknown' && bare !== '未记录'
+        || (CITATIONS_ENABLED && bare && bare !== 'Unknown' && bare !== '未记录'
             ? 'https://scixplorer.org/abs/arXiv:' + bare + '/abstract'
             : '')
     ).trim();

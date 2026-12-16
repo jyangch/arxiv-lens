@@ -79,18 +79,21 @@ jobs:
       - name: Generate daily digest
         id: generate
         shell: bash
+        env:
+          INPUT_DATE: ${{ inputs.date }}
+          INPUT_FORCE: ${{ inputs.force }}
         run: |
           before=$(python -c "from core.io_utils import list_report_dates; print(len(list_report_dates()))")
           args=(--allow-not-ready --skip-empty)
-          if [ "${{ inputs.force }}" != "true" ]; then
+          if [ "$INPUT_FORCE" != "true" ]; then
             args+=(--skip-existing)
           fi
-          if [ -n "${{ inputs.date }}" ]; then
-            args+=(--date "${{ inputs.date }}")
+          if [ -n "$INPUT_DATE" ]; then
+            args+=(--date "$INPUT_DATE")
           fi
           python report.py "${args[@]}"
           after=$(python -c "from core.io_utils import list_report_dates; print(len(list_report_dates()))")
-          if [ "$after" -gt 0 ] && { [ "$after" -gt "$before" ] || [ "${{ inputs.force }}" = "true" ]; }; then
+          if [ "$after" -gt 0 ] && { [ "$after" -gt "$before" ] || [ "$INPUT_FORCE" = "true" ]; }; then
             echo "should_publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "should_publish=false" >> "$GITHUB_OUTPUT"

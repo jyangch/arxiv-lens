@@ -87,7 +87,10 @@ def _generate_with_claude_api(prompt: str) -> str:
         max_tokens=16000,
         messages=[{'role': 'user', 'content': prompt}],
     )
-    return next(block.text for block in response.content if block.type == 'text')
+    text = next((block.text for block in response.content if block.type == 'text'), None)
+    if not text or not text.strip():
+        raise RuntimeError('Claude API returned an empty response.')
+    return text
 
 
 def _generate_with_claude_cli(prompt: str) -> str:
@@ -224,7 +227,10 @@ def _generate_with_gemini_api(prompt: str) -> str:
 
     client = genai.Client(api_key=config.GEMINI_API_KEY)
     response = client.models.generate_content(model=config.GEMINI_MODEL, contents=prompt)
-    return response.text
+    text = getattr(response, 'text', None)
+    if not text or not text.strip():
+        raise RuntimeError('Gemini API returned an empty response.')
+    return text
 
 
 def _generate_with_gemini_cli(prompt: str) -> str:
@@ -345,7 +351,10 @@ def _generate_with_openai_api(prompt: str) -> str:
         model=config.OPENAI_MODEL,
         messages=[{'role': 'user', 'content': prompt}],
     )
-    return response.choices[0].message.content
+    text = response.choices[0].message.content if response.choices else None
+    if not text or not text.strip():
+        raise RuntimeError('OpenAI API returned an empty response.')
+    return text
 
 
 def _resolve_codex_cli() -> str:
@@ -409,10 +418,8 @@ def _generate_with_openai_codex(prompt: str) -> str:
 
 
 def _generate_with_openai(prompt: str) -> str:
-    if config.OPENAI_BACKEND == 'api' and config.OPENAI_API_KEY:
-        return _generate_with_openai_api(prompt)
     if config.OPENAI_BACKEND == 'api':
-        print('   [openai] OPENAI_BACKEND=api but OPENAI_API_KEY is missing; using Codex CLI.')
+        return _generate_with_openai_api(prompt)
     return _generate_with_openai_codex(prompt)
 
 

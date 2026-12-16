@@ -12,10 +12,27 @@ import subprocess
 import sys
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_ARXIV_CATEGORY_RE = re.compile(r'^[a-zA-Z\-]+(?:\.[a-zA-Z\-]+)?$')
+_ARXIV_CATEGORY_RE = re.compile(r'^[a-zA-Z]+(?:-[a-zA-Z]+)*(?:\.[a-zA-Z]+(?:-[a-zA-Z]+)*)?$')
 _SSH_REMOTE_RE = re.compile(r'^git@([^:]+):(.+)$')
 _URL_CREDENTIALS_RE = re.compile(r'^(https?://)[^@\s/]+@', re.IGNORECASE)
 _ALLOWED_PROVIDERS = ('gemini', 'openai', 'claude')
+_ALLOWED_BACKENDS: dict[str, tuple[str, ...]] = {
+    'gemini': ('api', 'cli'),
+    'openai': ('api', 'codex'),
+    'claude': ('api', 'cli'),
+}
+_CANONICAL_CATEGORIES: dict[str, str] = {
+    'astro-ph.he': 'astro-ph.HE',
+    'astro-ph.ga': 'astro-ph.GA',
+    'astro-ph.co': 'astro-ph.CO',
+    'astro-ph.sr': 'astro-ph.SR',
+    'astro-ph.ep': 'astro-ph.EP',
+    'astro-ph.im': 'astro-ph.IM',
+    'gr-qc': 'gr-qc',
+    'hep-ph': 'hep-ph',
+    'hep-th': 'hep-th',
+    'hep-ex': 'hep-ex',
+}
 _ALLOWED_CITATION_MODES = frozenset({'auto', 'scix', 'inspire', 'off'})
 _ASTRO_OBJECT_PREFIXES = ('astro-ph', 'gr-qc')
 _PHYSICS_CITATION_PREFIXES = ('astro-ph', 'gr-qc', 'hep-', 'nucl-')
@@ -106,9 +123,10 @@ def parse_arxiv_categories(raw: str) -> tuple[str, ...]:
                 f'invalid arXiv category {token!r}; expected e.g. astro-ph.HE, gr-qc, cs.AI'
             )
         lowered = token.lower()
+        canonical = _CANONICAL_CATEGORIES.get(lowered, token)
         if lowered not in seen:
             seen.add(lowered)
-            categories.append(token)
+            categories.append(canonical)
     return tuple(categories)
 
 
@@ -143,10 +161,10 @@ def resolve_site_repo_url(raw: str | None = None, repo_dir: str = _PROJECT_ROOT)
         Normalized public repository URL, or ``''`` when hidden or unavailable.
     """
     candidate = (SITE_REPO_URL if raw is None else raw).strip()
-    if not candidate:
+    if not candidate or candidate.lower() in ('off', 'none', 'false', '0'):
         return ''
     if candidate.lower() != 'auto':
-        return _normalize_git_remote_url(candidate) or candidate
+        return _normalize_git_remote_url(candidate)
     try:
         proc = subprocess.run(
             ['git', '-C', repo_dir, 'remote', 'get-url', 'origin'],
@@ -218,12 +236,24 @@ def _resolve_provider_defaults() -> dict[str, object]:
 
     raw_gemini_backend = os.getenv('GEMINI_BACKEND', '').strip().lower()
     gemini_backend = raw_gemini_backend or ('api' if gemini_key else 'cli')
+    if gemini_backend not in _ALLOWED_BACKENDS['gemini']:
+        raise ValueError(
+            f'invalid GEMINI_BACKEND={gemini_backend!r}; expected one of {list(_ALLOWED_BACKENDS["gemini"])}'
+        )
 
     raw_openai_backend = os.getenv('OPENAI_BACKEND', '').strip().lower()
     openai_backend = raw_openai_backend or ('api' if openai_key else 'codex')
+    if openai_backend not in _ALLOWED_BACKENDS['openai']:
+        raise ValueError(
+            f'invalid OPENAI_BACKEND={openai_backend!r}; expected one of {list(_ALLOWED_BACKENDS["openai"])}'
+        )
 
     raw_claude_backend = os.getenv('CLAUDE_BACKEND', '').strip().lower()
     claude_backend = raw_claude_backend or ('api' if claude_key else 'cli')
+    if claude_backend not in _ALLOWED_BACKENDS['claude']:
+        raise ValueError(
+            f'invalid CLAUDE_BACKEND={claude_backend!r}; expected one of {list(_ALLOWED_BACKENDS["claude"])}'
+        )
 
     gemini_model = os.getenv('GEMINI_MODEL', '').strip() or (
         _API_DEFAULT_MODELS['gemini'] if gemini_backend == 'api' else _CLI_DEFAULT_MODELS['gemini']
@@ -263,6 +293,12 @@ def _resolve_provider_defaults() -> dict[str, object]:
         fallback = tuple(
             provider.strip().lower() for provider in raw_fallback.split(',') if provider.strip()
         )
+        invalid_fb = [p for p in fallback if p not in _ALLOWED_PROVIDERS]
+        if invalid_fb:
+            raise ValueError(
+                f'invalid FALLBACK_ORDER entries {invalid_fb!r}; '
+                f'expected subset of {list(_ALLOWED_PROVIDERS)}'
+            )
     else:
         ordered = [preferred] + [name for name in api_keyed if name != preferred]
         fallback = tuple(ordered)
@@ -316,6 +352,7 @@ def reload_config(*, load_dotenv: bool = False, env_path: str | None = None) -> 
     globals().update(
         {
             **provider_settings,
+            'STARTUP_ERROR': None,
             'ARXIV_CATEGORIES': categories,
             'ARXIV_CATEGORY': ','.join(categories),
             'DOMAIN_PROFILE': os.getenv('DOMAIN_PROFILE', 'auto').strip() or 'auto',
@@ -382,6 +419,10 @@ AUTO_PUBLISH_SITE: bool = False
 PUBLISH_REMOTE: str = 'origin'
 PUBLISH_BRANCH: str = 'gh-pages'
 PUBLISH_REFRESH_CITATIONS: bool = False
+STARTUP_ERROR: str | None = None
 
 _load_dotenv()
-reload_config()
+try:
+    reload_config()
+except ValueError as _startup_exc:
+    STARTUP_ERROR = str(_startup_exc)

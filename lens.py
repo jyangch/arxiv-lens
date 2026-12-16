@@ -68,6 +68,11 @@ def _handle_init(args: argparse.Namespace) -> int:
             raw_cat = _PRESET_CHOICES[int(choice) - 1][0]
         else:
             raw_cat = choice
+        try:
+            cats_preview = config.parse_arxiv_categories(raw_cat)
+        except ValueError as exc:
+            print(f'Init failed: {exc}', file=sys.stderr)
+            return 1
 
         provider = _prompt_value(
             'LLM provider (gemini / openai / claude)', args.provider or 'gemini'
@@ -81,7 +86,6 @@ def _handle_init(args: argparse.Namespace) -> int:
         )
         site_title = _prompt_value('Site title', args.site_title or 'arXiv Lens')
         obsidian_vault = _prompt_value('Obsidian vault path (optional)', args.obsidian_vault or '')
-        cats_preview = config.parse_arxiv_categories(raw_cat)
         scix_token = ''
         if config.get_citation_mode(cats_preview) != 'off':
             scix_token = _prompt_value(
@@ -127,7 +131,7 @@ def _handle_init(args: argparse.Namespace) -> int:
     if scix_token:
         env_values['SCIX_API_TOKEN'] = scix_token
 
-    written_path = setup_tools.write_env_file(env_values, env_path)
+    written_path = setup_tools.write_env_file(env_values, env_path, backup=True)
     print(f'Saved configuration to {written_path} (mode 0600).')
 
     if generate_topics:
@@ -139,8 +143,12 @@ def _handle_init(args: argparse.Namespace) -> int:
             generated = setup_tools.generate_topics_for_category(
                 ','.join(categories), output_path=topics_out
             )
-            env_values['TOPICS_FILE'] = 'topics.json'
-            setup_tools.write_env_file(env_values, env_path)
+            project_root = os.path.dirname(os.path.abspath(__file__))
+            topics_env_val = (
+                'topics.json' if os.path.dirname(written_path) == project_root else topics_out
+            )
+            env_values['TOPICS_FILE'] = topics_env_val
+            setup_tools.write_env_file(env_values, env_path, backup=False)
             print(f'Generated {len(generated)} topics at {topics_out}.')
         except (ValueError, RuntimeError) as exc:
             print(f'Warning: topic generation skipped ({exc}); using fallback profile.')

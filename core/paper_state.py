@@ -13,6 +13,7 @@ import os
 import sqlite3
 import threading
 
+from core import config
 from core.citations import build_scix_abs_url
 from core.config import REPORTS_DIR
 from core.corpus import get_default_db_path
@@ -181,25 +182,31 @@ def load_starred_meta_map(
                 cite_source,
             ) in rows:
                 clean_pid = str(pid)
+                citations_enabled = config.get_citation_mode() != 'off'
                 meta_map[clean_pid] = {
                     'topics': parse_json_list(raw_slugs),
                     'objects': parse_json_list(raw_objs),
                     'status': str(pub_status or 'submitted'),
                     'status_label': normalize_status_label(str(status_label or '')),
-                    'scix_url': build_scix_abs_url(clean_pid, str(bibcode or '')),
+                    'scix_url': (
+                        build_scix_abs_url(clean_pid, str(bibcode or ''))
+                        if (citations_enabled or bibcode or cite_count)
+                        else ''
+                    ),
                     'citation_count': int(cite_count or 0),
-                    'cite_source': str(cite_source or 'scix'),
+                    'cite_source': str(cite_source or ('scix' if citations_enabled else '')),
                 }
 
+    citations_enabled = config.get_citation_mode() != 'off'
     for pid, snap in snaps_by_pid.items():
         entry = meta_map.setdefault(
             pid,
             {
                 'topics': [],
                 'objects': [],
-                'scix_url': build_scix_abs_url(pid, ''),
+                'scix_url': build_scix_abs_url(pid, '') if citations_enabled else '',
                 'citation_count': 0,
-                'cite_source': 'scix',
+                'cite_source': 'scix' if citations_enabled else '',
             },
         )
         zh_text = ' '.join(

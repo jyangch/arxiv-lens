@@ -476,7 +476,9 @@ def build_static_site(
     resolved_db = resolve_db_path(reports_dir, db_path)
     ensure_bootstrapped(db_path=resolved_db, reports_dir=reports_dir)
     resolved_title = site_title or config.SITE_TITLE
-    resolved_repo_url = (config.SITE_REPO_URL if repo_url is None else repo_url).strip()
+    resolved_repo_url = config.resolve_site_repo_url(
+        config.SITE_REPO_URL if repo_url is None else repo_url
+    )
 
     os.makedirs(target_out, exist_ok=True)
     _export_shared_assets(target_out)

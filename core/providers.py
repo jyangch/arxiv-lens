@@ -9,32 +9,10 @@ import subprocess
 import tempfile
 import time
 
-import anthropic
-from google import genai
-from openai import OpenAI
-
-from core.config import (
-    AGY_CLI,
-    CLAUDE_API_KEY,
-    CLAUDE_BACKEND,
-    CLAUDE_MODEL,
-    CODEX_CLI,
-    FALLBACK_ORDER,
-    GEMINI_API_KEY,
-    GEMINI_BACKEND,
-    GEMINI_MODEL,
-    MAX_PAPERS_PER_CHUNK,
-    OPENAI_API_KEY,
-    OPENAI_BACKEND,
-    OPENAI_MODEL,
-    PREFERRED_PROVIDER,
-)
+from core import config
 from core.fragments import merge_chunk_fragments
 from core.prompt import build_prompt
 
-claude_client = anthropic.Anthropic(api_key=CLAUDE_API_KEY) if CLAUDE_API_KEY else None
-gemini_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
-openai_client = OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
 DEFAULT_AGY_CLI_PATHS = (
     os.path.join(os.path.expanduser('~'), '.local', 'bin', 'agy'),
     '/opt/homebrew/bin/agy',
@@ -75,9 +53,9 @@ def _is_output_limit_error(error: Exception) -> bool:
 def _get_provider_model(provider: str) -> str:
     """Return the configured model identifier for ``provider``."""
     return {
-        'gemini': GEMINI_MODEL,
-        'claude': CLAUDE_MODEL,
-        'openai': OPENAI_MODEL,
+        'gemini': config.GEMINI_MODEL,
+        'claude': config.CLAUDE_MODEL,
+        'openai': config.OPENAI_MODEL,
     }.get(provider, '')
 
 
@@ -99,10 +77,13 @@ def _split_into_batches(total: int, max_per_chunk: int) -> list[tuple[int, int]]
 
 
 def _generate_with_claude_api(prompt: str) -> str:
-    if not claude_client:
+    if not config.CLAUDE_API_KEY:
         raise RuntimeError('Claude API key is missing. Set CLAUDE_API_KEY.')
-    response = claude_client.messages.create(
-        model=CLAUDE_MODEL,
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=config.CLAUDE_API_KEY)
+    response = client.messages.create(
+        model=config.CLAUDE_MODEL,
         max_tokens=16000,
         messages=[{'role': 'user', 'content': prompt}],
     )
@@ -219,14 +200,14 @@ def _generate_with_claude_cli(prompt: str) -> str:
 
 def _generate_with_claude(prompt: str) -> str:
     """Dispatch to the API SDK or CLI subprocess depending on ``CLAUDE_BACKEND``."""
-    if CLAUDE_BACKEND == 'api':
+    if config.CLAUDE_BACKEND == 'api':
         return _generate_with_claude_api(prompt)
     return _generate_with_claude_cli(prompt)
 
 
 def _resolve_agy_cli() -> str:
-    if AGY_CLI:
-        return AGY_CLI
+    if config.AGY_CLI:
+        return config.AGY_CLI
     for path in DEFAULT_AGY_CLI_PATHS:
         if os.path.exists(path):
             return path
@@ -237,9 +218,12 @@ def _resolve_agy_cli() -> str:
 
 
 def _generate_with_gemini_api(prompt: str) -> str:
-    if not gemini_client:
+    if not config.GEMINI_API_KEY:
         raise RuntimeError('Gemini API key is missing. Set GEMINI_API_KEY.')
-    response = gemini_client.models.generate_content(model=GEMINI_MODEL, contents=prompt)
+    from google import genai
+
+    client = genai.Client(api_key=config.GEMINI_API_KEY)
+    response = client.models.generate_content(model=config.GEMINI_MODEL, contents=prompt)
     return response.text
 
 
@@ -258,7 +242,7 @@ def _generate_with_gemini_cli(prompt: str) -> str:
         [
             _resolve_agy_cli(),
             '--model',
-            GEMINI_MODEL,
+            config.GEMINI_MODEL,
             '--disable-slash-commands',
             '--input-format',
             'stream-json',
@@ -297,7 +281,7 @@ def _generate_with_gemini_cli(prompt: str) -> str:
                 continue
             ev_type = event.get('event')
             if ev_type == 'init':
-                model = event.get('init', {}).get('model') or GEMINI_MODEL
+                model = event.get('init', {}).get('model') or config.GEMINI_MODEL
                 print(f'   [gemini] session started, model={model}')
             elif ev_type == 'step_update':
                 step_update = event.get('step_update', {})
@@ -346,24 +330,27 @@ def _generate_with_gemini_cli(prompt: str) -> str:
 
 def _generate_with_gemini(prompt: str) -> str:
     """Dispatch to the API SDK or Antigravity CLI depending on ``GEMINI_BACKEND``."""
-    if GEMINI_BACKEND == 'api':
+    if config.GEMINI_BACKEND == 'api':
         return _generate_with_gemini_api(prompt)
     return _generate_with_gemini_cli(prompt)
 
 
 def _generate_with_openai_api(prompt: str) -> str:
-    if not openai_client:
+    if not config.OPENAI_API_KEY:
         raise RuntimeError('OpenAI API key is missing. Set OPENAI_API_KEY.')
-    response = openai_client.chat.completions.create(
-        model=OPENAI_MODEL,
+    from openai import OpenAI
+
+    client = OpenAI(api_key=config.OPENAI_API_KEY)
+    response = client.chat.completions.create(
+        model=config.OPENAI_MODEL,
         messages=[{'role': 'user', 'content': prompt}],
     )
     return response.choices[0].message.content
 
 
 def _resolve_codex_cli() -> str:
-    if CODEX_CLI:
-        return CODEX_CLI
+    if config.CODEX_CLI:
+        return config.CODEX_CLI
     for path in DEFAULT_CODEX_CLI_PATHS:
         if os.path.exists(path):
             return path
@@ -392,7 +379,7 @@ def _generate_with_openai_codex(prompt: str) -> str:
             codex_cli,
             'exec',
             '--model',
-            OPENAI_MODEL,
+            config.OPENAI_MODEL,
             '--sandbox',
             'read-only',
             '--skip-git-repo-check',
@@ -422,9 +409,9 @@ def _generate_with_openai_codex(prompt: str) -> str:
 
 
 def _generate_with_openai(prompt: str) -> str:
-    if OPENAI_BACKEND == 'api' and openai_client:
+    if config.OPENAI_BACKEND == 'api' and config.OPENAI_API_KEY:
         return _generate_with_openai_api(prompt)
-    if OPENAI_BACKEND == 'api':
+    if config.OPENAI_BACKEND == 'api':
         print('   [openai] OPENAI_BACKEND=api but OPENAI_API_KEY is missing; using Codex CLI.')
     return _generate_with_openai_codex(prompt)
 
@@ -486,6 +473,53 @@ def _generate_slice(
         raise
 
 
+def _resolve_provider_order() -> list[str]:
+    return [config.PREFERRED_PROVIDER] + [
+        provider for provider in config.FALLBACK_ORDER if provider != config.PREFERRED_PROVIDER
+    ]
+
+
+def generate_text(
+    prompt: str,
+    on_progress: Callable[[str], None] | None = None,
+) -> tuple[str, str]:
+    """Send a single raw prompt through configured LLM providers in fallback order.
+
+    Args:
+        prompt: Complete prompt string sent to the LLM.
+        on_progress: Optional callback invoked with status lines.
+
+    Returns:
+        A pair ``(response_text, provider)`` from the first succeeding provider.
+
+    Raises:
+        RuntimeError: If every configured provider fails.
+    """
+
+    def _emit(msg: str) -> None:
+        if on_progress is not None:
+            on_progress(msg)
+
+    providers = _resolve_provider_order()
+    last_error: Exception | None = None
+    for idx, provider in enumerate(providers):
+        label, generate = _GENERATORS[provider]
+        model_name = _get_provider_model(provider)
+        tag = f'{label} ({model_name})' if model_name else label
+        try:
+            _emit(f'Trying {tag}...')
+            return generate(prompt), provider
+        except Exception as exc:
+            last_error = exc
+            next_provider = providers[idx + 1] if idx + 1 < len(providers) else None
+            if _is_quota_error(exc) and next_provider:
+                _emit(f'{provider} rate-limited, falling back to {next_provider}: {exc}')
+                continue
+            _emit(f'{provider} failed: {exc}')
+
+    raise RuntimeError(f'All providers failed. Last error: {last_error}')
+
+
 def generate_report(
     papers: list[dict],
     on_progress: Callable[[str], None] | None = None,
@@ -516,10 +550,10 @@ def generate_report(
         if on_progress is not None:
             on_progress(msg)
 
-    batches = _split_into_batches(len(papers), MAX_PAPERS_PER_CHUNK)
+    batches = _split_into_batches(len(papers), config.MAX_PAPERS_PER_CHUNK)
     per_chunk_highlights = 2 if len(batches) > 1 else 3
 
-    providers = [PREFERRED_PROVIDER] + [p for p in FALLBACK_ORDER if p != PREFERRED_PROVIDER]
+    providers = _resolve_provider_order()
     print(f'🧠 Preferred provider: {providers[0]}. Generating report ({len(papers)} papers)...')
 
     last_error: Exception | None = None

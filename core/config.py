@@ -1,23 +1,47 @@
 """Provider keys, model defaults, paths, and runtime configuration.
 
 All values come from environment variables (optionally loaded from a local
-gitignored ``.env`` file); defaults are baked in for offline runs (though API
-keys must be supplied -- an empty key disables the provider).
+gitignored ``.env`` file). When an API key is supplied without explicit CLI
+overrides, the matching provider automatically selects its public API backend
+and public default model; without API keys, local CLI defaults are preserved.
 """
 
 import os
+import re
+import subprocess
 import sys
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_ARXIV_CATEGORY_RE = re.compile(r'^[a-zA-Z\-]+(?:\.[a-zA-Z\-]+)?$')
+_SSH_REMOTE_RE = re.compile(r'^git@([^:]+):(.+)$')
+_URL_CREDENTIALS_RE = re.compile(r'^(https?://)[^@\s/]+@', re.IGNORECASE)
+_ALLOWED_PROVIDERS = ('gemini', 'openai', 'claude')
+_ALLOWED_CITATION_MODES = frozenset({'auto', 'scix', 'inspire', 'off'})
+_ASTRO_OBJECT_PREFIXES = ('astro-ph', 'gr-qc')
+_PHYSICS_CITATION_PREFIXES = ('astro-ph', 'gr-qc', 'hep-', 'nucl-')
+
+_API_DEFAULT_MODELS: dict[str, str] = {
+    'gemini': 'gemini-2.5-flash',
+    'openai': 'gpt-4.1-mini',
+    'claude': 'claude-sonnet-4-6',
+}
+_CLI_DEFAULT_MODELS: dict[str, str] = {
+    'gemini': 'gemini-4-hydrogen-high',
+    'openai': 'gpt-5.5',
+    'claude': 'claude-opus-4-6',
+}
+
+REPORTS_DIR = 'reports'
+STARRED_REPORT = 'starred.html'
 
 
-def _load_dotenv() -> None:
+def _load_dotenv(env_path: str | None = None, *, force: bool = False) -> None:
     """Populate unset environment variables from a local ``.env`` file if present."""
-    if 'pytest' in sys.modules:
+    if not force and 'pytest' in sys.modules:
         return
-    env_path = os.path.join(_PROJECT_ROOT, '.env')
+    resolved_path = env_path or os.path.join(_PROJECT_ROOT, '.env')
     try:
-        with open(env_path, encoding='utf-8') as f:
+        with open(resolved_path, encoding='utf-8') as f:
             lines = f.read().splitlines()
     except OSError:
         return
@@ -46,47 +70,318 @@ def _parse_env_bool(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in ('1', 'true', 'yes', 'on')
 
 
+def _parse_bool_literal(raw: str) -> bool | None:
+    """Parse an explicit boolean literal, returning ``None`` if unrecognized."""
+    lowered = raw.strip().lower()
+    if lowered in ('1', 'true', 'yes', 'on'):
+        return True
+    if lowered in ('0', 'false', 'no', 'off'):
+        return False
+    return None
+
+
+def parse_arxiv_categories(raw: str) -> tuple[str, ...]:
+    """Parse and validate a comma-separated arXiv category list.
+
+    Empty input defaults to ``('astro-ph.HE',)``. Valid tokens are deduplicated
+    case-insensitively while preserving the first spelling and order.
+
+    Args:
+        raw: Comma-separated arXiv category string (e.g. ``'astro-ph.GA, gr-qc'``).
+
+    Returns:
+        Non-empty tuple of validated arXiv category identifiers.
+
+    Raises:
+        ValueError: If any non-empty token is not a valid arXiv category code.
+    """
+    tokens = [part.strip() for part in (raw or '').split(',') if part.strip()]
+    if not tokens:
+        return ('astro-ph.HE',)
+    categories: list[str] = []
+    seen: set[str] = set()
+    for token in tokens:
+        if not _ARXIV_CATEGORY_RE.fullmatch(token):
+            raise ValueError(
+                f'invalid arXiv category {token!r}; expected e.g. astro-ph.HE, gr-qc, cs.AI'
+            )
+        lowered = token.lower()
+        if lowered not in seen:
+            seen.add(lowered)
+            categories.append(token)
+    return tuple(categories)
+
+
+def _normalize_git_remote_url(raw_url: str) -> str:
+    """Convert a git remote URL into a safe public HTTPS repository link."""
+    cleaned = (raw_url or '').strip()
+    if not cleaned:
+        return ''
+    ssh_match = _SSH_REMOTE_RE.match(cleaned)
+    if ssh_match:
+        host, path = ssh_match.group(1), ssh_match.group(2).lstrip('/')
+        cleaned = f'https://{host}/{path}'
+    cleaned = _URL_CREDENTIALS_RE.sub(r'\1', cleaned)
+    if not cleaned.startswith(('https://', 'http://')):
+        return ''
+    if cleaned.endswith('.git'):
+        cleaned = cleaned[:-4]
+    return cleaned.rstrip('/')
+
+
+def resolve_site_repo_url(raw: str | None = None, repo_dir: str = _PROJECT_ROOT) -> str:
+    """Resolve the repository URL rendered in the static site topbar.
+
+    Pass ``''`` to hide the link, an explicit HTTP(S) URL to use it verbatim,
+    or ``'auto'`` to derive the clean HTTPS URL from ``git remote get-url origin``.
+
+    Args:
+        raw: Configured ``SITE_REPO_URL`` value (defaults to module ``SITE_REPO_URL``).
+        repo_dir: Git repository directory inspected when resolving ``'auto'``.
+
+    Returns:
+        Normalized public repository URL, or ``''`` when hidden or unavailable.
+    """
+    candidate = (SITE_REPO_URL if raw is None else raw).strip()
+    if not candidate:
+        return ''
+    if candidate.lower() != 'auto':
+        return _normalize_git_remote_url(candidate) or candidate
+    try:
+        proc = subprocess.run(
+            ['git', '-C', repo_dir, 'remote', 'get-url', 'origin'],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    if proc.returncode != 0:
+        return ''
+    return _normalize_git_remote_url(proc.stdout)
+
+
+def is_astro_objects_enabled(categories: tuple[str, ...] | None = None) -> bool:
+    """Return True when astrophysical source designation badges should be extracted.
+
+    Args:
+        categories: Optional category tuple override (defaults to ``ARXIV_CATEGORIES``).
+
+    Returns:
+        Boolean flag controlling ``core.objects.extract_objects``.
+    """
+    mode = (ENABLE_ASTRO_OBJECTS or 'auto').strip().lower()
+    if mode != 'auto':
+        parsed = _parse_bool_literal(mode)
+        if parsed is None:
+            raise ValueError(
+                f'invalid ENABLE_ASTRO_OBJECTS={ENABLE_ASTRO_OBJECTS!r}; expected auto, 1, or 0'
+            )
+        return parsed
+    active = ARXIV_CATEGORIES if categories is None else categories
+    return any(cat.lower().startswith(_ASTRO_OBJECT_PREFIXES) for cat in active)
+
+
+def get_citation_mode(categories: tuple[str, ...] | None = None) -> str:
+    """Return the effective citation provider mode for the active categories.
+
+    Under ``CITATION_PROVIDER=auto``, astronomy and high-energy/nuclear physics
+    categories use ``'auto'`` (SciX with INSPIRE-HEP fallback), while non-physics
+    categories return ``'off'`` so cards omit inapplicable SciX links.
+
+    Args:
+        categories: Optional category tuple override (defaults to ``ARXIV_CATEGORIES``).
+
+    Returns:
+        One of ``'auto'``, ``'scix'``, ``'inspire'``, or ``'off'``.
+    """
+    raw = (CITATION_PROVIDER or 'auto').strip().lower()
+    if raw not in _ALLOWED_CITATION_MODES:
+        raise ValueError(
+            f'invalid CITATION_PROVIDER={CITATION_PROVIDER!r}; '
+            f'expected one of {sorted(_ALLOWED_CITATION_MODES)}'
+        )
+    if raw != 'auto':
+        return raw
+    active = ARXIV_CATEGORIES if categories is None else categories
+    if any(cat.lower().startswith(_PHYSICS_CITATION_PREFIXES) for cat in active):
+        return 'auto'
+    return 'off'
+
+
+def _resolve_provider_defaults() -> dict[str, object]:
+    """Compute effective provider, backend, and model settings from the environment."""
+    gemini_key = os.getenv('GEMINI_API_KEY', '').strip()
+    openai_key = os.getenv('OPENAI_API_KEY', '').strip()
+    claude_key = os.getenv('CLAUDE_API_KEY', '').strip()
+
+    raw_gemini_backend = os.getenv('GEMINI_BACKEND', '').strip().lower()
+    gemini_backend = raw_gemini_backend or ('api' if gemini_key else 'cli')
+
+    raw_openai_backend = os.getenv('OPENAI_BACKEND', '').strip().lower()
+    openai_backend = raw_openai_backend or ('api' if openai_key else 'codex')
+
+    raw_claude_backend = os.getenv('CLAUDE_BACKEND', '').strip().lower()
+    claude_backend = raw_claude_backend or ('api' if claude_key else 'cli')
+
+    gemini_model = os.getenv('GEMINI_MODEL', '').strip() or (
+        _API_DEFAULT_MODELS['gemini'] if gemini_backend == 'api' else _CLI_DEFAULT_MODELS['gemini']
+    )
+    openai_model = os.getenv('OPENAI_MODEL', '').strip() or (
+        _API_DEFAULT_MODELS['openai'] if openai_backend == 'api' else _CLI_DEFAULT_MODELS['openai']
+    )
+    claude_model = os.getenv('CLAUDE_MODEL', '').strip() or (
+        _API_DEFAULT_MODELS['claude'] if claude_backend == 'api' else _CLI_DEFAULT_MODELS['claude']
+    )
+
+    api_keyed = [
+        name
+        for name, key in (
+            ('gemini', gemini_key),
+            ('openai', openai_key),
+            ('claude', claude_key),
+        )
+        if key
+    ]
+
+    raw_preferred = os.getenv('PREFERRED_PROVIDER', '').strip().lower()
+    if raw_preferred:
+        if raw_preferred not in _ALLOWED_PROVIDERS:
+            raise ValueError(
+                f'invalid PREFERRED_PROVIDER={raw_preferred!r}; '
+                f'expected one of {list(_ALLOWED_PROVIDERS)}'
+            )
+        preferred = raw_preferred
+    elif api_keyed:
+        preferred = api_keyed[0]
+    else:
+        preferred = 'gemini'
+
+    raw_fallback = os.getenv('FALLBACK_ORDER', '').strip()
+    if raw_fallback:
+        fallback = tuple(
+            provider.strip().lower() for provider in raw_fallback.split(',') if provider.strip()
+        )
+    else:
+        ordered = [preferred] + [name for name in api_keyed if name != preferred]
+        fallback = tuple(ordered)
+
+    return {
+        'PREFERRED_PROVIDER': preferred,
+        'FALLBACK_ORDER': fallback,
+        'CLAUDE_BACKEND': claude_backend,
+        'CLAUDE_API_KEY': claude_key,
+        'CLAUDE_MODEL': claude_model,
+        'GEMINI_BACKEND': gemini_backend,
+        'GEMINI_API_KEY': gemini_key,
+        'GEMINI_MODEL': gemini_model,
+        'OPENAI_BACKEND': openai_backend,
+        'OPENAI_API_KEY': openai_key,
+        'OPENAI_MODEL': openai_model,
+    }
+
+
+def reload_config(*, load_dotenv: bool = False, env_path: str | None = None) -> None:
+    """Re-read all runtime configuration attributes from ``os.environ``.
+
+    Args:
+        load_dotenv: When True, populate unset env vars from ``.env`` first.
+        env_path: Optional explicit ``.env`` file path when ``load_dotenv=True``.
+    """
+    if load_dotenv:
+        _load_dotenv(env_path=env_path, force=True)
+
+    categories = parse_arxiv_categories(os.getenv('ARXIV_CATEGORY', 'astro-ph.HE'))
+    citation_provider = os.getenv('CITATION_PROVIDER', 'auto').strip().lower() or 'auto'
+    if citation_provider not in _ALLOWED_CITATION_MODES:
+        raise ValueError(
+            f'invalid CITATION_PROVIDER={citation_provider!r}; '
+            f'expected one of {sorted(_ALLOWED_CITATION_MODES)}'
+        )
+    enable_objects_raw = os.getenv('ENABLE_ASTRO_OBJECTS', 'auto').strip().lower() or 'auto'
+    if enable_objects_raw != 'auto' and _parse_bool_literal(enable_objects_raw) is None:
+        raise ValueError(
+            f'invalid ENABLE_ASTRO_OBJECTS={enable_objects_raw!r}; expected auto, 1, or 0'
+        )
+
+    provider_settings = _resolve_provider_defaults()
+    raw_repo_url = os.getenv('SITE_REPO_URL')
+    resolved_repo_url = (
+        resolve_site_repo_url('auto')
+        if raw_repo_url is None
+        else resolve_site_repo_url(raw_repo_url)
+    )
+
+    globals().update(
+        {
+            **provider_settings,
+            'ARXIV_CATEGORIES': categories,
+            'ARXIV_CATEGORY': ','.join(categories),
+            'DOMAIN_PROFILE': os.getenv('DOMAIN_PROFILE', 'auto').strip() or 'auto',
+            'TOPICS_FILE': os.getenv('TOPICS_FILE', '').strip(),
+            'ENABLE_ASTRO_OBJECTS': enable_objects_raw,
+            'CITATION_PROVIDER': citation_provider,
+            'AGY_CLI': os.getenv('AGY_CLI', '').strip(),
+            'MAX_PAPERS_PER_CHUNK': int(os.getenv('MAX_PAPERS_PER_CHUNK', '25')),
+            'CODEX_CLI': os.getenv('CODEX_CLI', '').strip(),
+            'OBSIDIAN_VAULT_PATH': os.path.expanduser(os.getenv('OBSIDIAN_VAULT_PATH', '')).strip(),
+            'OBSIDIAN_ARXIV_FOLDER': os.getenv('OBSIDIAN_ARXIV_FOLDER', 'Arxiv-Notes'),
+            'ARXIV_DATA_DIR': os.getenv('ARXIV_DATA_DIR', './reports/.data'),
+            'ALLOWED_NETS': tuple(
+                cidr.strip() for cidr in os.getenv('ALLOWED_NETS', '').split(',') if cidr.strip()
+            ),
+            'UI_TOKEN': os.getenv('UI_TOKEN', ''),
+            'SCIX_API_URL': os.getenv(
+                'SCIX_API_URL', 'https://api.adsabs.harvard.edu/v1/search/query'
+            ),
+            'SCIX_API_TOKEN': os.getenv('SCIX_API_TOKEN', ''),
+            'SITE_OUTPUT_DIR': os.getenv('SITE_OUTPUT_DIR', './dist/site'),
+            'SITE_TITLE': os.getenv('SITE_TITLE', 'arXiv Lens'),
+            'SITE_REPO_URL': resolved_repo_url,
+            'AUTO_PUBLISH_SITE': _parse_env_bool('AUTO_PUBLISH_SITE', False),
+            'PUBLISH_REMOTE': os.getenv('PUBLISH_REMOTE', 'origin').strip() or 'origin',
+            'PUBLISH_BRANCH': os.getenv('PUBLISH_BRANCH', 'gh-pages').strip() or 'gh-pages',
+            'PUBLISH_REFRESH_CITATIONS': _parse_env_bool('PUBLISH_REFRESH_CITATIONS', False),
+        }
+    )
+
+
+# Declared defaults populated immediately by reload_config() below.
+ARXIV_CATEGORIES: tuple[str, ...] = ('astro-ph.HE',)
+ARXIV_CATEGORY: str = 'astro-ph.HE'
+DOMAIN_PROFILE: str = 'auto'
+TOPICS_FILE: str = ''
+ENABLE_ASTRO_OBJECTS: str = 'auto'
+CITATION_PROVIDER: str = 'auto'
+PREFERRED_PROVIDER: str = 'gemini'
+FALLBACK_ORDER: tuple[str, ...] = ('gemini',)
+CLAUDE_BACKEND: str = 'cli'
+CLAUDE_API_KEY: str = ''
+CLAUDE_MODEL: str = 'claude-opus-4-6'
+GEMINI_BACKEND: str = 'cli'
+GEMINI_API_KEY: str = ''
+GEMINI_MODEL: str = 'gemini-4-hydrogen-high'
+AGY_CLI: str = ''
+MAX_PAPERS_PER_CHUNK: int = 25
+OPENAI_BACKEND: str = 'codex'
+OPENAI_API_KEY: str = ''
+OPENAI_MODEL: str = 'gpt-5.5'
+CODEX_CLI: str = ''
+OBSIDIAN_VAULT_PATH: str = ''
+OBSIDIAN_ARXIV_FOLDER: str = 'Arxiv-Notes'
+ARXIV_DATA_DIR: str = './reports/.data'
+ALLOWED_NETS: tuple[str, ...] = ()
+UI_TOKEN: str = ''
+SCIX_API_URL: str = 'https://api.adsabs.harvard.edu/v1/search/query'
+SCIX_API_TOKEN: str = ''
+SITE_OUTPUT_DIR: str = './dist/site'
+SITE_TITLE: str = 'arXiv Lens'
+SITE_REPO_URL: str = ''
+AUTO_PUBLISH_SITE: bool = False
+PUBLISH_REMOTE: str = 'origin'
+PUBLISH_BRANCH: str = 'gh-pages'
+PUBLISH_REFRESH_CITATIONS: bool = False
+
 _load_dotenv()
-
-REPORTS_DIR = 'reports'
-STARRED_REPORT = 'starred.html'
-
-PREFERRED_PROVIDER = os.getenv('PREFERRED_PROVIDER', 'gemini')  # 'claude' | 'gemini' | 'openai'
-FALLBACK_ORDER = tuple(
-    provider.strip()
-    for provider in os.getenv('FALLBACK_ORDER', 'gemini').split(',')
-    if provider.strip()
-)
-
-CLAUDE_BACKEND = os.getenv('CLAUDE_BACKEND', 'cli')
-CLAUDE_API_KEY = os.getenv('CLAUDE_API_KEY', '')
-CLAUDE_MODEL = os.getenv('CLAUDE_MODEL', 'claude-opus-4-6')
-
-GEMINI_BACKEND = os.getenv('GEMINI_BACKEND', 'cli')
-GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '')
-GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-4-hydrogen-high')
-AGY_CLI = os.getenv('AGY_CLI', '')
-MAX_PAPERS_PER_CHUNK = int(os.getenv('MAX_PAPERS_PER_CHUNK', '25'))
-
-OPENAI_BACKEND = os.getenv('OPENAI_BACKEND', 'codex')
-OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '')
-OPENAI_MODEL = os.getenv('OPENAI_MODEL', 'gpt-5.5')
-CODEX_CLI = os.getenv('CODEX_CLI', '')
-
-OBSIDIAN_VAULT_PATH = os.path.expanduser(os.getenv('OBSIDIAN_VAULT_PATH', '')).strip()
-OBSIDIAN_ARXIV_FOLDER = os.getenv('OBSIDIAN_ARXIV_FOLDER', 'Arxiv-Notes')
-
-ARXIV_DATA_DIR = os.getenv('ARXIV_DATA_DIR', './reports/.data')
-ALLOWED_NETS = tuple(
-    cidr.strip() for cidr in os.getenv('ALLOWED_NETS', '').split(',') if cidr.strip()
-)
-UI_TOKEN = os.getenv('UI_TOKEN', '')
-SCIX_API_URL = os.getenv('SCIX_API_URL', 'https://api.adsabs.harvard.edu/v1/search/query')
-SCIX_API_TOKEN = os.getenv('SCIX_API_TOKEN', '')
-SITE_OUTPUT_DIR = os.getenv('SITE_OUTPUT_DIR', './dist/site')
-SITE_TITLE = os.getenv('SITE_TITLE', 'arXiv Lens')
-SITE_REPO_URL = os.getenv('SITE_REPO_URL', 'https://github.com/jyangch/arxiv-lens').strip()
-AUTO_PUBLISH_SITE = _parse_env_bool('AUTO_PUBLISH_SITE', False)
-PUBLISH_REMOTE = os.getenv('PUBLISH_REMOTE', 'origin').strip() or 'origin'
-PUBLISH_BRANCH = os.getenv('PUBLISH_BRANCH', 'gh-pages').strip() or 'gh-pages'
-PUBLISH_REFRESH_CITATIONS = _parse_env_bool('PUBLISH_REFRESH_CITATIONS', False)
+reload_config()

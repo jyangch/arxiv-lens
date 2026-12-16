@@ -10,7 +10,12 @@ import tempfile
 import threading
 
 from core import citations, config, site_builder
-from core.io_utils import REPORT_FILENAME_PREFIX, REPORT_FILENAME_RE, resolve_db_path
+from core.io_utils import (
+    ANY_REPORT_FILENAME_RE,
+    get_report_filename_prefix,
+    get_report_filename_re,
+    resolve_db_path,
+)
 
 _ROOT_ALLOWED_FILES = frozenset(
     {
@@ -61,7 +66,7 @@ _sched_next_log: Callable[[str], None] | None = None
 def _is_allowed_rel_path(rel_posix: str) -> bool:
     """Return True if ``rel_posix`` matches the strict static bundle allowlist."""
     if '/' not in rel_posix:
-        return rel_posix in _ROOT_ALLOWED_FILES or bool(REPORT_FILENAME_RE.fullmatch(rel_posix))
+        return rel_posix in _ROOT_ALLOWED_FILES or bool(ANY_REPORT_FILENAME_RE.fullmatch(rel_posix))
     parts = rel_posix.split('/')
     if len(parts) == 2 and parts[0] == 'rollups':
         return bool(_ROLLUP_FILE_RE.match(parts[1]))
@@ -367,9 +372,11 @@ def _has_exportable_reports(reports_dir: str) -> bool:
     """Return True if ``reports_dir`` contains at least one report or dated fragment."""
     if not reports_dir or not os.path.isdir(reports_dir):
         return False
-    pattern = os.path.join(reports_dir, f'{REPORT_FILENAME_PREFIX}*.html')
+    prefix = get_report_filename_prefix()
+    name_re = get_report_filename_re()
+    pattern = os.path.join(reports_dir, f'{prefix}*.html')
     for path in glob.glob(pattern):
-        if REPORT_FILENAME_RE.fullmatch(os.path.basename(path)):
+        if name_re.fullmatch(os.path.basename(path)):
             return True
     frag_dir = os.path.join(reports_dir, 'fragments')
     if os.path.isdir(frag_dir):

@@ -166,7 +166,7 @@
     if (navStandalone) {
       if (curMode === 'day' && curKey) {
         navStandalone.hidden = false;
-        navStandalone.href = 'arXiv_astro_ph_HE_daily_report_' + curKey + '.html';
+        navStandalone.href = (DATA.reportPrefix || 'arXiv_astro_ph_HE_daily_report_') + curKey + '.html';
       } else if ((curMode === 'week' || curMode === 'month' || curMode === 'year') && curKey) {
         navStandalone.hidden = false;
         navStandalone.href = 'rollups/' + curMode + '-' + curKey + '.html';
@@ -622,7 +622,7 @@
       curMode = 'day';
       curKey = validDay;
       pendingTarget = /^p\d+$/.test(parts[1] || '') ? parts[1] : '';
-      var reportFile = 'arXiv_astro_ph_HE_daily_report_' + curKey + '.html';
+      var reportFile = (DATA.reportPrefix || 'arXiv_astro_ph_HE_daily_report_') + curKey + '.html';
       var frag = pendingTarget ? ('#' + pendingTarget) : '';
       syncNavBridge();
       updateSubbarUi();

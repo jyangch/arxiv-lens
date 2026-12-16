@@ -19,12 +19,16 @@ from core.fragments import (
     parse_fragment,
     save_fragment,
 )
-from core.io_utils import REPORT_FILENAME_PREFIX, REPORT_FILENAME_RE, parse_json_list
+from core.io_utils import (
+    get_report_filename_prefix,
+    get_report_filename_re,
+    parse_json_list,
+)
 from core.objects import extract_objects
 from core.pub_status import classify_pub_status, is_report_number, normalize_status_label
 
-_LISTING_CACHE_RE = re.compile(r'^arxiv_listing_(\d{8})\.json$')
-_WINDOW_CACHE_RE = re.compile(r'^arxiv_\d{8}T\d{4}_(\d{8})T\d{4}\.json$')
+_LISTING_CACHE_RE = re.compile(r'^arxiv_(?:[A-Za-z0-9_]+_)?listing_(\d{8})\.json$')
+_WINDOW_CACHE_RE = re.compile(r'^arxiv_(?:[A-Za-z0-9_]+_)?\d{8}T\d{4}_(\d{8})T\d{4}\.json$')
 _FRAG_FILE_RE = re.compile(r'^(\d{4}-\d{2}-\d{2})\.html$')
 _VERSION_RE = re.compile(r'v(\d+)$', re.IGNORECASE)
 
@@ -549,9 +553,11 @@ def bootstrap_corpus(
                     cache_files += 1
 
         seen_dates: set[str] = set()
-        report_pattern = os.path.join(reports_dir, f'{REPORT_FILENAME_PREFIX}*.html')
+        prefix = get_report_filename_prefix()
+        name_re = get_report_filename_re()
+        report_pattern = os.path.join(reports_dir, f'{prefix}*.html')
         for path in sorted(glob.glob(report_pattern)):
-            match = REPORT_FILENAME_RE.search(os.path.basename(path))
+            match = name_re.fullmatch(os.path.basename(path))
             if not match:
                 continue
             date_str = match.group(1)
@@ -698,6 +704,7 @@ def row_to_card(row, cite_info: dict | None = None) -> dict:
     has_report = bool(row['has_report'])
     number = int(row['number'] or 0)
     report_href = f'/r/{report_date}#p{number}' if has_report and report_date and number else ''
+    default_scix = build_scix_abs_url(row['pid'], '') if config.get_citation_mode() != 'off' else ''
     return {
         'pid': row['pid'],
         'arxiv_id': disp_id,
@@ -730,7 +737,7 @@ def row_to_card(row, cite_info: dict | None = None) -> dict:
         'number': number,
         'has_report': has_report,
         'report_href': report_href,
-        'scix_url': cite_info['scix_url'] if cite_info else build_scix_abs_url(row['pid'], ''),
+        'scix_url': cite_info['scix_url'] if cite_info else default_scix,
         'citation_count': cite_info['citation_count'] if cite_info else None,
         'read_count': cite_info['read_count'] if cite_info else 0,
         'bibcode': cite_info['bibcode'] if cite_info else '',
@@ -831,9 +838,11 @@ def migrate_all_fragments(
         meta_rows = conn.execute('SELECT pid, title, summary, categories FROM papers').fetchall()
         paper_meta_by_pid = {row['pid']: dict(row) for row in meta_rows}
 
-        report_pattern = os.path.join(reports_dir, f'{REPORT_FILENAME_PREFIX}*.html')
+        prefix = get_report_filename_prefix()
+        name_re = get_report_filename_re()
+        report_pattern = os.path.join(reports_dir, f'{prefix}*.html')
         for path in sorted(glob.glob(report_pattern)):
-            match = REPORT_FILENAME_RE.search(os.path.basename(path))
+            match = name_re.fullmatch(os.path.basename(path))
             if not match:
                 continue
             date_str = match.group(1)

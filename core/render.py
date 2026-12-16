@@ -9,7 +9,7 @@ import sqlite3
 from urllib.parse import quote_plus
 import warnings
 
-from core import topics
+from core import config, topics
 from core.citations import build_scix_abs_url, get_citation_map
 from core.config import REPORTS_DIR, STARRED_REPORT
 from core.corpus import get_status_map
@@ -25,10 +25,10 @@ from core.fragments import (
     sync_card_status_badge,
 )
 from core.io_utils import (
-    REPORT_FILENAME_PREFIX,
-    REPORT_FILENAME_RE,
     atomic_write_text,
     build_report_path,
+    get_report_filename_prefix,
+    get_report_filename_re,
     resolve_db_path,
     safe_inline_json,
 )
@@ -1793,7 +1793,7 @@ function reportLinkHref(data) {{
         return 'index.html#day/' + data.reportDate + anchor;
     }}
     let href = String(data.reportHref || '').trim();
-    const legacy = href.match(/arXiv_astro_ph_HE_daily_report_(\\d{{4}}-\\d{{2}}-\\d{{2}})\\.html(#p\\d+)?$/);
+    const legacy = href.match(/arXiv_[A-Za-z0-9_]+_daily_report_(\\d{{4}}-\\d{{2}}-\\d{{2}})\\.html(#p\\d+)?$/);
     if (legacy) {{
         href = '/r/' + legacy[1] + (legacy[2] || '');
     }} else if (!href && data.reportDate) {{
@@ -2166,20 +2166,22 @@ def _decorate_fragment_cards(
             )
         if pid:
             cinfo = cite_map.get(pid)
-            c_url = cinfo['scix_url'] if cinfo else build_scix_abs_url(pid, '')
-            c_count = cinfo['citation_count'] if cinfo else 0
-            c_src = (cinfo['source'] if cinfo else 'scix').upper()
-            if c_count > 0:
-                badges.append(
-                    f'<a class="scix-tag is-cited" href="{_html_escape(c_url)}" target="_blank" '
-                    f'rel="noopener noreferrer" title="Cited {c_count} times ({c_src}) | Open in NASA SciX">'
-                    f'<span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>{c_count}</span></a>'
-                )
-            else:
-                badges.append(
-                    f'<a class="scix-tag" href="{_html_escape(c_url)}" target="_blank" '
-                    f'rel="noopener noreferrer" title="Open in NASA SciX / ADS">SciX</a>'
-                )
+            citations_enabled = config.get_citation_mode() != 'off'
+            if cinfo or citations_enabled:
+                c_url = cinfo['scix_url'] if cinfo else build_scix_abs_url(pid, '')
+                c_count = cinfo['citation_count'] if cinfo else 0
+                c_src = (cinfo['source'] if cinfo else 'scix').upper()
+                if c_count > 0:
+                    badges.append(
+                        f'<a class="scix-tag is-cited" href="{_html_escape(c_url)}" target="_blank" '
+                        f'rel="noopener noreferrer" title="Cited {c_count} times ({c_src}) | Open in NASA SciX">'
+                        f'<span>SciX</span><span class="ui-sep" aria-hidden="true"></span><span>{c_count}</span></a>'
+                    )
+                else:
+                    badges.append(
+                        f'<a class="scix-tag" href="{_html_escape(c_url)}" target="_blank" '
+                        f'rel="noopener noreferrer" title="Open in NASA SciX / ADS">SciX</a>'
+                    )
 
         if badges and card.endswith('</div>'):
             tags_div = f'<div class="paper-tags">{"".join(badges)}</div>\n</div>'
@@ -4044,10 +4046,12 @@ def rerender_all_reports(
         Number of daily report HTML files re-rendered.
     """
     target_dir = reports_dir or REPORTS_DIR
-    pattern = os.path.join(target_dir, f'{REPORT_FILENAME_PREFIX}*.html')
+    prefix = get_report_filename_prefix()
+    name_re = get_report_filename_re()
+    pattern = os.path.join(target_dir, f'{prefix}*.html')
     count = 0
     for path in sorted(glob.glob(pattern)):
-        match = REPORT_FILENAME_RE.search(os.path.basename(path))
+        match = name_re.fullmatch(os.path.basename(path))
         if not match:
             continue
         rerender_report(match.group(1), reports_dir=target_dir, db_path=db_path)

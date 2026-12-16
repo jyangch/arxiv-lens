@@ -2,6 +2,8 @@
 
 import re
 
+from core import config
+
 _PREFIX_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     # Gamma-ray bursts: GRB 221009A, GRB250419A
     (re.compile(r'\bGRB\s?(\d{6,7}[A-Za-z]?)\b'), 'GRB {}'),
@@ -64,17 +66,19 @@ def _normalize_named_match(raw: str) -> str:
     return compact.replace('Sgr A *', 'Sgr A*')
 
 
-def extract_objects(text: str, max_items: int = 8) -> list[str]:
+def extract_objects(text: str, max_items: int = 8, *, enabled: bool | None = None) -> list[str]:
     """Extract unique astrophysical source designations from English/Chinese text.
 
     Args:
         text: Combined title, abstract, or digest text to scan.
         max_items: Maximum number of distinct designations to return.
+        enabled: Optional explicit override; defaults to ``config.is_astro_objects_enabled()``.
 
     Returns:
         Ordered list of normalized object designation strings.
     """
-    if not text:
+    is_enabled = config.is_astro_objects_enabled() if enabled is None else bool(enabled)
+    if not is_enabled or not text:
         return []
 
     found: list[tuple[int, str]] = []

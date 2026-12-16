@@ -21,11 +21,11 @@ from core.fragments import (
     parse_fragment,
 )
 from core.io_utils import (
-    REPORT_FILENAME_PREFIX,
-    REPORT_FILENAME_RE,
     atomic_write_text,
     build_report_filename,
     build_report_path,
+    get_report_filename_prefix,
+    get_report_filename_re,
     parse_json_list,
     resolve_db_path,
     safe_inline_json,
@@ -114,8 +114,10 @@ def _export_daily_reports(
             if re.match(r'^\d{4}-\d{2}-\d{2}$', stem):
                 dates_set.add(stem)
 
-    for path in glob.glob(os.path.join(reports_dir, f'{REPORT_FILENAME_PREFIX}*.html')):
-        match = REPORT_FILENAME_RE.search(os.path.basename(path))
+    prefix = get_report_filename_prefix()
+    name_re = get_report_filename_re()
+    for path in glob.glob(os.path.join(reports_dir, f'{prefix}*.html')):
+        match = name_re.fullmatch(os.path.basename(path))
         if match:
             dates_set.add(match.group(1))
 
@@ -150,7 +152,7 @@ def _export_daily_reports(
         exported_files.add(fname)
         exported_dates.append(date_str)
 
-    for stale in glob.glob(os.path.join(out_dir, f'{REPORT_FILENAME_PREFIX}*.html')):
+    for stale in glob.glob(os.path.join(out_dir, f'{prefix}*.html')):
         if os.path.basename(stale) not in exported_files:
             os.remove(stale)
 
@@ -371,7 +373,13 @@ def _export_search_index(out_dir: str, db_path: str | None) -> int:
                 'sum': sum_fallback,
                 'is_highlight': bool(row['is_highlight']),
                 'citation_count': cinfo['citation_count'] if cinfo else 0,
-                'scix_url': cinfo['scix_url'] if cinfo else build_scix_abs_url(pid),
+                'bibcode': cinfo['bibcode'] if cinfo else '',
+                'cite_source': cinfo['source'] if cinfo else '',
+                'scix_url': (
+                    cinfo['scix_url']
+                    if cinfo
+                    else (build_scix_abs_url(pid) if config.get_citation_mode() != 'off' else '')
+                ),
                 'url': row['url'] or f'https://arxiv.org/abs/{disp_id}',
             }
         )
@@ -437,6 +445,7 @@ def _render_static_index_html(
         'topics': topic_meta,
         'starred': STARRED_REPORT,
         'paperCount': paper_count,
+        'reportPrefix': get_report_filename_prefix(),
     }
 
     return _JINJA_ENV.get_template('base.html').render(

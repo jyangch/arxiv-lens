@@ -10,7 +10,7 @@ from scipy.sparse import hstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
 
-from core import topics
+from core import config, topics
 from core.corpus import connect, ensure_bootstrapped, get_default_db_path
 from core.io_utils import parse_json_list
 from core.objects import normalize_object_token
@@ -48,9 +48,10 @@ def _build_structured_tokens(row: dict) -> str:
     if method_tag:
         tokens.append(f'method:{method_tag}')
 
+    primary_cats = {cat.lower() for cat in config.ARXIV_CATEGORIES}
     for cat in (row['categories'] or '').split():
         cat_lower = cat.strip().lower()
-        if cat_lower and cat_lower != 'astro-ph.he':
+        if cat_lower and cat_lower not in primary_cats:
             tokens.append(f'cat:{cat_lower}')
 
     for obj in parse_json_list(row['objects_json']):
@@ -104,10 +105,12 @@ def get_feature_index(
         fp_row = conn.execute(
             'SELECT COUNT(*) AS cnt, COALESCE(MAX(updated_ts), 0.0) AS max_ts FROM papers'
         ).fetchone()
+        cat_key = ','.join(sorted(cat.lower() for cat in config.ARXIV_CATEGORIES))
         fingerprint = (
             int(fp_row['cnt'] or 0),
             round(float(fp_row['max_ts'] or 0.0), 3),
             FEATURE_SCHEMA_VERSION,
+            cat_key,
         )
         if not force_rebuild and os.path.exists(resolved_cache):
             try:

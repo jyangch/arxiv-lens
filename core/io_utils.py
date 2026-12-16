@@ -1,5 +1,6 @@
 """Shared file I/O, report path, date parsing, and JSON serialization helpers."""
 
+from collections.abc import Sequence
 import contextlib
 import datetime
 import glob
@@ -13,6 +14,37 @@ from core import config
 ISO_DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 REPORT_FILENAME_PREFIX = 'arXiv_astro_ph_HE_daily_report_'
 REPORT_FILENAME_RE = re.compile(r'arXiv_astro_ph_HE_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
+ANY_REPORT_FILENAME_RE = re.compile(r'^arXiv_[A-Za-z0-9_]+_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
+
+
+def category_to_slug(categories: Sequence[str] | None = None) -> str:
+    """Convert arXiv category codes into a filesystem-safe filename slug.
+
+    Examples:
+        ``('astro-ph.HE',)`` -> ``'astro_ph_HE'``
+        ``('astro-ph.GA', 'gr-qc')`` -> ``'astro_ph_GA_gr_qc'``
+
+    Args:
+        categories: Optional category sequence (defaults to ``config.ARXIV_CATEGORIES``).
+
+    Returns:
+        Underscore-separated alphanumeric slug string.
+    """
+    active = config.ARXIV_CATEGORIES if categories is None else tuple(categories)
+    if not active:
+        active = ('astro-ph.HE',)
+    return '_'.join(re.sub(r'[^A-Za-z0-9]+', '_', cat).strip('_') for cat in active)
+
+
+def get_report_filename_prefix(categories: Sequence[str] | None = None) -> str:
+    """Return the active category's daily report HTML filename prefix."""
+    return f'arXiv_{category_to_slug(categories)}_daily_report_'
+
+
+def get_report_filename_re(categories: Sequence[str] | None = None) -> re.Pattern[str]:
+    """Return a compiled regex matching daily report filenames for the active category."""
+    prefix = get_report_filename_prefix(categories)
+    return re.compile(rf'^{re.escape(prefix)}(\d{{4}}-\d{{2}}-\d{{2}})\.html$')
 
 
 def parse_iso_date(date_str: str) -> datetime.date | None:
@@ -42,7 +74,7 @@ def build_report_filename(date_value: datetime.date | str) -> str:
         Filename like ``arXiv_astro_ph_HE_daily_report_2026-12-16.html``.
     """
     iso_date = date_value.isoformat() if isinstance(date_value, datetime.date) else str(date_value)
-    return f'{REPORT_FILENAME_PREFIX}{iso_date}.html'
+    return f'{get_report_filename_prefix()}{iso_date}.html'
 
 
 def build_report_path(
@@ -75,10 +107,12 @@ def list_report_dates(
     Returns:
         Sorted list of valid ``YYYY-MM-DD`` strings in descending order.
     """
-    pattern = os.path.join(reports_dir, f'{REPORT_FILENAME_PREFIX}*.html')
+    prefix = get_report_filename_prefix()
+    name_re = get_report_filename_re()
+    pattern = os.path.join(reports_dir, f'{prefix}*.html')
     dates: list[str] = []
     for file_path in glob.glob(pattern):
-        match = REPORT_FILENAME_RE.search(os.path.basename(file_path))
+        match = name_re.fullmatch(os.path.basename(file_path))
         if not match:
             continue
         parsed = parse_iso_date(match.group(1))

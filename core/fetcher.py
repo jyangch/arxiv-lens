@@ -16,8 +16,9 @@ import feedparser
 import holidays
 import pytz
 
+from core import config
 from core.fragments import extract_bare_arxiv_id
-from core.io_utils import atomic_write_text
+from core.io_utils import atomic_write_text, category_to_slug
 
 ARXIV_QUERY = 'cat:astro-ph.he'
 ARXIV_MAX_RESULTS = 500
@@ -28,6 +29,53 @@ ARXIV_LISTING_TTL_SECONDS = 10 * 60  # in-process reuse of the pastweek page
 ARXIV_CACHE_DIR = './reports/.cache'
 ARXIV_COOLDOWN_PATH = './reports/.cache/arxiv_api_cooldown'
 ARXIV_COOLDOWN_SECONDS = 30 * 60  # after a 429, skip the api for 30 minutes
+
+
+class ListingPendingError(RuntimeError):
+    """Raised when arXiv has not yet published the requested listing date."""
+
+
+def build_arxiv_query(categories: tuple[str, ...] | None = None) -> str:
+    """Build the arXiv API category filter clause for ``categories``."""
+    active = config.ARXIV_CATEGORIES if categories is None else categories
+    if len(active) == 1:
+        return f'cat:{active[0]}'
+    return '(' + ' OR '.join(f'cat:{cat}' for cat in active) + ')'
+
+
+def _cache_namespace_prefix(categories: tuple[str, ...] | None = None) -> str:
+    """Return ``''`` for legacy single ``astro-ph.HE``, else ``'<slug>_'``."""
+    active = config.ARXIV_CATEGORIES if categories is None else categories
+    if len(active) == 1 and active[0].lower() == 'astro-ph.he':
+        return ''
+    return f'{category_to_slug(active)}_'
+
+
+def resolve_announcement_as_of(now: datetime.datetime | None = None) -> datetime.datetime:
+    """Resolve the active arXiv announcement date as noon ET.
+
+    arXiv posts Sun-Thu announcements at 20:00 ET dated for the next calendar
+    day (Mon-Fri). Once ``now`` reaches 20:00 ET, this rolls forward to the
+    next calendar date so scheduled jobs in UTC or CST always align with the
+    newly published listing across EST/EDT transitions.
+
+    Args:
+        now: Optional reference timestamp; defaults to current wall time in ET.
+
+    Returns:
+        Timezone-aware noon ET datetime for the active announcement date.
+    """
+    if now is None:
+        now_et = datetime.datetime.now(ARXIV_TZ)
+    elif now.tzinfo is None:
+        now_et = ARXIV_TZ.localize(now)
+    else:
+        now_et = now.astimezone(ARXIV_TZ)
+    target_day = now_et.date() + timedelta(days=1) if now_et.hour >= 20 else now_et.date()
+    return ARXIV_TZ.localize(
+        datetime.datetime(target_day.year, target_day.month, target_day.day, 12, 0)
+    )
+
 
 # Prior to Fall 2026, arXiv ignored Washington's Birthday and Memorial Day;
 # starting October 2026 (and for all of 2027+), info.arxiv.org/help/availability.html
@@ -76,7 +124,7 @@ _SUBJECT_CODE_RE = re.compile(r'\(([a-z\-]+(?:\.[A-Za-z\-]+)?)\)')
 # per announcement, followed by its new + cross-listed entries (no replacements).
 _LISTING_HEAD_RE = re.compile(r'<h3>\s*\w{3}, (\d{1,2} \w{3} \d{4})')
 _LISTING_ID_RE = re.compile(r'<a href ?="/abs/([^"]+)" title="Abstract"')
-_listing_memo: dict = {'fetched_at': 0.0, 'listings': None}
+_listing_memo: dict = {'fetched_at': 0.0, 'listings': None, 'key': ()}
 
 
 def get_arxiv_sync_window(
@@ -223,27 +271,48 @@ def _parse_listing(html: str) -> dict[datetime.date, list[str]]:
     return listings
 
 
-def _fetch_listings() -> dict[datetime.date, list[str]] | None:
-    """Return the pastweek announcements, or ``None`` if the page is unreachable.
+def _fetch_url_text(url: str, timeout: float = 20.0, max_retries: int = 2) -> str:
+    """Fetch raw HTML text from ``url`` with short retry on transient errors."""
+    return _fetch_html(url, timeout=timeout, max_retries=max_retries)
 
-    The page is reused in-process for ``ARXIV_LISTING_TTL_SECONDS`` so that a
-    fetch followed by ``describe_empty_window`` costs one request.
+
+def _fetch_listings() -> dict[datetime.date, list[str]] | None:
+    """Return merged pastweek announcements for active categories, or ``None`` if unreachable.
+
+    The page is reused in-process for ``ARXIV_LISTING_TTL_SECONDS`` keyed by
+    ``config.ARXIV_CATEGORIES`` so that a fetch followed by
+    ``describe_empty_window`` costs one request.
     """
+    categories = config.ARXIV_CATEGORIES
     if (
         _listing_memo['listings'] is not None
+        and _listing_memo.get('key') == categories
         and time.time() - _listing_memo['fetched_at'] < ARXIV_LISTING_TTL_SECONDS
     ):
         return _listing_memo['listings']
-    try:
-        listings = _parse_listing(_fetch_html(ARXIV_LISTING_URL))
-    except Exception as exc:
-        print(f'⚠️  pastweek listing fetch failed: {exc}')
-        return None
-    if not listings:
+
+    merged: dict[datetime.date, list[str]] = {}
+    seen_per_day: dict[datetime.date, set[str]] = {}
+    for cat in categories:
+        listing_url = f'https://arxiv.org/list/{cat}/pastweek?show=2000'
+        try:
+            parsed = _parse_listing(_fetch_url_text(listing_url))
+        except Exception as exc:
+            print(f'⚠️  pastweek listing fetch failed ({cat}): {exc}')
+            return None
+        for day, ids in parsed.items():
+            day_list = merged.setdefault(day, [])
+            day_seen = seen_per_day.setdefault(day, set())
+            for raw_id in ids:
+                bare = extract_bare_arxiv_id(raw_id) or raw_id
+                if bare not in day_seen:
+                    day_seen.add(bare)
+                    day_list.append(raw_id)
+    if not merged:
         print('⚠️  pastweek listing had no announcement headings; ignoring it.')
         return None
-    _listing_memo.update(fetched_at=time.time(), listings=listings)
-    return listings
+    _listing_memo.update(fetched_at=time.time(), listings=merged, key=categories)
+    return merged
 
 
 def _classify_listing_state(day: datetime.date, listings: dict | None) -> str:
@@ -315,8 +384,9 @@ def _fmt_arxiv_date(dt: datetime.datetime) -> str:
 
 def _build_cache_path(start_t: datetime.datetime, end_t: datetime.datetime) -> str:
     """Build the per-window cache file path."""
+    ns = _cache_namespace_prefix()
     key = f'{start_t.strftime("%Y%m%dT%H%M")}_{end_t.strftime("%Y%m%dT%H%M")}'
-    return os.path.join(ARXIV_CACHE_DIR, f'arxiv_{key}.json')
+    return os.path.join(ARXIV_CACHE_DIR, f'arxiv_{ns}{key}.json')
 
 
 def _load_cache(start_t: datetime.datetime, end_t: datetime.datetime) -> list[dict] | None:
@@ -393,7 +463,8 @@ def _parse_abs_paper(html: str, arxiv_id: str) -> dict:
 
 def _build_listing_cache_path(day: datetime.date) -> str:
     """Build the per-announcement cache file path."""
-    return os.path.join(ARXIV_CACHE_DIR, f'arxiv_listing_{day:%Y%m%d}.json')
+    ns = _cache_namespace_prefix()
+    return os.path.join(ARXIV_CACHE_DIR, f'arxiv_{ns}listing_{day:%Y%m%d}.json')
 
 
 def _fetch_via_listing(
@@ -480,8 +551,9 @@ def _fetch_via_api(start_t: datetime.datetime, end_t: datetime.datetime) -> list
     to RSS within seconds rather than spending minutes on retries that almost
     never clear the rolling rate-limit window anyway.
     """
+    cat_query = build_arxiv_query()
     query = (
-        f'{ARXIV_QUERY} AND submittedDate:[{_fmt_arxiv_date(start_t)} TO {_fmt_arxiv_date(end_t)}]'
+        f'{cat_query} AND submittedDate:[{_fmt_arxiv_date(start_t)} TO {_fmt_arxiv_date(end_t)}]'
     )
     arxiv_client = arxiv.Client(
         page_size=50,
@@ -547,49 +619,58 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
     scraped are kept (fail-open) so a parsing hiccup never silently drops a
     paper.
     """
-    print(f'⚠️  Falling back to RSS feed: {ARXIV_RSS_URL}')
-    feed = feedparser.parse(ARXIV_RSS_URL)
-    if feed.bozo and not feed.entries:
-        raise RuntimeError(f'RSS parse failed: {feed.bozo_exception}')
-
     papers = []
-    for entry in feed.entries:
-        announce_type = (entry.get('arxiv_announce_type') or '').lower()
-        if announce_type and announce_type != 'new':
-            continue
+    seen_ids: set[str] = set()
+    for cat in config.ARXIV_CATEGORIES:
+        rss_url = f'http://export.arxiv.org/rss/{cat}'
+        print(f'⚠️  Falling back to RSS feed: {rss_url}')
+        feed = feedparser.parse(rss_url)
+        if feed.bozo and not feed.entries:
+            raise RuntimeError(f'RSS parse failed ({cat}): {feed.bozo_exception}')
 
-        link = entry.get('link', '') or entry.get('id', '')
-        pdf_url = ''
-        for lnk in entry.get('links', []) or []:
-            if lnk.get('type') == 'application/pdf':
-                pdf_url = lnk.get('href', '')
-                break
-        if not pdf_url and '/abs/' in link:
-            pdf_url = link.replace('/abs/', '/pdf/')
+        for entry in feed.entries:
+            announce_type = (entry.get('arxiv_announce_type') or '').lower()
+            if announce_type and announce_type != 'new':
+                continue
 
-        # new RSS format puts authors as a comma-separated string in
-        # ``dc:creator``; feedparser surfaces it as ``entry.author`` or
-        # populates ``entry.authors`` with one entry containing the joined name
-        if entry.get('authors'):
-            authors = ', '.join(
-                author.get('name', '') for author in entry.authors if author.get('name')
+            link = entry.get('link', '') or entry.get('id', '')
+            bare = extract_bare_arxiv_id(link)
+            if bare and bare in seen_ids:
+                continue
+            if bare:
+                seen_ids.add(bare)
+
+            pdf_url = ''
+            for lnk in entry.get('links', []) or []:
+                if lnk.get('type') == 'application/pdf':
+                    pdf_url = lnk.get('href', '')
+                    break
+            if not pdf_url and '/abs/' in link:
+                pdf_url = link.replace('/abs/', '/pdf/')
+
+            # new RSS format puts authors as a comma-separated string in
+            # ``dc:creator``; feedparser surfaces it as ``entry.author`` or
+            # populates ``entry.authors`` with one entry containing the joined name
+            if entry.get('authors'):
+                authors = ', '.join(
+                    author.get('name', '') for author in entry.authors if author.get('name')
+                )
+            else:
+                authors = entry.get('author', '')
+
+            papers.append(
+                {
+                    'title': entry.get('title', '').replace('\n', ' ').strip(),
+                    'authors': authors,
+                    'summary': entry.get('summary', ''),
+                    'url': link,
+                    'pdf_url': pdf_url,
+                    'categories': [tag['term'] for tag in entry.get('tags', []) if tag.get('term')],
+                    'comment': '',
+                    'journal_ref': '',
+                    'doi': '',
+                }
             )
-        else:
-            authors = entry.get('author', '')
-
-        papers.append(
-            {
-                'title': entry.get('title', '').replace('\n', ' ').strip(),
-                'authors': authors,
-                'summary': entry.get('summary', ''),
-                'url': link,
-                'pdf_url': pdf_url,
-                'categories': [tag['term'] for tag in entry.get('tags', []) if tag.get('term')],
-                'comment': '',
-                'journal_ref': '',
-                'doi': '',
-            }
-        )
 
     if papers:
         print(f'🌐 Enriching {len(papers)} papers from abs pages...')
@@ -660,7 +741,7 @@ def fetch_arxiv_papers(as_of: datetime.datetime | None = None) -> list[dict]:
         print(f'✅ Found {len(papers)} papers in the listing dated {day}.')
         return papers
     if state == 'pending' and listings:
-        raise RuntimeError(
+        raise ListingPendingError(
             f'arXiv has not published the listing dated {day} yet (latest is '
             f'{max(listings)}); announcements go out at 20:00 ET, retry later.'
         )

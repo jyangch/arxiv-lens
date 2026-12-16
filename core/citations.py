@@ -386,14 +386,26 @@ def refresh_citations(
     Returns:
         Summary dict with provider, requested/fetched/found counts, and remaining.
     """
+    effective_mode = config.get_citation_mode() if provider == 'auto' else provider
+    if effective_mode == 'off':
+        return {
+            'provider': 'off',
+            'requested': 0,
+            'fetched': 0,
+            'found': 0,
+            'requests': 0,
+            'rate_limited': False,
+            'remaining': 0,
+        }
+
     tok = get_scix_token()
-    if provider == 'auto':
+    if effective_mode == 'auto':
         used_provider = 'scix' if tok else 'inspire'
-    elif provider == 'scix':
+    elif effective_mode == 'scix':
         if not tok:
             raise CitationError('No SciX/ADS token configured')
         used_provider = 'scix'
-    elif provider == 'inspire':
+    elif effective_mode == 'inspire':
         used_provider = 'inspire'
     else:
         raise ValueError(f'Unsupported citation provider: {provider!r}')

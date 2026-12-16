@@ -1,9 +1,51 @@
 """Single-source UI design tokens, typography, and shared overlay CSS/JS helpers."""
 
+import hashlib
+from pathlib import Path
+
+_STATIC_DIR = Path(__file__).resolve().parent.parent / 'static'
+_ASSET_VERSION_CACHE: dict[str, tuple[int, int, str]] = {}
+
 GOOGLE_FONTS_HREF = (
     'https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600'
     '&family=Outfit:wght@400..600&display=swap'
 )
+
+
+def asset_version(filename: str) -> str:
+    """Return an 8-char SHA-256 cache-busting token for a file in ``static/``.
+
+    Args:
+        filename: Bare asset filename inside the repository ``static/``
+            directory (for example ``'style.css'`` or ``'favicon.svg'``).
+
+    Returns:
+        Lowercase 8-character hex digest of the file's current bytes.
+
+    Raises:
+        ValueError: If ``filename`` is empty or contains path separators.
+        FileNotFoundError: If the requested static asset does not exist.
+    """
+    if (
+        not filename
+        or '/' in filename
+        or '\\' in filename
+        or Path(filename).name != filename
+        or filename in {'.', '..'}
+    ):
+        raise ValueError(f'asset filename must be a bare name inside static/, got {filename!r}')
+
+    asset_path = _STATIC_DIR / filename
+    stat = asset_path.stat()
+    cached = _ASSET_VERSION_CACHE.get(filename)
+    if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        return cached[2]
+
+    digest = hashlib.sha256(asset_path.read_bytes()).hexdigest()[:8]
+    _ASSET_VERSION_CACHE[filename] = (stat.st_mtime_ns, stat.st_size, digest)
+
+    return digest
+
 
 FONT_SANS = (
     "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', "

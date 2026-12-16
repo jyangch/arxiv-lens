@@ -62,7 +62,7 @@ from core.providers import generate_report
 from core.pub_status import normalize_status_label
 from core.render import REPORTS_DIR, STARRED_REPORT, save_html
 from core.topics import TOPICS, reclassify_paper_topics
-from core.ui_tokens import brand_icon_svg
+from core.ui_tokens import asset_version, brand_icon_svg
 
 _DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 _REPORT_FILENAME_RE = re.compile(r'arXiv_astro_ph_HE_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
@@ -125,7 +125,6 @@ _NO_STORE_HEADERS = {
     'Pragma': 'no-cache',
     'Expires': '0',
 }
-_PAPER_STATE_JS = os.path.join('static', 'paper_state.js')
 
 
 def _raw_html_response(path: str, can_write: bool = True, extra_head: str = '') -> HTMLResponse:
@@ -140,7 +139,7 @@ def _raw_html_response(path: str, can_write: bool = True, extra_head: str = '') 
     guard = f'<script>window.__ARXIV_CAN_WRITE__ = {"true" if can_write else "false"};</script>'
     tag = (
         f'{guard}{extra_head}'
-        f'<script src="/static/paper_state.js?v={_file_version(_PAPER_STATE_JS)}"></script>'
+        f'<script src="/static/paper_state.js?v={asset_version("paper_state.js")}"></script>'
     )
     html, n = re.subn(r'<head[^>]*>', lambda m: m.group(0) + tag, html, count=1)
     if n == 0:
@@ -362,6 +361,7 @@ def _worker(task_id: str, as_of: datetime.datetime, date_str: str) -> None:
 app = FastAPI(title='arXiv astro-ph.HE Daily Report')
 templates = Jinja2Templates(directory='templates')
 templates.env.globals['brand_icon_svg'] = brand_icon_svg
+templates.env.globals['asset_version'] = asset_version
 
 
 def _is_local_owner_host(host: str) -> bool:
@@ -630,9 +630,6 @@ def _render_home(
             'quick_q': request.query_params.get('q', ''),
             'can_write': can_write,
             'token_configured': token_configured,
-            'paper_state_v': _file_version(_PAPER_STATE_JS),
-            'ui_shell_v': _file_version(os.path.join('static', 'ui_shell.js')),
-            'corpus_cards_v': _file_version(os.path.join('static', 'corpus_cards.js')),
             'nav': nav,
             'nav_json': nav_json,
             'controls_html': _render_controls(
@@ -1002,9 +999,6 @@ def summary_raw(request: Request, kind: str, key: str) -> HTMLResponse:
             'page_title': title,
             'standalone_rollup': True,
             'can_write': _can_write(request),
-            'paper_state_v': _file_version(_PAPER_STATE_JS),
-            'ui_shell_v': _file_version(os.path.join('static', 'ui_shell.js')),
-            'corpus_cards_v': _file_version(os.path.join('static', 'corpus_cards.js')),
         },
         headers=_NO_STORE_HEADERS,
     )

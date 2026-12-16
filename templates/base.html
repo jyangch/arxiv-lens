@@ -29,7 +29,7 @@
       }
     })();
   </script>
-  <link rel="icon" type="image/svg+xml" href="{{ asset_prefix|default('/static/') }}favicon.svg?v=2" />
+  <link rel="icon" type="image/svg+xml" href="{{ asset_prefix|default('/static/') }}favicon.svg?v={{ asset_version('favicon.svg') }}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet"
@@ -37,7 +37,7 @@
   {% if not static_mode %}
   <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
   {% endif %}
-  <link rel="stylesheet" href="{{ asset_prefix|default('/static/') }}style.css?v=74" />
+  <link rel="stylesheet" href="{{ asset_prefix|default('/static/') }}style.css?v={{ asset_version('style.css') }}" />
   <script>
     window.__ARXIV_CAN_WRITE__ = {{ 'false' if static_mode else ('true' if can_write is not defined or can_write else 'false') }};
     {% if static_mode %}window.__ARXIV_STATIC_SITE__ = true;
@@ -45,12 +45,12 @@
     {% endif %}window.__ARXIV_NAV__ = {{ nav_json|safe if nav_json is defined else '{}' }};
   </script>
   {% if not static_mode %}
-  <script src="{{ asset_prefix|default('/static/') }}paper_state.js?v={{ paper_state_v|default('1') }}"></script>
+  <script src="{{ asset_prefix|default('/static/') }}paper_state.js?v={{ asset_version('paper_state.js') }}"></script>
   {% endif %}
-  <script src="{{ asset_prefix|default('/static/') }}ui_shell.js{% if ui_shell_v %}?v={{ ui_shell_v }}{% elif not static_mode %}?v=1{% endif %}" defer></script>
-  <script src="{{ asset_prefix|default('/static/') }}corpus_cards.js{% if corpus_cards_v %}?v={{ corpus_cards_v }}{% endif %}" defer></script>
+  <script src="{{ asset_prefix|default('/static/') }}ui_shell.js?v={{ asset_version('ui_shell.js') }}" defer></script>
+  <script src="{{ asset_prefix|default('/static/') }}corpus_cards.js?v={{ asset_version('corpus_cards.js') }}" defer></script>
   {% if static_mode %}
-  <script src="{{ asset_prefix|default('/static/') }}static_spa.js" defer></script>
+  <script src="{{ asset_prefix|default('/static/') }}static_spa.js?v={{ asset_version('static_spa.js') }}" defer></script>
   {% endif %}
   {% block head %}{% endblock %}
 </head>

@@ -62,6 +62,7 @@ from core.providers import generate_report
 from core.pub_status import normalize_status_label
 from core.render import REPORTS_DIR, STARRED_REPORT, save_html
 from core.topics import TOPICS, reclassify_paper_topics
+from core.ui_tokens import brand_icon_svg
 
 _DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 _REPORT_FILENAME_RE = re.compile(r'arXiv_astro_ph_HE_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
@@ -360,6 +361,7 @@ def _worker(task_id: str, as_of: datetime.datetime, date_str: str) -> None:
 
 app = FastAPI(title='arXiv astro-ph.HE Daily Report')
 templates = Jinja2Templates(directory='templates')
+templates.env.globals['brand_icon_svg'] = brand_icon_svg
 
 
 def _is_local_owner_host(host: str) -> bool:

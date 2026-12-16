@@ -29,7 +29,7 @@
       }
     })();
   </script>
-  <link rel="icon" type="image/svg+xml" href="{{ asset_prefix|default('/static/') }}favicon.svg" />
+  <link rel="icon" type="image/svg+xml" href="{{ asset_prefix|default('/static/') }}favicon.svg?v=2" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet"
@@ -61,39 +61,7 @@
       <div class="topbar-left">
         {% set _brand_title = (site_title|default('arXiv Lens')).strip() %}
         <a class="brand-link" href="{{ '#latest' if static_mode else '/' }}"{% if static_mode %} id="brand-home"{% endif %} aria-label="{{ _brand_title }}">
-          <svg class="brand-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="jet-bg" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#226cc7" />
-                <stop offset="100%" stop-color="#134585" />
-              </linearGradient>
-              <linearGradient id="jet-up" x1="16" y1="15" x2="16" y2="3.5" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98" />
-                <stop offset="55%" stop-color="#dbeafe" stop-opacity="0.72" />
-                <stop offset="100%" stop-color="#93c5fd" stop-opacity="0.06" />
-              </linearGradient>
-              <linearGradient id="jet-dn" x1="16" y1="17" x2="16" y2="28.5" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.82" />
-                <stop offset="55%" stop-color="#bfdbfe" stop-opacity="0.48" />
-                <stop offset="100%" stop-color="#93c5fd" stop-opacity="0.04" />
-              </linearGradient>
-              <clipPath id="jet-clip">
-                <rect x="1" y="1" width="30" height="30" rx="8.2" />
-              </clipPath>
-            </defs>
-            <rect x="1" y="1" width="30" height="30" rx="8.2" fill="url(#jet-bg)" />
-            <rect x="1.5" y="1.5" width="29" height="29" rx="7.7" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
-            <g class="logo-mark" clip-path="url(#jet-clip)">
-              <g transform="rotate(-36 16 16)">
-                <path d="M5.8 16 A10.2 3.1 0 0 1 26.2 16" stroke="rgba(255,255,255,0.40)" stroke-width="1.55" stroke-linecap="round" />
-                <path d="M15.15 14.7 Q14.4 9.6 11.4 3.8 L20.6 3.8 Q17.6 9.6 16.85 14.7 Z" fill="url(#jet-up)" />
-                <path d="M15.65 14.5 L14.5 5.2 L17.5 5.2 L16.35 14.5 Z" fill="url(#jet-up)" opacity="0.65" />
-                <path d="M15.15 17.3 Q14.4 22.4 11.4 28.2 L20.6 28.2 Q17.6 22.4 16.85 17.3 Z" fill="url(#jet-dn)" />
-                <circle cx="16" cy="16" r="2.35" fill="#ffffff" />
-                <path d="M5.8 16 A10.2 3.1 0 0 0 26.2 16" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" />
-              </g>
-            </g>
-          </svg>
+          {{ brand_icon_svg()|safe }}
           <span class="brand-text">
             {% set _title_parts = _brand_title.rsplit(' ', 1) %}
             {% if _title_parts|length == 2 and _title_parts[0] and _title_parts[1] %}

@@ -29,7 +29,7 @@ from core.render import (
 )
 from core.sanity import _parse_json_list
 from core.topics import TOPICS
-from core.ui_tokens import FAVICON_SVG
+from core.ui_tokens import FAVICON_SVG, brand_icon_svg
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _STATIC_DIR = _PROJECT_ROOT / 'static'
@@ -44,6 +44,7 @@ _JINJA_ENV = Environment(
     loader=FileSystemLoader(str(_TEMPLATES_DIR)),
     autoescape=select_autoescape(['html', 'xml']),
 )
+_JINJA_ENV.globals['brand_icon_svg'] = brand_icon_svg
 
 _REPORT_FILE_RE = re.compile(r'arXiv_astro_ph_HE_daily_report_(\d{4}-\d{2}-\d{2})\.html$')
 _HEAD_TAG_RE = re.compile(r'<head[^>]*>', re.IGNORECASE)

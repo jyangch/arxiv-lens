@@ -7,14 +7,16 @@
   <title>{% if static_mode %}{{ site_title|default('arXiv Lens') }}{% else %}{% block title %}{% if page_title %}{{ page_title }} · {% endif %}{{ site_title|default('arXiv Lens') }}{% endblock %}{% endif %}</title>
   <script>
     (function() {
+      var defaultLang = '{{ "en" if default_lang == "en" else "zh" }}';
+      window.__ARXIV_DEFAULT_LANG__ = defaultLang;
       try {
         var lang = localStorage.getItem('arxiv-report:lang');
-        var normLang = lang === 'en' ? 'en' : 'zh';
+        var normLang = (lang === 'en' || lang === 'zh') ? lang : defaultLang;
         document.documentElement.dataset.lang = normLang;
         document.documentElement.lang = normLang === 'en' ? 'en' : 'zh-CN';
       } catch (_e) {
-        document.documentElement.dataset.lang = 'zh';
-        document.documentElement.lang = 'zh-CN';
+        document.documentElement.dataset.lang = defaultLang;
+        document.documentElement.lang = defaultLang === 'en' ? 'en' : 'zh-CN';
       }
       var meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
       try {

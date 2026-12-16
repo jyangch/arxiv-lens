@@ -311,6 +311,7 @@ def _export_rollups(
                 link_target='_top',
                 cited_browse_href='../index.html#search/?sort=citations',
                 site_title=title,
+                default_lang=config.DEFAULT_LANG,
                 page_title=page_title,
                 rollup=data,
             )
@@ -473,6 +474,7 @@ def _render_static_index_html(
         static_mode=True,
         asset_prefix='',
         site_title=site_title,
+        default_lang=config.DEFAULT_LANG,
         repo_url=repo_url,
         nav=nav_ctx,
         nav_json=safe_inline_json(nav_payload),

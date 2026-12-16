@@ -28,6 +28,9 @@
     if (document.documentElement && document.documentElement.dataset && document.documentElement.dataset.lang) {
       return document.documentElement.dataset.lang === 'en' ? 'en' : 'zh';
     }
+    if (window.__ARXIV_DEFAULT_LANG__ === 'en' || window.__ARXIV_DEFAULT_LANG__ === 'zh') {
+      return window.__ARXIV_DEFAULT_LANG__;
+    }
     return 'zh';
   }
 

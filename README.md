@@ -33,7 +33,7 @@ Run an automated public digest for any arXiv category (or comma-separated list) 
 1. **Fork** this repository on GitHub.
 2. Open **Settings → Secrets and variables → Actions** in your fork:
    - Add one **Secret**: `GEMINI_API_KEY`, `OPENAI_API_KEY`, or `CLAUDE_API_KEY`.
-   - Add **Variables**: `ARXIV_CATEGORY` (e.g. `astro-ph.GA`, `gr-qc`, `cs.AI`), `ENABLE_DAILY_ACTIONS = true`, and optionally `SITE_TITLE`. Non-preset categories automatically use a general topic set, or you can commit a custom `topics.json` and set `TOPICS_FILE=topics.json`.
+   - Add **Variables**: `ARXIV_CATEGORY` (e.g. `astro-ph.GA`, `gr-qc`, `cs.AI`), `ENABLE_DAILY_ACTIONS = true`, and optionally `DEFAULT_LANG` (`zh` or `en`) or `SITE_TITLE`. Non-preset categories automatically use a general topic set, or you can commit a custom `topics.json` and set `TOPICS_FILE=topics.json`.
 3. Enable workflows in the **Actions** tab and run **Daily arXiv Lens Digest → Run workflow** once to initialize `gh-pages` (on weekends or arXiv holidays, enter a recent weekday in `date`). Then open **Settings → Pages** and select the `gh-pages` branch. Your site will publish at `https://<your-username>.github.io/arxiv-lens/` and update automatically on weekdays.
 
 ### Option 3: Local Workbench (Full Features + Obsidian)
@@ -64,6 +64,7 @@ Copy [`.env.example`](.env.example) to `.env` or run `python lens.py init`. Sett
 | Variable | Purpose | Default |
 |---|---|---|
 | `ARXIV_CATEGORY` | arXiv category or comma-separated list (e.g. `astro-ph.GA`, `cs.AI`) | `astro-ph.HE` |
+| `DEFAULT_LANG` | Default display language for first-time visitors (`zh` or `en`) | `zh` |
 | `TOPICS_FILE` | Optional custom `topics.json` path (generate with `python lens.py topics`) | — |
 | `GEMINI_API_KEY` / `OPENAI_API_KEY` / `CLAUDE_API_KEY` | Public LLM API key (auto-selects provider, backend, and default model) | — |
 | `OBSIDIAN_VAULT_PATH` | Local Obsidian vault root for `Save to Obsidian` | — |

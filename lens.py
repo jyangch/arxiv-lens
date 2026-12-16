@@ -28,6 +28,7 @@ _MANAGED_INIT_ENV_KEYS: tuple[str, ...] = (
     'FALLBACK_ORDER',
     'DOMAIN_PROFILE',
     'TOPICS_FILE',
+    'DEFAULT_LANG',
     'GEMINI_API_KEY',
     'OPENAI_API_KEY',
     'CLAUDE_API_KEY',
@@ -83,6 +84,7 @@ def _handle_init(args: argparse.Namespace) -> int:
             api_key = (args.api_key or '').strip()
             model = (args.model or '').strip()
             site_title = (args.site_title or 'arXiv Lens').strip()
+            default_lang = (args.lang or 'zh').strip().lower()
             obsidian_vault = (args.obsidian_vault or '').strip()
             scix_token = (args.scix_token or '').strip()
             generate_topics = bool(args.generate_topics)
@@ -122,6 +124,9 @@ def _handle_init(args: argparse.Namespace) -> int:
                 'Model override (leave blank for recommended default)', args.model or ''
             )
             site_title = _prompt_value('Site title', args.site_title or 'arXiv Lens')
+            default_lang = _prompt_value(
+                'Default display language (zh / en)', args.lang or 'zh'
+            ).lower()
             obsidian_vault = _prompt_value(
                 'Obsidian vault path (optional)', args.obsidian_vault or ''
             )
@@ -158,6 +163,12 @@ def _handle_init(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if default_lang not in ('zh', 'en'):
+        print(
+            f'Init failed: unsupported default language {default_lang!r} (choose zh or en)',
+            file=sys.stderr,
+        )
+        return 1
 
     env_values: dict[str, str] = {
         'ARXIV_CATEGORY': ','.join(categories),
@@ -169,6 +180,8 @@ def _handle_init(args: argparse.Namespace) -> int:
         env_values[f'{provider.upper()}_MODEL'] = model
     if site_title and site_title != 'arXiv Lens':
         env_values['SITE_TITLE'] = site_title
+    if default_lang != 'zh':
+        env_values['DEFAULT_LANG'] = default_lang
     if obsidian_vault:
         env_values['OBSIDIAN_VAULT_PATH'] = obsidian_vault
     if scix_token:
@@ -330,6 +343,7 @@ def _build_parser() -> argparse.ArgumentParser:
     init_parser.add_argument('--api-key', default=None, help='Provider API key.')
     init_parser.add_argument('--model', default=None, help='Optional model override.')
     init_parser.add_argument('--site-title', default=None, help='Site header title.')
+    init_parser.add_argument('--lang', default=None, help='Default display language (zh or en).')
     init_parser.add_argument('--obsidian-vault', default=None, help='Optional Obsidian vault path.')
     init_parser.add_argument('--scix-token', default=None, help='Optional NASA SciX / ADS token.')
     init_parser.add_argument(

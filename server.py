@@ -319,7 +319,11 @@ def _inject_raw_html_head(
     extra_head: str = '',
 ) -> HTMLResponse:
     """Inject write-capability state and ``paper_state.js`` into raw HTML."""
-    guard = f'<script>window.__ARXIV_CAN_WRITE__ = {"true" if can_write else "false"};</script>'
+    default_lang = 'en' if app_config.DEFAULT_LANG == 'en' else 'zh'
+    guard = (
+        f'<script>window.__ARXIV_CAN_WRITE__ = {"true" if can_write else "false"};'
+        f'window.__ARXIV_DEFAULT_LANG__ = "{default_lang}";</script>'
+    )
     tag = (
         f'{guard}{extra_head}'
         f'<script src="/static/paper_state.js?v={get_asset_version("paper_state.js")}"></script>'
@@ -398,6 +402,7 @@ def _render_home(
             'active_nav': active_nav,
             'page_title': page_title,
             'site_title': app_config.SITE_TITLE,
+            'default_lang': app_config.DEFAULT_LANG,
             'repo_url': app_config.SITE_REPO_URL,
             'quick_q': request.query_params.get('q', ''),
             'can_write': can_write,
@@ -890,6 +895,7 @@ def summary_raw(request: Request, kind: str, key: str) -> HTMLResponse:
             'rollup': data,
             'page_title': title,
             'site_title': app_config.SITE_TITLE,
+            'default_lang': app_config.DEFAULT_LANG,
             'standalone_rollup': True,
             'can_write': _can_write(request),
         },

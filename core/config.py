@@ -37,6 +37,7 @@ _CANONICAL_CATEGORIES: dict[str, str] = {
     'hep-ex': 'hep-ex',
 }
 _ALLOWED_CITATION_MODES = frozenset({'auto', 'scix', 'inspire', 'off'})
+_ALLOWED_LANGS = ('zh', 'en')
 ASTRO_OBJECT_PREFIXES = ('astro-ph', 'gr-qc')
 _ASTRO_OBJECT_PREFIXES = ASTRO_OBJECT_PREFIXES
 _PHYSICS_CITATION_PREFIXES = ('astro-ph', 'gr-qc', 'hep-', 'nucl-')
@@ -446,6 +447,11 @@ def reload_config(*, load_dotenv: bool = False, env_path: str | None = None) -> 
         raise ValueError(
             f'invalid ENABLE_ASTRO_OBJECTS={enable_objects_raw!r}; expected auto, 1, or 0'
         )
+    default_lang = os.getenv('DEFAULT_LANG', 'zh').strip().lower() or 'zh'
+    if default_lang not in _ALLOWED_LANGS:
+        raise ValueError(
+            f'invalid DEFAULT_LANG={default_lang!r}; expected one of {list(_ALLOWED_LANGS)}'
+        )
 
     provider_settings = _resolve_provider_defaults()
     max_papers_per_chunk = _parse_positive_int_env('MAX_PAPERS_PER_CHUNK', 25)
@@ -469,6 +475,7 @@ def reload_config(*, load_dotenv: bool = False, env_path: str | None = None) -> 
             'TOPICS_FILE': os.getenv('TOPICS_FILE', '').strip(),
             'ENABLE_ASTRO_OBJECTS': enable_objects_raw,
             'CITATION_PROVIDER': citation_provider,
+            'DEFAULT_LANG': default_lang,
             'AGY_CLI': os.getenv('AGY_CLI', '').strip(),
             'MAX_PAPERS_PER_CHUNK': max_papers_per_chunk,
             'CODEX_CLI': os.getenv('CODEX_CLI', '').strip(),
@@ -499,6 +506,7 @@ DOMAIN_PROFILE: str = 'auto'
 TOPICS_FILE: str = ''
 ENABLE_ASTRO_OBJECTS: str = 'auto'
 CITATION_PROVIDER: str = 'auto'
+DEFAULT_LANG: str = 'zh'
 PREFERRED_PROVIDER: str = 'gemini'
 FALLBACK_ORDER: tuple[str, ...] = ('gemini',)
 CLAUDE_BACKEND: str = 'cli'

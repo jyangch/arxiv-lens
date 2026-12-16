@@ -91,11 +91,17 @@ def _sanitize_html_comment(value: str) -> str:
 
 def _render_head_init_script() -> str:
     """Return a synchronous ``<head>`` init script to prevent theme/lang/frame FOUC."""
+    baked_lang = 'en' if config.DEFAULT_LANG == 'en' else 'zh'
     return (
         '<script data-role="head-init">'
         '(function(){'
-        'try{'
         'var r=document.documentElement;'
+        f'var d=(window.__ARXIV_DEFAULT_LANG__==="en"||window.__ARXIV_DEFAULT_LANG__==="zh")'
+        f'?window.__ARXIV_DEFAULT_LANG__:"{baked_lang}";'
+        'window.__ARXIV_DEFAULT_LANG__=d;'
+        'r.setAttribute("data-lang",d);'
+        'r.lang=d==="en"?"en":"zh-CN";'
+        'try{'
         'if(window.self!==window.top)r.classList.add("in-frame");'
         'var t=localStorage.getItem("arxiv-report:theme");'
         'if(t==="light"||t==="dark"){'
@@ -507,6 +513,9 @@ function currentReportLang() {
     if (typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute) {
         const attr = document.documentElement.getAttribute('data-lang');
         if (attr === 'en' || attr === 'zh') return attr;
+    }
+    if (typeof window !== 'undefined' && (window.__ARXIV_DEFAULT_LANG__ === 'en' || window.__ARXIV_DEFAULT_LANG__ === 'zh')) {
+        return window.__ARXIV_DEFAULT_LANG__;
     }
     return 'zh';
 }

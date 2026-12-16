@@ -61,6 +61,26 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help='Optional GitHub repo URL in topbar (pass "" to omit).',
     )
+
+    restore_parser = subparsers.add_parser(
+        'restore',
+        help='Restore archived daily reports and citations from gh-pages into reports/.',
+    )
+    restore_parser.add_argument(
+        '--remote',
+        default=config.PUBLISH_REMOTE,
+        help=f'Git remote name (default: {config.PUBLISH_REMOTE}).',
+    )
+    restore_parser.add_argument(
+        '--branch',
+        default=config.PUBLISH_BRANCH,
+        help=f'Published branch to restore from (default: {config.PUBLISH_BRANCH}).',
+    )
+    restore_parser.add_argument(
+        '--out',
+        default=config.REPORTS_DIR,
+        help=f'Destination reports directory (default: {config.REPORTS_DIR}).',
+    )
     return parser
 
 
@@ -122,6 +142,26 @@ def main(argv: list[str] | None = None) -> int:
                 f'Published to {res["remote"]}/{res["branch"]} at {(res["commit"] or "")[:7]}: '
                 f'{res["days"]} days, {res["indexed_papers"]} papers, '
                 f'{audit["files_checked"]} files ({size_mb:.1f} MB).'
+            )
+        return 0
+
+    if args.cmd == 'restore':
+        try:
+            res = publisher.restore_reports_from_branch(
+                reports_dir=args.out,
+                remote=args.remote,
+                branch=args.branch,
+            )
+        except (ValueError, RuntimeError, OSError) as exc:
+            print(f'Restore failed: {exc}', file=sys.stderr)
+            return 1
+
+        if not res['branch_exists']:
+            print(f'Branch {args.remote}/{args.branch} does not exist yet; starting fresh.')
+        else:
+            print(
+                f'Restored {res["restored"]} daily reports '
+                f'({res["citations_restored"]} citation records) into {args.out}.'
             )
         return 0
 

@@ -1,15 +1,18 @@
 """Privacy-audited single-snapshot static site publisher for GitHub Pages."""
 
 from collections.abc import Callable, Sequence
+from contextlib import closing
 import datetime
 import glob
+import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
 
-from core import citations, config, site_builder
+from core import citations, config, corpus, site_builder
 from core.io_utils import (
     ANY_REPORT_FILENAME_RE,
     get_report_filename_prefix,
@@ -48,6 +51,7 @@ _SECRET_CONFIG_KEYS = (
     ('ads_token', 'ADS_TOKEN'),
     ('ui_token', 'UI_TOKEN'),
     ('obsidian_vault_path', 'OBSIDIAN_VAULT_PATH'),
+    ('github_token', 'GITHUB_TOKEN'),
 )
 _GIT_FLAGS_WITH_VALUE = frozenset({'-c', '-C', '--git-dir', '--work-tree', '--namespace'})
 _MIN_SECRET_LITERAL_LEN = 6
@@ -474,6 +478,141 @@ def publish_static_site(
         'branch': target_branch,
         'commit': commit_sha,
         'dry_run': bool(dry_run),
+    }
+
+
+def _restore_citations_from_search_index(index_path: str, db_path: str) -> int:
+    """Backfill SQLite ``citations`` from a published ``search_index.json`` for restored pids."""
+    if not os.path.isfile(index_path) or os.path.islink(index_path):
+        return 0
+    try:
+        with open(index_path, encoding='utf-8') as f:
+            entries = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return 0
+    if not isinstance(entries, list):
+        return 0
+
+    with closing(corpus.connect(db_path)) as conn:
+        known_pids = {row['pid'] for row in conn.execute('SELECT pid FROM papers').fetchall()}
+    if not known_pids:
+        return 0
+
+    by_source: dict[str, dict[str, dict]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        pid = str(entry.get('pid', '')).strip()
+        if not pid or pid not in known_pids:
+            continue
+        count = int(entry.get('citation_count') or 0)
+        bibcode = str(entry.get('bibcode', '')).strip()
+        if count <= 0 and not bibcode:
+            continue
+        raw_source = str(entry.get('cite_source', '')).strip().lower()
+        source = (
+            raw_source if raw_source in ('scix', 'inspire') else ('scix' if bibcode else 'inspire')
+        )
+        by_source.setdefault(source, {})[pid] = {
+            'citation_count': count,
+            'bibcode': bibcode,
+            'refereed': False,
+        }
+
+    total = 0
+    for source, records in by_source.items():
+        if records:
+            citations.store_citations(records, [], source, db_path=db_path)
+            total += len(records)
+    return total
+
+
+def restore_reports_from_branch(
+    *,
+    reports_dir: str = config.REPORTS_DIR,
+    db_path: str | None = None,
+    remote: str | None = None,
+    branch: str | None = None,
+    repo_dir: str = '.',
+) -> dict:
+    """Restore existing daily reports and citations from a published ``gh-pages`` branch.
+
+    Designed for stateless CI runners (such as GitHub Actions) so daily runs
+    accumulate history across days without committing ``reports/`` to ``main``.
+    Strictly copies only non-symlink HTML files matching the active category's
+    filename prefix, preventing upstream fork pollution when switching categories.
+
+    Args:
+        reports_dir: Local destination directory for restored report HTML files.
+        db_path: Optional SQLite corpus path override.
+        remote: Git remote name (defaults to ``config.PUBLISH_REMOTE``).
+        branch: Published static-site branch (defaults to ``config.PUBLISH_BRANCH``).
+        repo_dir: Git repository directory used to resolve ``remote``.
+
+    Returns:
+        Summary dict with ``branch_exists``, ``restored``, ``citations_restored``,
+        ``total_papers``, and ``digest_papers``.
+    """
+    target_remote = (config.PUBLISH_REMOTE if remote is None else remote).strip()
+    target_branch = _validate_target_branch(config.PUBLISH_BRANCH if branch is None else branch)
+    remote_url = resolve_remote_url(target_remote, repo_dir=repo_dir)
+
+    ls_out = _run_git(['ls-remote', '--heads', remote_url, f'refs/heads/{target_branch}'])
+    if not ls_out.strip():
+        return {
+            'branch_exists': False,
+            'restored': 0,
+            'citations_restored': 0,
+            'total_papers': 0,
+            'digest_papers': 0,
+        }
+
+    os.makedirs(reports_dir, exist_ok=True)
+    resolved_db = resolve_db_path(reports_dir, db_path)
+    name_re = get_report_filename_re()
+    restored = 0
+    citations_restored = 0
+
+    with tempfile.TemporaryDirectory(prefix='arxiv-lens-restore-') as tmp_root:
+        clone_dir = os.path.join(tmp_root, 'pages')
+        _run_git(
+            [
+                'clone',
+                '--depth',
+                '1',
+                '--single-branch',
+                '--branch',
+                target_branch,
+                remote_url,
+                clone_dir,
+            ]
+        )
+        for fname in sorted(os.listdir(clone_dir)):
+            if not name_re.fullmatch(fname):
+                continue
+            src_path = os.path.join(clone_dir, fname)
+            if os.path.islink(src_path) or not os.path.isfile(src_path):
+                raise ValueError(f'refusing to restore non-regular file or symlink: {fname}')
+            shutil.copy2(src_path, os.path.join(reports_dir, fname))
+            restored += 1
+
+        boot = (
+            corpus.bootstrap_corpus(reports_dir=reports_dir, db_path=resolved_db)
+            if restored > 0
+            else {'total_papers': 0, 'digest_papers': 0}
+        )
+        if restored > 0:
+            citations_restored = _restore_citations_from_search_index(
+                os.path.join(clone_dir, 'search_index.json'),
+                resolved_db,
+            )
+
+    return {
+        'branch_exists': True,
+        'restored': restored,
+        'citations_restored': citations_restored,
+        'total_papers': boot['total_papers'],
+        'digest_papers': boot['digest_papers'],
     }
 
 

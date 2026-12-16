@@ -10,7 +10,7 @@ import time
 import numpy as np
 from sklearn.svm import LinearSVC
 
-from core import obsidian, paper_state
+from core import obsidian, paper_state, topics
 from core.citations import get_citation_map
 from core.config import OBSIDIAN_ARXIV_FOLDER, OBSIDIAN_VAULT_PATH
 from core.corpus import connect, enrich_cards_with_citations, ensure_bootstrapped, row_to_card
@@ -18,7 +18,7 @@ from core.features import get_feature_index
 from core.fragments import extract_bare_arxiv_id
 from core.io_utils import compute_cutoff_date, parse_json_list
 from core.objects import extract_objects, normalize_object_token
-from core.topics import TOPIC_BY_SHORT, resolve_topic
+from core.topics import resolve_topic
 
 _QUOTED_RE = re.compile(r'"([^"]+)"')
 _ALPHA_WORD_RE = re.compile(r'^[a-z]{4,}$')
@@ -207,7 +207,7 @@ def format_profile_signals(features: list[dict], max_items: int = 10) -> list[di
         if not raw.startswith('Topic: '):
             continue
         short = raw[7:].strip()
-        spec = TOPIC_BY_SHORT.get(short.lower()) or resolve_topic(short)
+        spec = topics.get_topic_by_short().get(short.lower()) or resolve_topic(short)
         lbl = spec.short if spec else short
         topic_tokens.add(lbl.lower())
         for part in re.split(r'[/\s]+', lbl):
@@ -224,7 +224,7 @@ def format_profile_signals(features: list[dict], max_items: int = 10) -> list[di
         slug = ''
         if raw.startswith('Topic: '):
             short = raw[7:].strip()
-            spec = TOPIC_BY_SHORT.get(short.lower()) or resolve_topic(short)
+            spec = topics.get_topic_by_short().get(short.lower()) or resolve_topic(short)
             label = spec.short if spec else short
             slug = spec.slug if spec else ''
             kind = 'topic'

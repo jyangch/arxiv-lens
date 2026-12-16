@@ -5,11 +5,10 @@ from html import escape as _html_escape, unescape as _html_unescape
 import os
 import re
 
+from core import topics
 from core.io_utils import atomic_write_text
 from core.pub_status import classify_pub_status, normalize_status_label
 from core.topics import (
-    TOPIC_BY_SLUG,
-    TOPICS,
     classify_legacy_key,
     reclassify_paper_topics,
     resolve_topic,
@@ -482,7 +481,7 @@ def parse_fragment(fragment_html: str) -> dict:
 def format_index_box(nums_by_slug: dict[str, list[int]]) -> str:
     """Format canonical ordered ``.index-box`` HTML from slug to paper numbers."""
     lines = ['<div class="index-box">', '<h3>领域索引</h3>']
-    for spec in TOPICS:
+    for spec in topics.get_topics():
         nums = sorted(
             dict.fromkeys(int(n) for n in (nums_by_slug.get(spec.slug) or []) if int(n) > 0)
         )
@@ -580,7 +579,7 @@ def merge_chunk_fragments(
                 spec = resolve_topic(raw_label)
                 if spec is None:
                     key = classify_legacy_key(raw_label)
-                    spec = TOPIC_BY_SLUG.get(key)
+                    spec = topics.get_topic_by_slug().get(key)
                 if spec and spec.slug not in bucket and len(bucket) < 2:
                     bucket.append(spec.slug)
 

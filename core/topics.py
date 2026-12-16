@@ -1,193 +1,12 @@
-"""Single-source topic taxonomy, prompt lines, classifier, and chip styles."""
+"""Single-source topic taxonomy, prompt lines, classifier, and active profile state."""
 
-from dataclasses import dataclass
 import re
 
+from core.profiles import DomainProfile, TopicSpec, resolve_domain_profile
 
-@dataclass(frozen=True)
-class TopicSpec:
-    """Metadata and light/dark colors for one report topic category."""
-
-    slug: str
-    short: str
-    label: str
-    label_en: str
-    light_fg: str
-    light_bg: str
-    dark_fg: str
-    dark_bg: str
-
-
-TOPICS: tuple[TopicSpec, ...] = (
-    TopicSpec(
-        'grb',
-        'GRB',
-        '伽马射线暴（GRB）',
-        'Gamma-Ray Bursts (GRB)',
-        '#b45309',
-        '#fef3c7',
-        '#fbbf24',
-        'rgba(251, 191, 36, 0.16)',
-    ),
-    TopicSpec(
-        'efxt',
-        'FXT/EP',
-        '快 X 射线暂现源（FXT / EP）',
-        'Fast X-ray Transients (FXT / EP)',
-        '#c2410c',
-        '#ffedd5',
-        '#fb923c',
-        'rgba(251, 146, 60, 0.16)',
-    ),
-    TopicSpec(
-        'frb',
-        'FRB',
-        '快速射电暴（FRB）',
-        'Fast Radio Bursts (FRB)',
-        '#be185d',
-        '#fce7f3',
-        '#f472b6',
-        'rgba(244, 114, 182, 0.16)',
-    ),
-    TopicSpec(
-        'sne_kn',
-        'SNe/KN',
-        '超新星与千新星（SNe / Kilonova / FBOT）',
-        'Supernovae & Kilonovae (SNe / KN)',
-        '#b91c1c',
-        '#fee2e2',
-        '#f87171',
-        'rgba(248, 113, 113, 0.16)',
-    ),
-    TopicSpec(
-        'tde_qpe',
-        'TDE/QPE',
-        '潮汐瓦解与核区暂现源（TDE / QPE）',
-        'TDEs & Nuclear Transients (TDE / QPE)',
-        '#9f1239',
-        '#ffe4e6',
-        '#fda4af',
-        'rgba(253, 164, 175, 0.16)',
-    ),
-    TopicSpec(
-        'ns_psr',
-        'NS/PSR',
-        '中子星、脉冲星与磁星（NS / Pulsar / Magnetar）',
-        'Neutron Stars, Pulsars & Magnetars (NS / PSR)',
-        '#0f766e',
-        '#ccfbf1',
-        '#5eead4',
-        'rgba(94, 234, 212, 0.16)',
-    ),
-    TopicSpec(
-        'xrb_wd',
-        'XRB/WD',
-        'X 射线双星、白矮星新星与恒星耀发（XRB / ULX / CV / Nova）',
-        'X-ray Binaries, ULXs & Accreting WDs (XRB / WD)',
-        '#0369a1',
-        '#e0f2fe',
-        '#7dd3fc',
-        'rgba(125, 211, 252, 0.16)',
-    ),
-    TopicSpec(
-        'gw',
-        'GW',
-        '致密双星并合与引力波（GW / Mergers）',
-        'Gravitational Waves & Mergers (GW)',
-        '#6d28d9',
-        '#ede9fe',
-        '#c4b5fd',
-        'rgba(196, 181, 253, 0.16)',
-    ),
-    TopicSpec(
-        'bh_gr',
-        'BH/GR',
-        '黑洞强场引力与视界物理（BH / Strong Gravity / EHT / Sgr A*）',
-        'Black Hole Physics & Strong Gravity (BH / GR)',
-        '#1d4ed8',
-        '#dbeafe',
-        '#93c5fd',
-        'rgba(147, 197, 253, 0.16)',
-    ),
-    TopicSpec(
-        'agn',
-        'AGN',
-        '活动星系核、耀变体与喷流（AGN / Blazar / Jets）',
-        'AGN, Blazars & Relativistic Jets (AGN)',
-        '#4338ca',
-        '#e0e7ff',
-        '#a5b4fc',
-        'rgba(165, 180, 252, 0.16)',
-    ),
-    TopicSpec(
-        'snr_icm',
-        'SNR/ICM',
-        '超新星遗迹、银盘扩散辐射与星系团（SNR / ISM / ICM）',
-        'SNRs, Diffuse ISM & Galaxy Clusters (SNR / ICM)',
-        '#4d7c0f',
-        '#ecfccb',
-        '#bef264',
-        'rgba(190, 242, 100, 0.16)',
-    ),
-    TopicSpec(
-        'vhe',
-        'VHE',
-        '甚高能与超高能伽马天文（VHE / PeVatron）',
-        'TeV-PeV Gamma-Ray Astronomy (VHE)',
-        '#047857',
-        '#d1fae5',
-        '#6ee7b7',
-        'rgba(110, 231, 183, 0.16)',
-    ),
-    TopicSpec(
-        'cr_nu',
-        'CR/ν',
-        '宇宙射线与高能中微子（CR / UHECR / HE ν）',
-        'Cosmic Rays & High-Energy Neutrinos (CR / ν)',
-        '#15803d',
-        '#dcfce7',
-        '#86efac',
-        'rgba(134, 239, 172, 0.16)',
-    ),
-    TopicSpec(
-        'dm_alp',
-        'DM/ALP',
-        '暗物质、轴子与天体粒子新物理（DM / ALP / PBH / New Physics）',
-        'Dark Matter, Axions & New Physics (DM / ALP)',
-        '#7e22ce',
-        '#f3e8ff',
-        '#d8b4fe',
-        'rgba(216, 180, 254, 0.16)',
-    ),
-    TopicSpec(
-        'plasma',
-        'Plasma',
-        '高能等离子体、激波与辐射机制（Plasma / MHD / Shocks / Radiation）',
-        'High-Energy Plasma, Shocks & Radiation (Plasma)',
-        '#0e7490',
-        '#cffafe',
-        '#67e8f9',
-        'rgba(103, 232, 249, 0.16)',
-    ),
-    TopicSpec(
-        'inst_ml',
-        'Inst/ML',
-        '高能仪器载荷、标定管线与统计机器学习（Instrumentation / Pipelines / ML）',
-        'Instrumentation, Missions & Methods (Inst / ML)',
-        '#475569',
-        '#f1f5f9',
-        '#cbd5e1',
-        'rgba(203, 213, 225, 0.14)',
-    ),
-)
-
-TOPIC_BY_SLUG: dict[str, TopicSpec] = {t.slug: t for t in TOPICS}
-TOPIC_BY_LABEL: dict[str, TopicSpec] = {t.label: t for t in TOPICS}
-TOPIC_BY_SHORT: dict[str, TopicSpec] = {t.short.lower(): t for t in TOPICS}
-
-# Maps legacy labels, slugs, and short names (lowercased) to an intermediate key
-# so historical migration can distinguish SNe/TDE, BH/Jet, and Theory/Inst
-# before collapse to canonical slugs.
+# Maps legacy astro-ph.HE labels, slugs, and short names (lowercased) to an
+# intermediate key so historical migration can distinguish SNe/TDE, BH/Jet,
+# and Theory/Inst before collapsing to canonical slugs.
 LEGACY_RAW_TO_KEY: dict[str, str] = {
     '河外快 x 射线暂现源（efxt / fxt）': 'efxt',
     'extragalactic fast x-ray transients (efxt / fxt)': 'efxt',
@@ -281,12 +100,59 @@ _RX_XRB = re.compile(
     re.I,
 )
 
+_active_profile: DomainProfile = resolve_domain_profile()
+TOPICS: tuple[TopicSpec, ...] = _active_profile.topics
+TOPIC_BY_SLUG: dict[str, TopicSpec] = {t.slug: t for t in TOPICS}
+TOPIC_BY_LABEL: dict[str, TopicSpec] = {t.label: t for t in TOPICS}
+TOPIC_BY_SHORT: dict[str, TopicSpec] = {t.short.lower(): t for t in TOPICS}
+
+
+def reload_active_profile() -> DomainProfile:
+    """Re-resolve the active ``DomainProfile`` from ``core.config`` and sync lookup tables.
+
+    Returns:
+        Newly active ``DomainProfile``.
+    """
+    global _active_profile, TOPICS, TOPIC_BY_SLUG, TOPIC_BY_LABEL, TOPIC_BY_SHORT
+    _active_profile = resolve_domain_profile()
+    TOPICS = _active_profile.topics
+    TOPIC_BY_SLUG = {t.slug: t for t in TOPICS}
+    TOPIC_BY_LABEL = {t.label: t for t in TOPICS}
+    TOPIC_BY_SHORT = {t.short.lower(): t for t in TOPICS}
+    return _active_profile
+
+
+def get_active_profile() -> DomainProfile:
+    """Return the currently active ``DomainProfile``."""
+    return _active_profile
+
+
+def get_topics() -> tuple[TopicSpec, ...]:
+    """Return the currently active profile's ordered ``TopicSpec`` tuple."""
+    return TOPICS
+
+
+def get_topic_by_slug() -> dict[str, TopicSpec]:
+    """Return the active slug-to-``TopicSpec`` lookup mapping."""
+    return TOPIC_BY_SLUG
+
+
+def get_topic_by_short() -> dict[str, TopicSpec]:
+    """Return the active lowercase-short-name-to-``TopicSpec`` lookup mapping."""
+    return TOPIC_BY_SHORT
+
+
+def get_active_method_tags() -> tuple[str, ...]:
+    """Return the method tags configured for the active ``DomainProfile``."""
+    return _active_profile.method_tags
+
 
 def classify_legacy_key(raw: str) -> str:
     """Return an intermediate legacy or canonical slug key from a raw topic string.
 
-    Preserves legacy bucket keys such as ``sne_tde``, ``bh_jet``, and
-    ``theory_inst`` so offline migration can split them using paper text.
+    Preserves legacy HE bucket keys such as ``sne_tde``, ``bh_jet``, and
+    ``theory_inst`` when ``astro-ph.HE`` is active so offline migration can
+    split them using paper text.
 
     Args:
         raw: Topic label, slug, or short badge label.
@@ -298,7 +164,7 @@ def classify_legacy_key(raw: str) -> str:
     if not cleaned:
         return ''
     lower = cleaned.lower()
-    if lower in LEGACY_RAW_TO_KEY:
+    if _active_profile.is_legacy_he and lower in LEGACY_RAW_TO_KEY:
         return LEGACY_RAW_TO_KEY[lower]
     spec = resolve_topic(cleaned)
     return spec.slug if spec else ''
@@ -323,7 +189,7 @@ def resolve_topic(raw: str) -> TopicSpec | None:
         return TOPIC_BY_SLUG[lower]
     if lower in TOPIC_BY_SHORT:
         return TOPIC_BY_SHORT[lower]
-    if lower in LEGACY_RAW_TO_KEY:
+    if _active_profile.is_legacy_he and lower in LEGACY_RAW_TO_KEY:
         canonical = _LEGACY_TO_CANONICAL_SLUG.get(LEGACY_RAW_TO_KEY[lower], '')
         if canonical in TOPIC_BY_SLUG:
             return TOPIC_BY_SLUG[canonical]
@@ -341,7 +207,11 @@ def reclassify_paper_topics(
     method_tag: str = '',
     zh_text: str = '',
 ) -> list[str]:
-    """Remap legacy/raw topic tags into 1-2 orthogonal canonical topic slugs.
+    """Remap raw topic tags into 1-2 orthogonal canonical topic slugs.
+
+    When the canonical ``astro-ph.HE`` profile is active, applies historical
+    regex disambiguation for legacy merged buckets; for all other profiles,
+    resolves strictly against the active profile's topic table.
 
     Args:
         raw_topics: Existing raw labels, legacy slugs, or canonical slugs for the paper.
@@ -354,6 +224,16 @@ def reclassify_paper_topics(
     Returns:
         List of 1-2 canonical topic slugs ordered by relevance.
     """
+    if not _active_profile.is_legacy_he:
+        resolved_out: list[str] = []
+        for raw in raw_topics:
+            spec = resolve_topic(raw)
+            if spec and spec.slug not in resolved_out:
+                resolved_out.append(spec.slug)
+                if len(resolved_out) >= 2:
+                    break
+        return resolved_out
+
     legacy_keys: list[str] = []
     for raw in raw_topics:
         k = classify_legacy_key(raw)

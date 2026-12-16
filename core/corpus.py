@@ -9,7 +9,7 @@ import re
 import sqlite3
 import time
 
-from core import config
+from core import config, topics
 from core.fragments import (
     extract_bare_arxiv_id,
     extract_display_arxiv_id,
@@ -22,7 +22,6 @@ from core.fragments import (
 from core.io_utils import REPORT_FILENAME_PREFIX, REPORT_FILENAME_RE, parse_json_list
 from core.objects import extract_objects
 from core.pub_status import classify_pub_status, is_report_number, normalize_status_label
-from core.topics import TOPIC_BY_SLUG
 
 _LISTING_CACHE_RE = re.compile(r'^arxiv_listing_(\d{8})\.json$')
 _WINDOW_CACHE_RE = re.compile(r'^arxiv_\d{8}T\d{4}_(\d{8})T\d{4}\.json$')
@@ -679,11 +678,12 @@ def row_to_card(row, cite_info: dict | None = None) -> dict:
     from core.citations import build_scix_abs_url
 
     slugs = parse_json_list(row['topic_slugs_json'])
-    topics = parse_json_list(row['topics_json'])
+    topic_labels = parse_json_list(row['topics_json'])
     objects = parse_json_list(row['objects_json'])
     topic_chips = []
+    topic_by_slug = topics.get_topic_by_slug()
     for slug in slugs:
-        spec = TOPIC_BY_SLUG.get(slug)
+        spec = topic_by_slug.get(slug)
         if spec:
             topic_chips.append(
                 {
@@ -714,7 +714,7 @@ def row_to_card(row, cite_info: dict | None = None) -> dict:
         'result_en': _read_col_str(row, 'result_en'),
         'caveat_zh': row['caveat_zh'] or '',
         'caveat_en': _read_col_str(row, 'caveat_en'),
-        'topics': topics,
+        'topics': topic_labels,
         'topic_slugs': slugs,
         'topic_chips': topic_chips,
         'objects': objects,

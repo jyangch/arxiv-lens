@@ -9,6 +9,7 @@ import sqlite3
 from urllib.parse import quote_plus
 import warnings
 
+from core import topics
 from core.citations import build_scix_abs_url, get_citation_map
 from core.config import REPORTS_DIR, STARRED_REPORT
 from core.corpus import get_status_map
@@ -33,7 +34,6 @@ from core.io_utils import (
 )
 from core.objects import extract_objects
 from core.pub_status import normalize_status_label
-from core.topics import TOPIC_BY_SLUG, TOPICS
 from core.ui_assets import (
     FONT_DISPLAY,
     FONT_MONO,
@@ -526,7 +526,10 @@ def write_starred_html(
     starred_theme_btn_html = _render_theme_toggle_button_html()
     starred_bilingual_js = _render_bilingual_report_js()
     starred_topic_catalog_json = safe_inline_json(
-        [{'slug': topic.slug, 'short': topic.short, 'label': topic.label_en} for topic in TOPICS]
+        [
+            {'slug': topic.slug, 'short': topic.short, 'label': topic.label_en}
+            for topic in topics.get_topics()
+        ]
     )
     starred_topic_css = render_topic_chip_css(include_scroll_fade=False)
     starred_shared_css = render_shared_polish_css(include_scroll_fade=False)
@@ -2147,8 +2150,9 @@ def _decorate_fragment_cards(
                 card = card[:gt_pos] + attr + card[gt_pos:]
 
         badges: list[str] = []
+        topic_by_slug = topics.get_topic_by_slug()
         for slug in slugs:
-            spec = TOPIC_BY_SLUG.get(slug)
+            spec = topic_by_slug.get(slug)
             if spec:
                 badges.append(
                     f'<button type="button" class="card-topic-pill" data-topic="{spec.slug}" '
@@ -2215,7 +2219,10 @@ def render_report_html(
         reports_dir=reports_dir,
     )
     topic_catalog_json = safe_inline_json(
-        [{'slug': topic.slug, 'short': topic.short, 'label': topic.label_en} for topic in TOPICS]
+        [
+            {'slug': topic.slug, 'short': topic.short, 'label': topic.label_en}
+            for topic in topics.get_topics()
+        ]
     )
     extra_chip_css = render_topic_chip_css()
     report_date_label = _format_report_date_label(date_str)

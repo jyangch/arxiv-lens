@@ -5,10 +5,10 @@ from contextlib import closing, suppress
 import datetime
 from urllib.parse import quote_plus
 
+from core import topics
 from core.citations import get_citation_map
 from core.corpus import connect, ensure_bootstrapped, row_to_card
 from core.io_utils import parse_json_list, safe_inline_json
-from core.topics import TOPICS
 
 
 def date_to_iso_week(date_str: str) -> str:
@@ -224,7 +224,7 @@ def build_rollup(
     max_topic = max(topic_counts.values(), default=0) or 1
     denom_digest = digest_papers or total_papers or 1
     topic_breakdown: list[dict] = []
-    for spec in TOPICS:
+    for spec in topics.get_topics():
         cnt = int(topic_counts.get(spec.slug, 0))
         if cnt <= 0:
             continue
@@ -243,6 +243,10 @@ def build_rollup(
     topic_breakdown.sort(key=lambda item: item['count'], reverse=True)
 
     method_total = sum(method_counts.values()) or 1
+    method_order = list(topics.get_active_method_tags())
+    for seen_method in sorted(method_counts):
+        if seen_method not in method_order:
+            method_order.append(seen_method)
     method_breakdown = [
         {
             'method': m,
@@ -250,7 +254,7 @@ def build_rollup(
             'pct': round(100.0 * method_counts[m] / method_total, 1),
             'search_href': f'/search?method={m}',
         }
-        for m in ('Modeling', 'Observation', 'Simulation', 'Theory')
+        for m in method_order
         if method_counts.get(m, 0) > 0
     ]
 

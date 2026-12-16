@@ -10,7 +10,7 @@ from urllib.parse import quote, unquote_plus
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from core import config, rollups
+from core import config, rollups, topics
 from core.citations import build_scix_abs_url, get_citation_map
 from core.config import STARRED_REPORT
 from core.corpus import connect, ensure_bootstrapped
@@ -33,8 +33,12 @@ from core.io_utils import (
 from core.nav import build_static_nav_meta
 from core.pub_status import normalize_status_label
 from core.render import render_report_html, write_starred_html
-from core.topics import TOPICS
-from core.ui_assets import FAVICON_SVG, get_asset_version, render_brand_icon_svg
+from core.ui_assets import (
+    FAVICON_SVG,
+    get_asset_version,
+    render_brand_icon_svg,
+    render_shell_topic_dot_css,
+)
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _STATIC_DIR = os.path.join(_PROJECT_ROOT, 'static')
@@ -51,6 +55,9 @@ _JINJA_ENV = Environment(
 )
 _JINJA_ENV.globals['render_brand_icon_svg'] = render_brand_icon_svg
 _JINJA_ENV.globals['get_asset_version'] = get_asset_version
+_JINJA_ENV.globals['render_shell_topic_dot_css'] = render_shell_topic_dot_css
+_JINJA_ENV.globals['get_active_method_tags'] = topics.get_active_method_tags
+_JINJA_ENV.globals['is_astro_objects_enabled'] = config.is_astro_objects_enabled
 
 _HEAD_TAG_RE = re.compile(r'<head[^>]*>', re.IGNORECASE)
 _STATIC_OBJ_LINK_RE = re.compile(
@@ -420,7 +427,8 @@ def _render_static_index_html(
         'years': nav_meta.get('years', {}),
     }
     topic_meta = [
-        {'slug': topic.slug, 'short': topic.short, 'label': topic.label_en} for topic in TOPICS
+        {'slug': topic.slug, 'short': topic.short, 'label': topic.label_en}
+        for topic in topics.get_topics()
     ]
     site_boot_payload = {
         'dates': dates,

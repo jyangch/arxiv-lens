@@ -39,6 +39,7 @@ from core import (
     paper_state,
     publisher,
     rollups,
+    topics,
 )
 from core.config import (
     ALLOWED_NETS,
@@ -68,8 +69,11 @@ from core.io_utils import (
 )
 from core.providers import generate_report
 from core.render import save_html, write_starred_html
-from core.topics import TOPICS
-from core.ui_assets import get_asset_version, render_brand_icon_svg
+from core.ui_assets import (
+    get_asset_version,
+    render_brand_icon_svg,
+    render_shell_topic_dot_css,
+)
 
 _NO_STORE_HEADERS = {
     'Cache-Control': 'no-store, max-age=0',
@@ -82,6 +86,9 @@ app = FastAPI(title='arXiv Lens')
 templates = Jinja2Templates(directory='templates')
 templates.env.globals['render_brand_icon_svg'] = render_brand_icon_svg
 templates.env.globals['get_asset_version'] = get_asset_version
+templates.env.globals['render_shell_topic_dot_css'] = render_shell_topic_dot_css
+templates.env.globals['get_active_method_tags'] = topics.get_active_method_tags
+templates.env.globals['is_astro_objects_enabled'] = app_config.is_astro_objects_enabled
 app.mount('/static', StaticFiles(directory='static'), name='static')
 
 
@@ -527,7 +534,7 @@ def search_page(
         method=method,
         status=status,
         sort=sort,
-        topics=TOPICS,
+        topics=topics.get_topics(),
     )
     return _render_home(request, None, main, active_nav='search', page_title='Search Corpus')
 

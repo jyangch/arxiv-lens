@@ -10,10 +10,10 @@ from scipy.sparse import hstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
 
+from core import topics
 from core.corpus import connect, ensure_bootstrapped, get_default_db_path
 from core.io_utils import parse_json_list
 from core.objects import normalize_object_token
-from core.topics import TOPIC_BY_SLUG
 
 FEATURE_SCHEMA_VERSION = 2
 
@@ -68,7 +68,7 @@ def _format_feature_name(raw_name: str, obj_display_map: dict[str, str]) -> str:
         return f'Author: {parts[0].title()}'
     if raw_name.startswith('topic:'):
         slug = raw_name[len('topic:') :]
-        spec = TOPIC_BY_SLUG.get(slug)
+        spec = topics.get_topic_by_slug().get(slug)
         return f'Topic: {spec.short if spec else slug}'
     if raw_name.startswith('method:'):
         return f'Method: {raw_name[len("method:") :].title()}'

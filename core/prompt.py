@@ -1,10 +1,10 @@
 """Prompt construction: build the per-paper input block and the full LLM prompt."""
 
+from core import config, topics
 from core.fragments import extract_display_arxiv_id
 from core.pub_status import classify_pub_status
-from core.topics import TOPICS, format_prompt_topic_lines
 
-_PROMPT_TEMPLATE = """\
+_HE_PROMPT_TEMPLATE = """\
 你是一名资深高能天体物理学家，正在为同行整理 arXiv 日报。
 
 任务：阅读下方 {paper_count} 篇论文摘要，输出一份纯 HTML 报告。
@@ -119,6 +119,80 @@ _PROMPT_TEMPLATE = """\
 {input_text}
 """
 
+_GENERAL_PROMPT_TEMPLATE = """\
+你是一名{role_zh}，正在为同行整理 arXiv（{categories_display}）日报。
+
+任务：阅读下方 {paper_count} 篇论文摘要，输出一份纯 HTML 报告。
+
+输出规范：
+- 只输出 <body> 内部内容
+- **首字符必须是 `<`**；末尾最后一个 `</div>` 之后不得有任何字符
+- 不要写"以下是报告"、"This is the report"、"Here is..." 等前言或总结
+- 不要包含 <html>/<head>/<body> 标签
+- 不要使用 Markdown
+- 不要使用 ```html``` 等代码围栏
+- 数学与物理符号默认使用 Unicode（α、β、γ、σ、±、≤、≥ 等），严禁 LaTeX（$\\alpha$、\\frac{{}}{{}} 等）
+- 非对称误差棒使用 HTML：<span class="errbar"><sup>+0.5</sup><sub>-0.4</sub></span>；复杂上下标使用 <sup>/<sub>
+- 中文翻译保留 {abbreviations_hint} 等领域常用英文缩写
+
+报告结构：
+
+第一部分：领域索引
+- 用 <div class="index-box"> 包裹，内部首行为 <h3>领域索引</h3>
+- 仅从以下固定子领域中选择，类别名严格使用中文标签和括号中的英文缩写：
+{topic_lines}
+- 每篇论文按第一主归属归入 1 个最核心类别，仅当研究具有明确跨领域双重主题时可额外多加 1 个次要类别（严禁超过 2 个类别）{extra_topic_rules}
+- 若全部论文都不属于某类别，则省略该类别行
+- 每个非空类别输出一行，类别名**完整复制**上表中"中文（英文缩写）"原文，示例：
+    <p><strong>{example_topic_label}：</strong> <a href="#p1">[1]</a>, <a href="#p3">[3]</a></p>
+- 类别按上表 1-{topic_count} 顺序排列
+
+第二部分：今日重点（可选）
+- 用 <div class="highlight-box"> 包裹
+- 从本批 {paper_count} 篇论文（编号 {start_index} 到 {end_index}）中挑选 0-{max_highlights} 篇真正具有非平凡科学或技术贡献的，宁缺毋滥。判定标准（满足任一即可）：
+    - 首次观测/发现新现象、建立新理论界限或显著突破关键瓶颈
+    - 对主流假设或既有结论给出强定量约束或清晰反例
+    - 提出具有普适价值的新方法并给出严格验证
+- **不要把以下当作"非平凡贡献"**：常规增量改进、仅扩充样本/数据集、重复验证既有结论、纯综述或常规工具/数据释出
+- **顶刊/顶会状态作为次要权重**：顶刊或顶会 Published / Accepted 状态可在同等科学贡献下提高优先级，但不能替代实质贡献
+- 若全部论文都是常规进展或综述类，则**整个 highlight-box 省略**
+- 结构如下（最多入选 {max_highlights} 篇，每篇成对输出 1 行中文与 1 行英文 <p>）：
+  <div class="highlight-box">
+  <h3>今日重点</h3>
+  <p class="hl-zh" data-lang="zh"><a href="#pN">[N]</a> 1 句精炼中文点出该工作的非平凡核心贡献，避免原样重复“研究问题”</p>
+  <p class="hl-en" data-lang="en"><a href="#pN">[N]</a> 1 concise English sentence stating the paper's non-trivial contribution without repeating the Research Question verbatim</p>
+  </div>
+
+第三部分：论文条目
+按编号 {start_index} 到 {end_index} 顺序排列。每篇严格按以下模板（N 替换为论文编号）：
+
+<div class="paper-item" id="pN">
+<h3>[N] <a href="URL 字段值">arXiv ID 字段值</a> [粘贴 Status badge HTML 字段（处理规则见写作要求）]</h3>
+<p><strong>英文标题：</strong>原英文标题</p>
+<p><strong>中文标题：</strong>专业学术翻译</p>
+<p><strong>作者：</strong>作者列表（超过 5 位仅列前 5 位，末尾追加 "et al."）</p>
+<p><strong>研究问题：</strong>1 句中文，点出这篇文章试图回答/质疑/解决的具体科学或技术问题</p>
+<p><strong>Research Question:</strong> 1 concise English sentence stating the exact scientific or technical question addressed by this paper</p>
+<p><strong>研究方法：</strong><span class="method-tag">[{primary_method}]</span> 2-3 句中文，直接描述核心方法、数据/实验或理论框架</p>
+<p><strong>Method:</strong> 2-3 concise English sentences summarizing the core methodology, dataset, experiment, or model (omit the [{primary_method}] tag here)</p>
+<p><strong>研究结果：</strong>2-4 句中文，直接陈述关键发现，至少含一个定量指标、误差范围或显著性约束</p>
+<p><strong>Results:</strong> 2-4 concise English sentences reporting the key quantitative findings, metrics, or constraints</p>
+<p><strong>潜在不足与延伸方向：</strong>1 句中文指出摘要中可见的局限性；1 句中文给出具体可执行的延伸方向</p>
+<p><strong>Limitations &amp; Next Steps:</strong> 1 concise English sentence identifying visible caveats/limitations and 1 actionable follow-up direction</p>
+</div>
+
+写作要求：
+- 中英文内容保持学术语气、信息密度高、语义对齐，不要写"本文研究了"、"This paper studies"等填充语
+- 若论文确实没有非平凡研究问题（如纯数据集释出、纯综述、常规软件介绍），则**同时省略研究问题 / Research Question 两行**
+- "研究方法"标签从以下固定集合中选 1 个，<span class="method-tag"> 内**必须**保留方括号：{method_tag_list}
+- "研究结果"必须包含摘要中的具体定量数字、比例、边界或显著性，避免空泛表述
+- "潜在不足与延伸方向"只针对摘要明确披露的方法、样本、假设或实验设置评论，使用"潜在/可能/有待"等谨慎语气，并给出具体可执行的后续验证方案；若摘要信息不足（如纯综述/数据释出），同时省略中英文两行
+- "Status badge HTML" 字段已是预渲染 HTML 片段，**逐字符原样**插入 <h3> 中 Entry ID 链接之后；若值为 "(none)" 则不插入任何内容
+
+待处理论文：
+{input_text}
+"""
+
 
 def _render_status_badge(paper: dict) -> str:
     """Pre-render the status ``<span>`` so the LLM pastes it verbatim into ``<h3>``."""
@@ -144,7 +218,7 @@ def _build_input_text(papers: list[dict], start_index: int = 1) -> str:
             f'URL: {paper["url"]}\n'
             f'Title: {paper["title"]}\n'
             f'Authors: {paper["authors"]}\n'
-            f'Categories: {", ".join(paper["categories"])}\n'
+            f'Categories: {", ".join(paper.get("categories", []))}\n'
             f'Status badge HTML: {badge or "(none)"}\n'
             f'Abstract: {paper["summary"]}\n\n'
         )
@@ -156,23 +230,51 @@ def build_prompt(
     start_index: int = 1,
     max_highlights: int = 3,
 ) -> str:
-    """Render the full bilingual digest prompt sent to the LLM.
+    """Build the full LLM prompt for a batch of papers.
+
+    Preserves the canonical ``astro-ph.HE`` prompt verbatim when the default HE
+    profile is active, and adapts role, topic taxonomy, and method tags for all
+    other arXiv categories and custom topic files.
 
     Args:
-        papers: Ordered list of fetched paper metadata dicts.
-        start_index: 1-based global index of the first paper in this chunk.
-        max_highlights: Maximum number of highlights requested from this chunk.
+        papers: Papers to summarize (non-empty list of dicts from ``fetcher``).
+        start_index: 1-based numbering offset for chunked generation (default ``1``).
+        max_highlights: Maximum entries allowed in Today's Highlights.
 
     Returns:
-        Formatted prompt string.
+        Formatted prompt string enforcing the bilingual HTML digest contract.
     """
+    input_text = _build_input_text(papers, start_index=start_index)
     end_index = start_index + len(papers) - 1 if papers else start_index
-    return _PROMPT_TEMPLATE.format(
+    active_topics = topics.get_topics()
+    profile = topics.get_active_profile()
+
+    if profile.is_legacy_he:
+        return _HE_PROMPT_TEMPLATE.format(
+            paper_count=len(papers),
+            start_index=start_index,
+            end_index=end_index,
+            max_highlights=max_highlights,
+            topic_lines=topics.format_prompt_topic_lines(),
+            topic_count=len(active_topics),
+            input_text=input_text,
+        )
+
+    extra_rules = f'\n{profile.topic_rules_zh.strip()}' if profile.topic_rules_zh.strip() else ''
+    method_tag_list = '、'.join(f'[{tag}]' for tag in profile.method_tags)
+    return _GENERAL_PROMPT_TEMPLATE.format(
+        role_zh=profile.role_zh,
+        categories_display=', '.join(config.ARXIV_CATEGORIES),
         paper_count=len(papers),
         start_index=start_index,
         end_index=end_index,
         max_highlights=max_highlights,
-        topic_lines=format_prompt_topic_lines(),
-        topic_count=len(TOPICS),
-        input_text=_build_input_text(papers, start_index=start_index),
+        abbreviations_hint=profile.abbreviations_hint,
+        topic_lines=topics.format_prompt_topic_lines(),
+        topic_count=len(active_topics),
+        extra_topic_rules=extra_rules,
+        example_topic_label=active_topics[0].label if active_topics else '理论分析',
+        primary_method=profile.method_tags[0] if profile.method_tags else 'Method',
+        method_tag_list=method_tag_list,
+        input_text=input_text,
     )

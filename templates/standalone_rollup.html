@@ -40,6 +40,7 @@
   <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Outfit:wght@400..600&display=swap" />
   <link rel="stylesheet" href="{{ asset_prefix|default('/static/') }}style.css?v={{ get_asset_version('style.css') }}" />
+  <style>{{ render_shell_topic_dot_css()|safe }}</style>
   <script>
     window.__ARXIV_CAN_WRITE__ = {{ 'false' if static_mode else ('true' if can_write is not defined or can_write else 'false') }};
     {% if static_mode %}window.__ARXIV_STATIC_SITE__ = true;

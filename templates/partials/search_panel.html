@@ -25,7 +25,7 @@
     <input class="filter-query"
            type="search"
            {% if static_mode %}id="cv-q"{% else %}name="q" value="{{ result.query }}"{% endif %}
-           placeholder="Search titles, abstracts, results, authors, or objects (e.g., EP240414a, magnetar, jet)..."
+           placeholder="{% if is_astro_objects_enabled() %}Search titles, abstracts, results, authors, or objects (e.g., EP240414a, magnetar, jet)...{% else %}Search titles, abstracts, results, authors, or keywords...{% endif %}"
            autocomplete="off" />
 
     <select {% if static_mode %}id="cv-days"{% else %}name="days"{% endif %} aria-label="Time window">
@@ -45,7 +45,7 @@
 
     <select {% if static_mode %}id="cv-method"{% else %}name="method"{% endif %} aria-label="Method">
       <option value="">All methods</option>
-      {% for m in ('Observation', 'Modeling', 'Simulation', 'Theory') %}
+      {% for m in get_active_method_tags() %}
         <option value="{{ m }}"{% if not static_mode and method|lower == m|lower %} selected{% endif %}>{{ m }}</option>
       {% endfor %}
     </select>

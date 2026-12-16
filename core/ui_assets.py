@@ -3,7 +3,7 @@
 import hashlib
 import os
 
-from core.topics import TOPICS
+from core import topics
 
 _STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'static')
 _ASSET_VERSION_CACHE: dict[str, tuple[int, int, str]] = {}
@@ -132,6 +132,37 @@ def render_brand_icon_svg(*, cls: str = 'brand-icon', id_prefix: str = 'jet') ->
 FAVICON_SVG = render_brand_icon_svg(cls='', id_prefix='jet')
 
 
+def render_shell_topic_dot_css() -> str:
+    """Generate dynamic ``--dot`` CSS rules for active profile topic pills in shell views.
+
+    Returns:
+        CSS rule string covering light, explicit dark, and system-dark themes.
+    """
+    light_rules: list[str] = []
+    dark_rules: list[str] = []
+    media_dark_rules: list[str] = []
+    for topic in topics.get_topics():
+        light_rules.append(
+            f'.card-topic-pill[data-topic="{topic.slug}"] {{ --dot: {topic.light_fg}; }}'
+        )
+        dark_rules.append(
+            f':root[data-theme="dark"] .card-topic-pill[data-topic="{topic.slug}"] '
+            f'{{ --dot: {topic.dark_fg}; }}'
+        )
+        media_dark_rules.append(
+            f'  :root:not([data-theme="light"]) .card-topic-pill[data-topic="{topic.slug}"] '
+            f'{{ --dot: {topic.dark_fg}; }}'
+        )
+    return (
+        '\n'.join(light_rules)
+        + '\n'
+        + '\n'.join(dark_rules)
+        + '\n@media (prefers-color-scheme: dark) {\n'
+        + '\n'.join(media_dark_rules)
+        + '\n}'
+    )
+
+
 def render_topic_chip_css(include_scroll_fade: bool = True) -> str:
     """Generate CSS rules for topic filter chips and per-card topic pills.
 
@@ -145,7 +176,7 @@ def render_topic_chip_css(include_scroll_fade: bool = True) -> str:
     light_rules = []
     dark_rules = []
     media_dark_rules = []
-    for topic in TOPICS:
+    for topic in topics.get_topics():
         light_rules.append(
             f'.topic-chip[data-topic="{topic.slug}"], .card-topic-pill[data-topic="{topic.slug}"] {{ '
             f'--chip-fg: {topic.light_fg}; --chip-bg: {topic.light_bg}; }}'

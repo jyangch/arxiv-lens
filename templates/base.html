@@ -38,6 +38,7 @@
   <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
   {% endif %}
   <link rel="stylesheet" href="{{ asset_prefix|default('/static/') }}style.css?v={{ get_asset_version('style.css') }}" />
+  <style>{{ render_shell_topic_dot_css()|safe }}</style>
   <script>
     window.__ARXIV_CAN_WRITE__ = {{ 'false' if static_mode else ('true' if can_write is not defined or can_write else 'false') }};
     {% if static_mode %}window.__ARXIV_STATIC_SITE__ = true;

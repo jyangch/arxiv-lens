@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>arXiv Lens</title>
+  <script>
+    (function() {
+      var defaultLang = 'zh';
+      window.__ARXIV_DEFAULT_LANG__ = defaultLang;
+      try {
+        var lang = localStorage.getItem('arxiv-report:lang');
+        var normLang = (lang === 'en' || lang === 'zh') ? lang : defaultLang;
+        document.documentElement.dataset.lang = normLang;
+        document.documentElement.lang = normLang === 'en' ? 'en' : 'zh-CN';
+      } catch (_e) {
+        document.documentElement.dataset.lang = defaultLang;
+        document.documentElement.lang = defaultLang === 'en' ? 'en' : 'zh-CN';
+      }
+      var meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
+      try {
+        var t = localStorage.getItem('arxiv-report:theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.dataset.theme = t;
+          if (meta) meta.setAttribute('content', t);
+          return;
+        }
+      } catch (_e) {}
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.dataset.theme = 'dark';
+      } else {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=a66c7b4a" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Outfit:wght@400..600&display=swap" />
+  
+  <link rel="stylesheet" href="style.css?v=3c887d32" />
+  <style>.card-topic-pill[data-topic="grb"] { --dot: #b45309; }
+.card-topic-pill[data-topic="efxt"] { --dot: #c2410c; }
+.card-topic-pill[data-topic="frb"] { --dot: #be185d; }
+.card-topic-pill[data-topic="sne_kn"] { --dot: #b91c1c; }
+.card-topic-pill[data-topic="tde_qpe"] { --dot: #9f1239; }
+.card-topic-pill[data-topic="ns_psr"] { --dot: #0f766e; }
+.card-topic-pill[data-topic="xrb_wd"] { --dot: #0369a1; }
+.card-topic-pill[data-topic="gw"] { --dot: #6d28d9; }
+.card-topic-pill[data-topic="bh_gr"] { --dot: #1d4ed8; }
+.card-topic-pill[data-topic="agn"] { --dot: #4338ca; }
+.card-topic-pill[data-topic="snr_icm"] { --dot: #4d7c0f; }
+.card-topic-pill[data-topic="vhe"] { --dot: #047857; }
+.card-topic-pill[data-topic="cr_nu"] { --dot: #15803d; }
+.card-topic-pill[data-topic="dm_alp"] { --dot: #7e22ce; }
+.card-topic-pill[data-topic="plasma"] { --dot: #0e7490; }
+.card-topic-pill[data-topic="inst_ml"] { --dot: #475569; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="grb"] { --dot: #fbbf24; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="efxt"] { --dot: #fb923c; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="frb"] { --dot: #f472b6; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="sne_kn"] { --dot: #f87171; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="tde_qpe"] { --dot: #fda4af; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="ns_psr"] { --dot: #5eead4; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="xrb_wd"] { --dot: #7dd3fc; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="gw"] { --dot: #c4b5fd; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="bh_gr"] { --dot: #93c5fd; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="agn"] { --dot: #a5b4fc; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="snr_icm"] { --dot: #bef264; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="vhe"] { --dot: #6ee7b7; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="cr_nu"] { --dot: #86efac; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="dm_alp"] { --dot: #d8b4fe; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="plasma"] { --dot: #67e8f9; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="inst_ml"] { --dot: #cbd5e1; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="grb"] { --dot: #fbbf24; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="efxt"] { --dot: #fb923c; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="frb"] { --dot: #f472b6; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="sne_kn"] { --dot: #f87171; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="tde_qpe"] { --dot: #fda4af; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="ns_psr"] { --dot: #5eead4; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="xrb_wd"] { --dot: #7dd3fc; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="gw"] { --dot: #c4b5fd; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="bh_gr"] { --dot: #93c5fd; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="agn"] { --dot: #a5b4fc; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="snr_icm"] { --dot: #bef264; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="vhe"] { --dot: #6ee7b7; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="cr_nu"] { --dot: #86efac; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="dm_alp"] { --dot: #d8b4fe; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="plasma"] { --dot: #67e8f9; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="inst_ml"] { --dot: #cbd5e1; }
+}</style>
+  <script>
+    window.__ARXIV_CAN_WRITE__ = false;
+    window.__ARXIV_STATIC_SITE__ = true;
+    window.__SITE_DATA__ = {"siteTitle": "arXiv Lens", "dates": ["2026-12-18", "2026-12-17", "2026-12-16", "2026-12-15", "2026-12-14", "2026-12-11", "2026-12-10", "2026-12-09", "2026-12-08", "2026-12-07", "2026-12-04", "2026-12-03", "2026-12-02", "2026-12-01", "2026-11-30", "2026-11-26", "2026-11-25", "2026-11-24", "2026-11-23", "2026-11-20", "2026-11-19", "2026-11-18", "2026-11-17", "2026-11-16", "2026-11-13", "2026-11-11", "2026-11-10", "2026-11-09", "2026-11-06", "2026-11-05", "2026-11-04", "2026-11-03", "2026-11-02", "2026-10-30", "2026-10-28", "2026-10-27", "2026-10-26", "2026-10-23", "2026-10-22", "2026-10-21", "2026-10-20", "2026-10-19", "2026-10-16", "2026-10-15", "2026-10-14", "2026-10-13", "2026-10-12", "2026-10-09", "2026-10-08", "2026-10-07", "2026-10-06", "2026-10-05", "2026-10-02", "2026-10-01", "2026-09-30", "2026-09-29", "2026-09-28", "2026-09-25", "2026-09-24", "2026-09-23", "2026-09-22", "2026-09-21", "2026-09-18", "2026-09-17", "2026-09-16", "2026-09-15", "2026-09-14", "2026-09-11", "2026-09-10", "2026-09-09", "2026-09-08", "2026-09-07", "2026-09-04", "2026-09-03", "2026-09-02", "2026-09-01", "2026-08-31", "2026-08-28", "2026-08-27", "2026-08-26", "2026-08-25", "2026-08-24", "2026-08-21", "2026-08-20", "2026-08-19", "2026-08-18", "2026-08-17", "2026-08-14", "2026-08-13", "2026-08-12", "2026-08-11", "2026-08-10", "2026-08-07", "2026-08-06", "2026-08-05", "2026-08-04", "2026-08-03", "2026-07-31", "2026-07-30", "2026-07-29", "2026-07-28", "2026-07-27", "2026-07-24", "2026-07-23", "2026-07-22", "2026-07-21", "2026-07-20"], "periods": {"weeks": ["2026-W51", "2026-W50", "2026-W49", "2026-W48", "2026-W47", "2026-W46", "2026-W45", "2026-W44", "2026-W43", "2026-W42", "2026-W41", "2026-W40", "2026-W39", "2026-W38", "2026-W37", "2026-W36", "2026-W35", "2026-W34", "2026-W33", "2026-W32", "2026-W31", "2026-W30", "2026-W29", "2026-W28", "2026-W27", "2026-W26", "2026-W25", "2026-W24", "2026-W23", "2026-W22", "2026-W21", "2026-W20"], "months": ["2026-12", "2026-11", "2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05"], "years": ["2026"]}, "navMeta": {"days": {"2026-12-18": {"sub": "Fri", "count": 36, "week": "2026-W51"}, "2026-12-17": {"sub": "Thu", "count": 33, "week": "2026-W51"}, "2026-12-16": {"sub": "Wed", "count": 35, "week": "2026-W51"}, "2026-12-15": {"sub": "Tue", "count": 59, "week": "2026-W51"}, "2026-12-14": {"sub": "Mon", "count": 28, "week": "2026-W51"}, "2026-12-11": {"sub": "Fri", "count": 31, "week": "2026-W50"}, "2026-12-10": {"sub": "Thu", "count": 29, "week": "2026-W50"}, "2026-12-09": {"sub": "Wed", "count": 35, "week": "2026-W50"}, "2026-12-08": {"sub": "Tue", "count": 50, "week": "2026-W50"}, "2026-12-07": {"sub": "Mon", "count": 29, "week": "2026-W50"}, "2026-12-04": {"sub": "Fri", "count": 31, "week": "2026-W49"}, "2026-12-03": {"sub": "Thu", "count": 48, "week": "2026-W49"}, "2026-12-02": {"sub": "Wed", "count": 40, "week": "2026-W49"}, "2026-12-01": {"sub": "Tue", "count": 53, "week": "2026-W49"}, "2026-11-30": {"sub": "Mon", "count": 46, "week": "2026-W49"}, "2026-11-26": {"sub": "Thu", "count": 27, "week": "2026-W48"}, "2026-11-25": {"sub": "Wed", "count": 18, "week": "2026-W48"}, "2026-11-24": {"sub": "Tue", "count": 57, "week": "2026-W48"}, "2026-11-23": {"sub": "Mon", "count": 19, "week": "2026-W48"}, "2026-11-20": {"sub": "Fri", "count": 28, "week": "2026-W47"}, "2026-11-19": {"sub": "Thu", "count": 28, "week": "2026-W47"}, "2026-11-18": {"sub": "Wed", "count": 33, "week": "2026-W47"}, "2026-11-17": {"sub": "Tue", "count": 36, "week": "2026-W47"}, "2026-11-16": {"sub": "Mon", "count": 19, "week": "2026-W47"}, "2026-11-13": {"sub": "Fri", "count": 67, "week": "2026-W46"}, "2026-11-11": {"sub": "Wed", "count": 36, "week": "2026-W46"}, "2026-11-10": {"sub": "Tue", "count": 31, "week": "2026-W46"}, "2026-11-09": {"sub": "Mon", "count": 23, "week": "2026-W46"}, "2026-11-06": {"sub": "Fri", "count": 22, "week": "2026-W45"}, "2026-11-05": {"sub": "Thu", "count": 18, "week": "2026-W45"}, "2026-11-04": {"sub": "Wed", "count": 27, "week": "2026-W45"}, "2026-11-03": {"sub": "Tue", "count": 45, "week": "2026-W45"}, "2026-11-02": {"sub": "Mon", "count": 24, "week": "2026-W45"}, "2026-10-30": {"sub": "Fri", "count": 48, "week": "2026-W44"}, "2026-10-28": {"sub": "Wed", "count": 33, "week": "2026-W44"}, "2026-10-27": {"sub": "Tue", "count": 28, "week": "2026-W44"}, "2026-10-26": {"sub": "Mon", "count": 20, "week": "2026-W44"}, "2026-10-23": {"sub": "Fri", "count": 37, "week": "2026-W43"}, "2026-10-22": {"sub": "Thu", "count": 32, "week": "2026-W43"}, "2026-10-21": {"sub": "Wed", "count": 30, "week": "2026-W43"}, "2026-10-20": {"sub": "Tue", "count": 22, "week": "2026-W43"}, "2026-10-19": {"sub": "Mon", "count": 25, "week": "2026-W43"}, "2026-10-16": {"sub": "Fri", "count": 27, "week": "2026-W42"}, "2026-10-15": {"sub": "Thu", "count": 30, "week": "2026-W42"}, "2026-10-14": {"sub": "Wed", "count": 22, "week": "2026-W42"}, "2026-10-13": {"sub": "Tue", "count": 29, "week": "2026-W42"}, "2026-10-12": {"sub": "Mon", "count": 13, "week": "2026-W42"}, "2026-10-09": {"sub": "Fri", "count": 33, "week": "2026-W41"}, "2026-10-08": {"sub": "Thu", "count": 30, "week": "2026-W41"}, "2026-10-07": {"sub": "Wed", "count": 25, "week": "2026-W41"}, "2026-10-06": {"sub": "Tue", "count": 21, "week": "2026-W41"}, "2026-10-05": {"sub": "Mon", "count": 20, "week": "2026-W41"}, "2026-10-02": {"sub": "Fri", "count": 28, "week": "2026-W40"}, "2026-10-01": {"sub": "Thu", "count": 23, "week": "2026-W40"}, "2026-09-30": {"sub": "Wed", "count": 36, "week": "2026-W40"}, "2026-09-29": {"sub": "Tue", "count": 19, "week": "2026-W40"}, "2026-09-28": {"sub": "Mon", "count": 22, "week": "2026-W40"}, "2026-09-25": {"sub": "Fri", "count": 27, "week": "2026-W39"}, "2026-09-24": {"sub": "Thu", "count": 39, "week": "2026-W39"}, "2026-09-23": {"sub": "Wed", "count": 23, "week": "2026-W39"}, "2026-09-22": {"sub": "Tue", "count": 22, "week": "2026-W39"}, "2026-09-21": {"sub": "Mon", "count": 26, "week": "2026-W39"}, "2026-09-18": {"sub": "Fri", "count": 17, "week": "2026-W38"}, "2026-09-17": {"sub": "Thu", "count": 20, "week": "2026-W38"}, "2026-09-16": {"sub": "Wed", "count": 26, "week": "2026-W38"}, "2026-09-15": {"sub": "Tue", "count": 27, "week": "2026-W38"}, "2026-09-14": {"sub": "Mon", "count": 22, "week": "2026-W38"}, "2026-09-11": {"sub": "Fri", "count": 22, "week": "2026-W37"}, "2026-09-10": {"sub": "Thu", "count": 29, "week": "2026-W37"}, "2026-09-09": {"sub": "Wed", "count": 32, "week": "2026-W37"}, "2026-09-08": {"sub": "Tue", "count": 33, "week": "2026-W37"}, "2026-09-07": {"sub": "Mon", "count": 18, "week": "2026-W37"}, "2026-09-04": {"sub": "Fri", "count": 24, "week": "2026-W36"}, "2026-09-03": {"sub": "Thu", "count": 21, "week": "2026-W36"}, "2026-09-02": {"sub": "Wed", "count": 30, "week": "2026-W36"}, "2026-09-01": {"sub": "Tue", "count": 32, "week": "2026-W36"}, "2026-08-31": {"sub": "Mon", "count": 29, "week": "2026-W36"}, "2026-08-28": {"sub": "Fri", "count": 18, "week": "2026-W35"}, "2026-08-27": {"sub": "Thu", "count": 18, "week": "2026-W35"}, "2026-08-26": {"sub": "Wed", "count": 29, "week": "2026-W35"}, "2026-08-25": {"sub": "Tue", "count": 26, "week": "2026-W35"}, "2026-08-24": {"sub": "Mon", "count": 18, "week": "2026-W35"}, "2026-08-21": {"sub": "Fri", "count": 14, "week": "2026-W34"}, "2026-08-20": {"sub": "Thu", "count": 21, "week": "2026-W34"}, "2026-08-19": {"sub": "Wed", "count": 31, "week": "2026-W34"}, "2026-08-18": {"sub": "Tue", "count": 29, "week": "2026-W34"}, "2026-08-17": {"sub": "Mon", "count": 20, "week": "2026-W34"}, "2026-08-14": {"sub": "Fri", "count": 14, "week": "2026-W33"}, "2026-08-13": {"sub": "Thu", "count": 18, "week": "2026-W33"}, "2026-08-12": {"sub": "Wed", "count": 20, "week": "2026-W33"}, "2026-08-11": {"sub": "Tue", "count": 40, "week": "2026-W33"}, "2026-08-10": {"sub": "Mon", "count": 20, "week": "2026-W33"}, "2026-08-07": {"sub": "Fri", "count": 20, "week": "2026-W32"}, "2026-08-06": {"sub": "Thu", "count": 16, "week": "2026-W32"}, "2026-08-05": {"sub": "Wed", "count": 19, "week": "2026-W32"}, "2026-08-04": {"sub": "Tue", "count": 39, "week": "2026-W32"}, "2026-08-03": {"sub": "Mon", "count": 15, "week": "2026-W32"}, "2026-07-31": {"sub": "Fri", "count": 36, "week": "2026-W31"}, "2026-07-30": {"sub": "Thu", "count": 17, "week": "2026-W31"}, "2026-07-29": {"sub": "Wed", "count": 27, "week": "2026-W31"}, "2026-07-28": {"sub": "Tue", "count": 22, "week": "2026-W31"}, "2026-07-27": {"sub": "Mon", "count": 18, "week": "2026-W31"}, "2026-07-24": {"sub": "Fri", "count": 25, "week": "2026-W30"}, "2026-07-23": {"sub": "Thu", "count": 14, "week": "2026-W30"}, "2026-07-22": {"sub": "Wed", "count": 16, "week": "2026-W30"}, "2026-07-21": {"sub": "Tue", "count": 27, "week": "2026-W30"}, "2026-07-20": {"sub": "Mon", "count": 23, "week": "2026-W30"}}, "weeks": {"2026-W51": {"label": "Dec 14 – Dec 20, 2026", "count": 191}, "2026-W50": {"label": "Dec 7 – Dec 13, 2026", "count": 174}, "2026-W49": {"label": "Nov 30 – Dec 6, 2026", "count": 218}, "2026-W48": {"label": "Nov 23 – Nov 29, 2026", "count": 121}, "2026-W47": {"label": "Nov 16 – Nov 22, 2026", "count": 144}, "2026-W46": {"label": "Nov 9 – Nov 15, 2026", "count": 157}, "2026-W45": {"label": "Nov 2 – Nov 8, 2026", "count": 136}, "2026-W44": {"label": "Oct 26 – Nov 1, 2026", "count": 129}, "2026-W43": {"label": "Oct 19 – Oct 25, 2026", "count": 146}, "2026-W42": {"label": "Oct 12 – Oct 18, 2026", "count": 121}, "2026-W41": {"label": "Oct 5 – Oct 11, 2026", "count": 131}, "2026-W40": {"label": "Sep 28 – Oct 4, 2026", "count": 130}, "2026-W39": {"label": "Sep 21 – Sep 27, 2026", "count": 139}, "2026-W38": {"label": "Sep 14 – Sep 20, 2026", "count": 113}, "2026-W37": {"label": "Sep 7 – Sep 13, 2026", "count": 138}, "2026-W36": {"label": "Aug 31 – Sep 6, 2026", "count": 139}, "2026-W35": {"label": "Aug 24 – Aug 30, 2026", "count": 111}, "2026-W34": {"label": "Aug 17 – Aug 23, 2026", "count": 115}, "2026-W33": {"label": "Aug 10 – Aug 16, 2026", "count": 112}, "2026-W32": {"label": "Aug 3 – Aug 9, 2026", "count": 109}, "2026-W31": {"label": "Jul 27 – Aug 2, 2026", "count": 121}, "2026-W30": {"label": "Jul 20 – Jul 26, 2026", "count": 105}, "2026-W29": {"label": "Jul 13 – Jul 19, 2026", "count": 137}, "2026-W28": {"label": "Jul 6 – Jul 12, 2026", "count": 123}, "2026-W27": {"label": "Jun 29 – Jul 5, 2026", "count": 156}, "2026-W26": {"label": "Jun 22 – Jun 28, 2026", "count": 120}, "2026-W25": {"label": "Jun 15 – Jun 21, 2026", "count": 116}, "2026-W24": {"label": "Jun 8 – Jun 14, 2026", "count": 122}, "2026-W23": {"label": "Jun 1 – Jun 7, 2026", "count": 101}, "2026-W22": {"label": "May 25 – May 31, 2026", "count": 103}, "2026-W21": {"label": "May 18 – May 24, 2026", "count": 151}, "2026-W20": {"label": "May 11 – May 17, 2026", "count": 60}}, "months": {"2026-12": {"label": "December 2026", "count": 537}, "2026-11": {"label": "November 2026", "count": 604}, "2026-10": {"label": "October 2026", "count": 579}, "2026-09": {"label": "September 2026", "count": 577}, "2026-08": {"label": "August 2026", "count": 477}, "2026-07": {"label": "July 2026", "count": 567}, "2026-06": {"label": "June 2026", "count": 534}, "2026-05": {"label": "May 2026", "count": 314}}, "years": {"2026": {"label": "2026", "count": 4189}}}, "topics": [{"slug": "grb", "short": "GRB", "label": "Gamma-Ray Bursts (GRB)"}, {"slug": "efxt", "short": "FXT/EP", "label": "Fast X-ray Transients (FXT / EP)"}, {"slug": "frb", "short": "FRB", "label": "Fast Radio Bursts (FRB)"}, {"slug": "sne_kn", "short": "SNe/KN", "label": "Supernovae \u0026 Kilonovae (SNe / KN)"}, {"slug": "tde_qpe", "short": "TDE/QPE", "label": "TDEs \u0026 Nuclear Transients (TDE / QPE)"}, {"slug": "ns_psr", "short": "NS/PSR", "label": "Neutron Stars, Pulsars \u0026 Magnetars (NS / PSR)"}, {"slug": "xrb_wd", "short": "XRB/WD", "label": "X-ray Binaries, ULXs \u0026 Accreting WDs (XRB / WD)"}, {"slug": "gw", "short": "GW", "label": "Gravitational Waves \u0026 Mergers (GW)"}, {"slug": "bh_gr", "short": "BH/GR", "label": "Black Hole Physics \u0026 Strong Gravity (BH / GR)"}, {"slug": "agn", "short": "AGN", "label": "AGN, Blazars \u0026 Relativistic Jets (AGN)"}, {"slug": "snr_icm", "short": "SNR/ICM", "label": "SNRs, Diffuse ISM \u0026 Galaxy Clusters (SNR / ICM)"}, {"slug": "vhe", "short": "VHE", "label": "TeV-PeV Gamma-Ray Astronomy (VHE)"}, {"slug": "cr_nu", "short": "CR/ν", "label": "Cosmic Rays \u0026 High-Energy Neutrinos (CR / ν)"}, {"slug": "dm_alp", "short": "DM/ALP", "label": "Dark Matter, Axions \u0026 New Physics (DM / ALP)"}, {"slug": "plasma", "short": "Plasma", "label": "High-Energy Plasma, Shocks \u0026 Radiation (Plasma)"}, {"slug": "inst_ml", "short": "Inst/ML", "label": "Instrumentation, Missions \u0026 Methods (Inst / ML)"}], "starred": "starred.html", "paperCount": 4189, "reportPrefix": "arXiv_astro_ph_HE_daily_report_", "citationsEnabled": true, "objectsEnabled": true};
+    window.__ARXIV_NAV__ = {"mode": "day", "currentKey": "2026-12-18", "latestDay": "2026-12-18", "dayOrder": ["2026-12-18", "2026-12-17", "2026-12-16", "2026-12-15", "2026-12-14", "2026-12-11", "2026-12-10", "2026-12-09", "2026-12-08", "2026-12-07", "2026-12-04", "2026-12-03", "2026-12-02", "2026-12-01", "2026-11-30", "2026-11-26", "2026-11-25", "2026-11-24", "2026-11-23", "2026-11-20", "2026-11-19", "2026-11-18", "2026-11-17", "2026-11-16", "2026-11-13", "2026-11-11", "2026-11-10", "2026-11-09", "2026-11-06", "2026-11-05", "2026-11-04", "2026-11-03", "2026-11-02", "2026-10-30", "2026-10-28", "2026-10-27", "2026-10-26", "2026-10-23", "2026-10-22", "2026-10-21", "2026-10-20", "2026-10-19", "2026-10-16", "2026-10-15", "2026-10-14", "2026-10-13", "2026-10-12", "2026-10-09", "2026-10-08", "2026-10-07", "2026-10-06", "2026-10-05", "2026-10-02", "2026-10-01", "2026-09-30", "2026-09-29", "2026-09-28", "2026-09-25", "2026-09-24", "2026-09-23", "2026-09-22", "2026-09-21", "2026-09-18", "2026-09-17", "2026-09-16", "2026-09-15", "2026-09-14", "2026-09-11", "2026-09-10", "2026-09-09", "2026-09-08", "2026-09-07", "2026-09-04", "2026-09-03", "2026-09-02", "2026-09-01", "2026-08-31", "2026-08-28", "2026-08-27", "2026-08-26", "2026-08-25", "2026-08-24", "2026-08-21", "2026-08-20", "2026-08-19", "2026-08-18", "2026-08-17", "2026-08-14", "2026-08-13", "2026-08-12", "2026-08-11", "2026-08-10", "2026-08-07", "2026-08-06", "2026-08-05", "2026-08-04", "2026-08-03", "2026-07-31", "2026-07-30", "2026-07-29", "2026-07-28", "2026-07-27", "2026-07-24", "2026-07-23", "2026-07-22", "2026-07-21", "2026-07-20"], "weekOrder": ["2026-W51", "2026-W50", "2026-W49", "2026-W48", "2026-W47", "2026-W46", "2026-W45", "2026-W44", "2026-W43", "2026-W42", "2026-W41", "2026-W40", "2026-W39", "2026-W38", "2026-W37", "2026-W36", "2026-W35", "2026-W34", "2026-W33", "2026-W32", "2026-W31", "2026-W30", "2026-W29", "2026-W28", "2026-W27", "2026-W26", "2026-W25", "2026-W24", "2026-W23", "2026-W22", "2026-W21", "2026-W20"], "monthOrder": ["2026-12", "2026-11", "2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05"], "yearOrder": ["2026"], "days": {"2026-12-18": {"count": 36, "week": "2026-W51"}, "2026-12-17": {"count": 33, "week": "2026-W51"}, "2026-12-16": {"count": 35, "week": "2026-W51"}, "2026-12-15": {"count": 59, "week": "2026-W51"}, "2026-12-14": {"count": 28, "week": "2026-W51"}, "2026-12-11": {"count": 31, "week": "2026-W50"}, "2026-12-10": {"count": 29, "week": "2026-W50"}, "2026-12-09": {"count": 35, "week": "2026-W50"}, "2026-12-08": {"count": 50, "week": "2026-W50"}, "2026-12-07": {"count": 29, "week": "2026-W50"}, "2026-12-04": {"count": 31, "week": "2026-W49"}, "2026-12-03": {"count": 48, "week": "2026-W49"}, "2026-12-02": {"count": 40, "week": "2026-W49"}, "2026-12-01": {"count": 53, "week": "2026-W49"}, "2026-11-30": {"count": 46, "week": "2026-W49"}, "2026-11-26": {"count": 27, "week": "2026-W48"}, "2026-11-25": {"count": 18, "week": "2026-W48"}, "2026-11-24": {"count": 57, "week": "2026-W48"}, "2026-11-23": {"count": 19, "week": "2026-W48"}, "2026-11-20": {"count": 28, "week": "2026-W47"}, "2026-11-19": {"count": 28, "week": "2026-W47"}, "2026-11-18": {"count": 33, "week": "2026-W47"}, "2026-11-17": {"count": 36, "week": "2026-W47"}, "2026-11-16": {"count": 19, "week": "2026-W47"}, "2026-11-13": {"count": 67, "week": "2026-W46"}, "2026-11-11": {"count": 36, "week": "2026-W46"}, "2026-11-10": {"count": 31, "week": "2026-W46"}, "2026-11-09": {"count": 23, "week": "2026-W46"}, "2026-11-06": {"count": 22, "week": "2026-W45"}, "2026-11-05": {"count": 18, "week": "2026-W45"}, "2026-11-04": {"count": 27, "week": "2026-W45"}, "2026-11-03": {"count": 45, "week": "2026-W45"}, "2026-11-02": {"count": 24, "week": "2026-W45"}, "2026-10-30": {"count": 48, "week": "2026-W44"}, "2026-10-28": {"count": 33, "week": "2026-W44"}, "2026-10-27": {"count": 28, "week": "2026-W44"}, "2026-10-26": {"count": 20, "week": "2026-W44"}, "2026-10-23": {"count": 37, "week": "2026-W43"}, "2026-10-22": {"count": 32, "week": "2026-W43"}, "2026-10-21": {"count": 30, "week": "2026-W43"}, "2026-10-20": {"count": 22, "week": "2026-W43"}, "2026-10-19": {"count": 25, "week": "2026-W43"}, "2026-10-16": {"count": 27, "week": "2026-W42"}, "2026-10-15": {"count": 30, "week": "2026-W42"}, "2026-10-14": {"count": 22, "week": "2026-W42"}, "2026-10-13": {"count": 29, "week": "2026-W42"}, "2026-10-12": {"count": 13, "week": "2026-W42"}, "2026-10-09": {"count": 33, "week": "2026-W41"}, "2026-10-08": {"count": 30, "week": "2026-W41"}, "2026-10-07": {"count": 25, "week": "2026-W41"}, "2026-10-06": {"count": 21, "week": "2026-W41"}, "2026-10-05": {"count": 20, "week": "2026-W41"}, "2026-10-02": {"count": 28, "week": "2026-W40"}, "2026-10-01": {"count": 23, "week": "2026-W40"}, "2026-09-30": {"count": 36, "week": "2026-W40"}, "2026-09-29": {"count": 19, "week": "2026-W40"}, "2026-09-28": {"count": 22, "week": "2026-W40"}, "2026-09-25": {"count": 27, "week": "2026-W39"}, "2026-09-24": {"count": 39, "week": "2026-W39"}, "2026-09-23": {"count": 23, "week": "2026-W39"}, "2026-09-22": {"count": 22, "week": "2026-W39"}, "2026-09-21": {"count": 26, "week": "2026-W39"}, "2026-09-18": {"count": 17, "week": "2026-W38"}, "2026-09-17": {"count": 20, "week": "2026-W38"}, "2026-09-16": {"count": 26, "week": "2026-W38"}, "2026-09-15": {"count": 27, "week": "2026-W38"}, "2026-09-14": {"count": 22, "week": "2026-W38"}, "2026-09-11": {"count": 22, "week": "2026-W37"}, "2026-09-10": {"count": 29, "week": "2026-W37"}, "2026-09-09": {"count": 32, "week": "2026-W37"}, "2026-09-08": {"count": 33, "week": "2026-W37"}, "2026-09-07": {"count": 18, "week": "2026-W37"}, "2026-09-04": {"count": 24, "week": "2026-W36"}, "2026-09-03": {"count": 21, "week": "2026-W36"}, "2026-09-02": {"count": 30, "week": "2026-W36"}, "2026-09-01": {"count": 32, "week": "2026-W36"}, "2026-08-31": {"count": 29, "week": "2026-W36"}, "2026-08-28": {"count": 18, "week": "2026-W35"}, "2026-08-27": {"count": 18, "week": "2026-W35"}, "2026-08-26": {"count": 29, "week": "2026-W35"}, "2026-08-25": {"count": 26, "week": "2026-W35"}, "2026-08-24": {"count": 18, "week": "2026-W35"}, "2026-08-21": {"count": 14, "week": "2026-W34"}, "2026-08-20": {"count": 21, "week": "2026-W34"}, "2026-08-19": {"count": 31, "week": "2026-W34"}, "2026-08-18": {"count": 29, "week": "2026-W34"}, "2026-08-17": {"count": 20, "week": "2026-W34"}, "2026-08-14": {"count": 14, "week": "2026-W33"}, "2026-08-13": {"count": 18, "week": "2026-W33"}, "2026-08-12": {"count": 20, "week": "2026-W33"}, "2026-08-11": {"count": 40, "week": "2026-W33"}, "2026-08-10": {"count": 20, "week": "2026-W33"}, "2026-08-07": {"count": 20, "week": "2026-W32"}, "2026-08-06": {"count": 16, "week": "2026-W32"}, "2026-08-05": {"count": 19, "week": "2026-W32"}, "2026-08-04": {"count": 39, "week": "2026-W32"}, "2026-08-03": {"count": 15, "week": "2026-W32"}, "2026-07-31": {"count": 36, "week": "2026-W31"}, "2026-07-30": {"count": 17, "week": "2026-W31"}, "2026-07-29": {"count": 27, "week": "2026-W31"}, "2026-07-28": {"count": 22, "week": "2026-W31"}, "2026-07-27": {"count": 18, "week": "2026-W31"}, "2026-07-24": {"count": 25, "week": "2026-W30"}, "2026-07-23": {"count": 14, "week": "2026-W30"}, "2026-07-22": {"count": 16, "week": "2026-W30"}, "2026-07-21": {"count": 27, "week": "2026-W30"}, "2026-07-20": {"count": 23, "week": "2026-W30"}}, "weeks": {"2026-W51": {"label": "Dec 14 – Dec 20, 2026", "count": 191}, "2026-W50": {"label": "Dec 7 – Dec 13, 2026", "count": 174}, "2026-W49": {"label": "Nov 30 – Dec 6, 2026", "count": 218}, "2026-W48": {"label": "Nov 23 – Nov 29, 2026", "count": 121}, "2026-W47": {"label": "Nov 16 – Nov 22, 2026", "count": 144}, "2026-W46": {"label": "Nov 9 – Nov 15, 2026", "count": 157}, "2026-W45": {"label": "Nov 2 – Nov 8, 2026", "count": 136}, "2026-W44": {"label": "Oct 26 – Nov 1, 2026", "count": 129}, "2026-W43": {"label": "Oct 19 – Oct 25, 2026", "count": 146}, "2026-W42": {"label": "Oct 12 – Oct 18, 2026", "count": 121}, "2026-W41": {"label": "Oct 5 – Oct 11, 2026", "count": 131}, "2026-W40": {"label": "Sep 28 – Oct 4, 2026", "count": 130}, "2026-W39": {"label": "Sep 21 – Sep 27, 2026", "count": 139}, "2026-W38": {"label": "Sep 14 – Sep 20, 2026", "count": 113}, "2026-W37": {"label": "Sep 7 – Sep 13, 2026", "count": 138}, "2026-W36": {"label": "Aug 31 – Sep 6, 2026", "count": 139}, "2026-W35": {"label": "Aug 24 – Aug 30, 2026", "count": 111}, "2026-W34": {"label": "Aug 17 – Aug 23, 2026", "count": 115}, "2026-W33": {"label": "Aug 10 – Aug 16, 2026", "count": 112}, "2026-W32": {"label": "Aug 3 – Aug 9, 2026", "count": 109}, "2026-W31": {"label": "Jul 27 – Aug 2, 2026", "count": 121}, "2026-W30": {"label": "Jul 20 – Jul 26, 2026", "count": 105}, "2026-W29": {"label": "Jul 13 – Jul 19, 2026", "count": 137}, "2026-W28": {"label": "Jul 6 – Jul 12, 2026", "count": 123}, "2026-W27": {"label": "Jun 29 – Jul 5, 2026", "count": 156}, "2026-W26": {"label": "Jun 22 – Jun 28, 2026", "count": 120}, "2026-W25": {"label": "Jun 15 – Jun 21, 2026", "count": 116}, "2026-W24": {"label": "Jun 8 – Jun 14, 2026", "count": 122}, "2026-W23": {"label": "Jun 1 – Jun 7, 2026", "count": 101}, "2026-W22": {"label": "May 25 – May 31, 2026", "count": 103}, "2026-W21": {"label": "May 18 – May 24, 2026", "count": 151}, "2026-W20": {"label": "May 11 – May 17, 2026", "count": 60}}, "months": {"2026-12": {"label": "December 2026", "count": 537}, "2026-11": {"label": "November 2026", "count": 604}, "2026-10": {"label": "October 2026", "count": 579}, "2026-09": {"label": "September 2026", "count": 577}, "2026-08": {"label": "August 2026", "count": 477}, "2026-07": {"label": "July 2026", "count": 567}, "2026-06": {"label": "June 2026", "count": 534}, "2026-05": {"label": "May 2026", "count": 314}}, "years": {"2026": {"label": "2026", "count": 4189}}};
+  </script>
+  
+  <script src="ui_shell.js?v=16d611bf" defer></script>
+  <script src="corpus_cards.js?v=94bde5df" defer></script>
+  
+  <script src="static_spa.js?v=bf9a474b" defer></script>
+  
+  
+</head>
+<body class="shell-topbar static-shell">
+  <div class="site-chrome">
+  <header class="site-topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        
+        <a class="brand-link" href="#latest" aria-label="arXiv Lens">
+          <svg class="brand-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true"><defs><linearGradient id="jet-bg" x1="3" y1="2" x2="29" y2="30" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#1b56b0"/><stop offset="55%" stop-color="#103670"/><stop offset="100%" stop-color="#081e45"/></linearGradient><radialGradient id="jet-glass" cx="12.5" cy="12.5" r="9.5" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.34"/><stop offset="58%" stop-color="#38bdf8" stop-opacity="0.11"/><stop offset="100%" stop-color="#081e45" stop-opacity="0.24"/></radialGradient><radialGradient id="jet-pr" cx="14.5" cy="14.5" r="3.9" gradientUnits="userSpaceOnUse"><stop offset="55%" stop-color="#bae6fd" stop-opacity="0.55"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient><linearGradient id="jet-up" x1="14.5" y1="12.2" x2="14.5" y2="0.8" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#ffffff" stop-opacity="1"/><stop offset="52%" stop-color="#bae6fd" stop-opacity="0.78"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.06"/></linearGradient><linearGradient id="jet-dn" x1="14.5" y1="16.8" x2="14.5" y2="28.2" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.88"/><stop offset="52%" stop-color="#7dd3fc" stop-opacity="0.54"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.04"/></linearGradient><clipPath id="jet-clip"><rect x="1" y="1" width="30" height="30" rx="8.2"/></clipPath></defs><rect x="1" y="1" width="30" height="30" rx="8.2" fill="url(#jet-bg)"/><rect x="1.5" y="1.5" width="29" height="29" rx="7.7" stroke="#bae6fd" stroke-opacity="0.28" stroke-width="1"/><g class="logo-mark" clip-path="url(#jet-clip)"><path d="M6.0 4.0 L6.5 5.5 L8.0 6.0 L6.5 6.5 L6.0 8.0 L5.5 6.5 L4.0 6.0 L5.5 5.5 Z" fill="#e0f2fe" opacity="0.95"/><circle cx="14.5" cy="14.5" r="8.2" fill="url(#jet-glass)"/><circle cx="14.5" cy="14.5" r="8.2" stroke="#ffffff" stroke-width="1.85" opacity="0.96"/><path d="M20.6 20.6 L26.2 26.2" stroke="#ffffff" stroke-width="2.55" stroke-linecap="round"/><g transform="rotate(38 14.5 14.5)"><path d="M7.6 14.5 A6.9 2.15 0 0 1 21.4 14.5" stroke="#bae6fd" stroke-opacity="0.46" stroke-width="1.2" stroke-linecap="round"/><path d="M13.75 12.4 Q13.1 7.4 10.6 1.2 L18.4 1.2 Q15.9 7.4 15.25 12.4 Z" fill="url(#jet-up)"/><path d="M14.12 12.3 L13.25 2.4 L15.75 2.4 L14.88 12.3 Z" fill="#ffffff" opacity="0.62"/><path d="M13.75 16.6 Q13.1 21.6 10.6 27.8 L18.4 27.8 Q15.9 21.6 15.25 16.6 Z" fill="url(#jet-dn)"/><circle cx="14.5" cy="14.5" r="3.9" fill="url(#jet-pr)"/><circle cx="14.5" cy="14.5" r="2.55" fill="#040914" stroke="#e0f2fe" stroke-width="0.72" stroke-opacity="0.92"/><path d="M7.6 14.5 A6.9 2.15 0 0 0 21.4 14.5" stroke="#ffffff" stroke-width="1.45" stroke-linecap="round"/></g></g></svg>
+          <span class="brand-text">
+            
+            
+              <span class="brand-title"><span class="brand-lead">arXiv</span> <span class="brand-accent">Lens</span></span>
+            
+          </span>
+        </a>
+
+        <nav class="dim-tabs" aria-label="Time dimensions">
+          
+            <button type="button" class="dim-tab" data-dim="day"><span class="dim-name">Day</span></button>
+            <button type="button" class="dim-tab" data-dim="week"><span class="dim-name">Week</span></button>
+            <button type="button" class="dim-tab" data-dim="month"><span class="dim-name">Month</span></button>
+            <button type="button" class="dim-tab" data-dim="year"><span class="dim-name">Year</span></button>
+          
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <nav class="topbar-links" aria-label="Views">
+          
+            <button type="button" class="topbar-pill" data-view="starred">
+              <svg class="pill-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.9-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.9z"/></svg>
+              <span>Starred</span>
+            </button>
+          
+        </nav>
+
+        <form class="topbar-search" id="topbar-search-form" role="search">
+          <button type="submit" class="search-ico-btn" title="Open corpus search" aria-label="Open corpus search">
+            <svg class="search-ico" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.7" />
+              <path d="M12.8 12.8L17 17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+            </svg>
+          </button>
+          <input id="global-search-input"
+                 type="search"
+                 name="q"
+                 value=""
+                 placeholder="Search corpus..."
+                 aria-label="Search corpus"
+                 autocomplete="off" />
+          <kbd class="search-kbd" title="Press / to search">/</kbd>
+        </form>
+
+        <button id="lang-toggle" type="button" class="lang-toggle-btn" title="Switch content language (中文 / EN)" aria-label="Switch content language">
+          <span class="lang-opt" data-lang-opt="zh">中</span><span class="lang-opt" data-lang-opt="en">EN</span>
+        </button>
+
+        <button id="theme-toggle" type="button" class="theme-toggle-btn" title="Toggle theme" aria-label="Toggle color theme">
+          <svg class="ico-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8" />
+            <path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <svg class="ico-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M20.2 14.5A8.5 8.5 0 0 1 9.5 3.8a8.5 8.5 0 1 0 10.7 10.7z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+          </svg>
+        </button>
+
+        
+          <a class="topbar-icon-link" href="https://github.com/jyangch/arxiv-lens" target="_blank" rel="noopener noreferrer" title="View source on GitHub" aria-label="View source on GitHub">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.35 6.84 9.7.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.46-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.85.09-.66.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.27 2.75 1.05A9.35 9.35 0 0 1 12 6.94c.85 0 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.47-.01 2.81 0 .27.18.6.69.49A10.22 10.22 0 0 0 22 12.23C22 6.58 17.52 2 12 2z"/></svg>
+          </a>
+        
+      </div>
+    </div>
+  </header>
+
+  <div class="site-subbar">
+    <div class="subbar-inner">
+      <div class="period-nav">
+        
+          <button type="button" class="nav-step" id="cal-prev-btn" title="Older period" aria-label="Older period"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
+
+          <div id="cal-wrap" class="cal-wrap">
+            <button id="cal-trigger-btn" type="button" class="cal-trigger" aria-expanded="false" aria-haspopup="dialog">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <rect x="3" y="4.2" width="14" height="12.8" rx="2.2" stroke="currentColor" stroke-width="1.5" />
+                <path d="M3 8.2h14M6.8 2.5v2.8M13.2 2.5v2.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+              <span class="cal-trigger-label">
+                <span id="cal-trigger-label">2026-12-18</span>
+                <span id="cal-trigger-sep" class="ui-sep" aria-hidden="true"></span>
+                <span id="cal-trigger-sub" class="cal-trigger-sub">Fri</span>
+              </span>
+              <svg class="cal-caret-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="cal-popover" class="cal-popover" hidden role="dialog" aria-label="Calendar navigator"></div>
+          </div>
+
+          <button type="button" class="nav-step" id="cal-next-btn" title="Newer period" aria-label="Newer period"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
+
+          <a class="nav-latest-btn" id="nav-latest-link" href="#day/2026-12-18" hidden>Latest</a>
+        
+      </div>
+
+      <div class="subbar-right">
+        
+          <a class="nav-standalone-link" id="nav-standalone-link" href="arXiv_astro_ph_HE_daily_report_2026-12-18.html" target="_blank" rel="noopener noreferrer">
+            <svg class="standalone-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
+            <span>Standalone</span>
+          </a>
+        
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <main id="main-area">
+    
+      <iframe id="viewer" title="Report Viewer"></iframe>
+      <div id="corpus-view">
+        <div class="corpus-page">
+  <header class="corpus-header">
+    <div class="page-heading">
+      <span class="page-head-icon" id="cv-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5" stroke-linecap="round"/></svg>
+      </span>
+      <div class="page-head-titles">
+        <h2 id="cv-title">Search Corpus</h2>
+        <span class="page-head-sep" aria-hidden="true"></span>
+        <p class="page-head-sub" id="cv-desc">Cross-day bilingual archive</p>
+      </div>
+    </div>
+    
+      <p id="cv-sub" class="corpus-stats-line"></p>
+    
+  </header>
+
+  <form class="filter-bar" id="cv-filters">
+    <input class="filter-query"
+           type="search"
+           id="cv-q"
+           placeholder="Search titles, abstracts, results, authors, or objects (e.g., EP240414a, magnetar, jet)..."
+           autocomplete="off" />
+
+    <select id="cv-days" aria-label="Time window">
+      <option value="0">All dates</option>
+      <option value="7">Last 7d</option>
+      <option value="30">Last 30d</option>
+      <option value="90">Last 90d</option>
+      <option value="180">Last 180d</option>
+    </select>
+
+    <select id="cv-topic" aria-label="Topic">
+      <option value="">All topics</option>
+      
+        <option value="grb">GRB</option>
+      
+        <option value="efxt">FXT/EP</option>
+      
+        <option value="frb">FRB</option>
+      
+        <option value="sne_kn">SNe/KN</option>
+      
+        <option value="tde_qpe">TDE/QPE</option>
+      
+        <option value="ns_psr">NS/PSR</option>
+      
+        <option value="xrb_wd">XRB/WD</option>
+      
+        <option value="gw">GW</option>
+      
+        <option value="bh_gr">BH/GR</option>
+      
+        <option value="agn">AGN</option>
+      
+        <option value="snr_icm">SNR/ICM</option>
+      
+        <option value="vhe">VHE</option>
+      
+        <option value="cr_nu">CR/ν</option>
+      
+        <option value="dm_alp">DM/ALP</option>
+      
+        <option value="plasma">Plasma</option>
+      
+        <option value="inst_ml">Inst/ML</option>
+      
+    </select>
+
+    <select id="cv-method" aria-label="Method">
+      <option value="">All methods</option>
+      
+        <option value="Observation">Observation</option>
+      
+        <option value="Modeling">Modeling</option>
+      
+        <option value="Simulation">Simulation</option>
+      
+        <option value="Theory">Theory</option>
+      
+    </select>
+
+    <select id="cv-status" aria-label="Status">
+      <option value="">All statuses</option>
+      
+        <option value="published">Published</option>
+      
+        <option value="accepted">Accepted</option>
+      
+        <option value="submitted">Submitted</option>
+      
+    </select>
+
+    <select id="cv-sort" aria-label="Sort">
+      <option value="relevance">Relevance</option>
+      <option value="date">Newest</option>
+      
+        <option value="citations">Most cited</option>
+      
+    </select>
+
+    <button class="btn-primary filter-submit" type="submit">Search</button>
+    <a class="tool-reset-link" id="cv-reset" href="#search">Reset</a>
+  </form>
+
+  
+    <div id="cv-sim-controls" hidden></div>
+    <div id="cv-results"></div>
+  
+</div>
+      </div>
+    
+  </main>
+
+  
+</body>
+</html>

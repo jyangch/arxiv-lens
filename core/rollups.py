@@ -341,12 +341,18 @@ def build_rollup(
             try:
                 dt = datetime.date.fromisoformat(d_str)
                 lbl = f'{dt:%m-%d %a}'
+                lbl_main = f'{dt:%m-%d}'
+                lbl_sub = f'{dt:%a}'
             except ValueError:
                 lbl = d_str
+                lbl_main = d_str
+                lbl_sub = ''
             timeline.append(
                 {
                     'date': d_str,
                     'label': lbl,
+                    'label_main': lbl_main,
+                    'label_sub': lbl_sub,
                     'total': info['total'],
                     'digested': info['digested'],
                     'highlights': info['highlights'],
@@ -360,10 +366,17 @@ def build_rollup(
         max_bar = max((bucket['total'] for bucket in by_month.values()), default=0) or 1
         for m_str in sorted(by_month):
             info = by_month[m_str]
+            try:
+                dt = datetime.date.fromisoformat(f'{m_str}-01')
+                lbl_main = f'{dt:%b}'
+            except ValueError:
+                lbl_main = m_str
             timeline.append(
                 {
                     'month': m_str,
                     'label': m_str,
+                    'label_main': lbl_main,
+                    'label_sub': '',
                     'total': info['total'],
                     'digested': info['digested'],
                     'highlights': info['highlights'],

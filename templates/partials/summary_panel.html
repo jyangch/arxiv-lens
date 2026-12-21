@@ -149,7 +149,13 @@
                   <span class="timeline-bar-fill{% if slot.digested > 0 %} has-digest{% endif %}"
                         style="height: {{ slot.pct_of_max }}%;"></span>
                 </span>
-                <span class="timeline-bar-lbl">{{ slot.label }}</span>
+                {% set lbl_parts = slot.label.split(' ', 1) if slot.label else [] %}
+                {% set main_lbl = slot.label_main if slot.label_main is defined else (lbl_parts[0] if lbl_parts else slot.label) %}
+                {% set sub_lbl = slot.label_sub if slot.label_sub is defined else (lbl_parts[1] if lbl_parts|length > 1 else '') %}
+                <span class="timeline-bar-lbl">
+                  <span class="timeline-bar-date">{{ main_lbl }}</span>
+                  {% if sub_lbl %}<span class="timeline-bar-sub">{{ sub_lbl }}</span>{% endif %}
+                </span>
               </a>
             {% endfor %}
           </div>

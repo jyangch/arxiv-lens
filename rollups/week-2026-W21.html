@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>May 18 – May 24, 2026 · Week Rollup · arXiv Lens</title>
+  <script>
+    (function() {
+      try {
+        if (window.self !== window.top) document.documentElement.classList.add('in-frame');
+      } catch (_e) {
+        document.documentElement.classList.add('in-frame');
+      }
+      var defaultLang = 'zh';
+      window.__ARXIV_DEFAULT_LANG__ = defaultLang;
+      try {
+        var lang = localStorage.getItem('arxiv-report:lang');
+        var normLang = (lang === 'en' || lang === 'zh') ? lang : defaultLang;
+        document.documentElement.dataset.lang = normLang;
+        document.documentElement.lang = normLang === 'en' ? 'en' : 'zh-CN';
+      } catch (_e) {
+        document.documentElement.dataset.lang = defaultLang;
+        document.documentElement.lang = defaultLang === 'en' ? 'en' : 'zh-CN';
+      }
+      var meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
+      try {
+        var t = localStorage.getItem('arxiv-report:theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.dataset.theme = t;
+          if (meta) meta.setAttribute('content', t);
+          return;
+        }
+      } catch (_e) {}
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.dataset.theme = 'dark';
+      } else {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=a66c7b4a" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Outfit:wght@400..600&display=swap" />
+  <link rel="stylesheet" href="../style.css?v=ab237cd2" />
+  <style>.card-topic-pill[data-topic="grb"] { --dot: #b45309; }
+.card-topic-pill[data-topic="efxt"] { --dot: #c2410c; }
+.card-topic-pill[data-topic="frb"] { --dot: #be185d; }
+.card-topic-pill[data-topic="sne_kn"] { --dot: #b91c1c; }
+.card-topic-pill[data-topic="tde_qpe"] { --dot: #9f1239; }
+.card-topic-pill[data-topic="ns_psr"] { --dot: #0f766e; }
+.card-topic-pill[data-topic="xrb_wd"] { --dot: #0369a1; }
+.card-topic-pill[data-topic="gw"] { --dot: #6d28d9; }
+.card-topic-pill[data-topic="bh_gr"] { --dot: #1d4ed8; }
+.card-topic-pill[data-topic="agn"] { --dot: #4338ca; }
+.card-topic-pill[data-topic="snr_icm"] { --dot: #4d7c0f; }
+.card-topic-pill[data-topic="vhe"] { --dot: #047857; }
+.card-topic-pill[data-topic="cr_nu"] { --dot: #15803d; }
+.card-topic-pill[data-topic="dm_alp"] { --dot: #7e22ce; }
+.card-topic-pill[data-topic="plasma"] { --dot: #0e7490; }
+.card-topic-pill[data-topic="inst_ml"] { --dot: #475569; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="grb"] { --dot: #fbbf24; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="efxt"] { --dot: #fb923c; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="frb"] { --dot: #f472b6; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="sne_kn"] { --dot: #f87171; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="tde_qpe"] { --dot: #fda4af; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="ns_psr"] { --dot: #5eead4; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="xrb_wd"] { --dot: #7dd3fc; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="gw"] { --dot: #c4b5fd; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="bh_gr"] { --dot: #93c5fd; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="agn"] { --dot: #a5b4fc; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="snr_icm"] { --dot: #bef264; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="vhe"] { --dot: #6ee7b7; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="cr_nu"] { --dot: #86efac; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="dm_alp"] { --dot: #d8b4fe; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="plasma"] { --dot: #67e8f9; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="inst_ml"] { --dot: #cbd5e1; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="grb"] { --dot: #fbbf24; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="efxt"] { --dot: #fb923c; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="frb"] { --dot: #f472b6; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="sne_kn"] { --dot: #f87171; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="tde_qpe"] { --dot: #fda4af; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="ns_psr"] { --dot: #5eead4; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="xrb_wd"] { --dot: #7dd3fc; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="gw"] { --dot: #c4b5fd; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="bh_gr"] { --dot: #93c5fd; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="agn"] { --dot: #a5b4fc; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="snr_icm"] { --dot: #bef264; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="vhe"] { --dot: #6ee7b7; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="cr_nu"] { --dot: #86efac; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="dm_alp"] { --dot: #d8b4fe; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="plasma"] { --dot: #67e8f9; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="inst_ml"] { --dot: #cbd5e1; }
+}</style>
+  <script>
+    window.__ARXIV_CAN_WRITE__ = false;
+    window.__ARXIV_STATIC_SITE__ = true;
+    window.__ARXIV_NAV__ = {};
+  </script>
+  
+  <script src="../ui_shell.js?v=16d611bf" defer></script>
+  <script src="../corpus_cards.js?v=94bde5df" defer></script>
+</head>
+<body class="standalone-rollup-body">
+  <div class="corpus-page rollup-page">
+  <header class="corpus-header">
+    <div class="page-heading">
+      <span class="page-head-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19V11M10 19V5M16 19v-8M20 19H4"/></svg>
+      </span>
+      <div class="page-head-titles">
+        <h2>May 18 – May 24, 2026</h2>
+        <span class="page-head-sep" aria-hidden="true"></span>
+        <p class="page-head-sub">Week rollup</p>
+      </div>
+    </div>
+    <div class="header-right">
+      <p class="corpus-stats-line">
+        <span>151 papers</span>
+        <span class="ui-sep" aria-hidden="true"></span>
+        <span>5 digest days</span>
+      </p>
+      
+        <div class="standalone-controls">
+          <button id="lang-toggle" type="button" class="lang-toggle-btn" title="Switch content language (中文 / EN)" aria-label="Switch content language">
+            <span class="lang-opt" data-lang-opt="zh">中</span><span class="lang-opt" data-lang-opt="en">EN</span>
+          </button>
+          <button id="theme-toggle" type="button" class="theme-toggle-btn" title="Toggle theme" aria-label="Toggle color theme">
+            <svg class="ico-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8" />
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+            <svg class="ico-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M20.2 14.5A8.5 8.5 0 0 1 9.5 3.8a8.5 8.5 0 1 0 10.7 10.7z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      
+    </div>
+  </header>
+
+  <div class="rollup-tab-bar" data-rollup-tabs>
+    <div class="seg-group rollup-seg-group" role="tablist" aria-label="Rollup sections">
+      <button type="button"
+              id="rollup-tab-overview"
+              class="seg-item is-active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="rollup-panel-overview"
+              data-rollup-tab="overview">Overview</button>
+      <button type="button"
+              id="rollup-tab-highlights"
+              class="seg-item"
+              role="tab"
+              aria-selected="false"
+              aria-controls="rollup-panel-highlights"
+              data-rollup-tab="highlights"
+              tabindex="-1">Period Highlights</button>
+      
+    </div>
+    
+  </div>
+
+  <div id="rollup-panel-overview"
+       class="rollup-tabpanel"
+       role="tabpanel"
+       aria-labelledby="rollup-tab-overview"
+       data-rollup-panel="overview">
+    
+
+    <section class="rollup-grid">
+      <article class="rollup-card">
+        <h3>Topic Breakdown</h3>
+        
+          <p class="rollup-muted">No topic annotations in this period.</p>
+        
+      </article>
+
+      <article class="rollup-card">
+        <h3>Publishing Timeline</h3>
+        
+          <div class="timeline-bars">
+            
+              <a class="timeline-bar-col"
+                 href="../index.html#search/2026-05-18" target="_top"
+                 title="05-18 Mon: 59 papers (0 digested)">
+                <span class="timeline-bar-num">59</span>
+                <span class="timeline-bar-track">
+                  <span class="timeline-bar-fill"
+                        style="height: 100.0%;"></span>
+                </span>
+                
+                
+                
+                <span class="timeline-bar-lbl">
+                  <span class="timeline-bar-date">05-18</span>
+                  <span class="timeline-bar-sub">Mon</span>
+                </span>
+              </a>
+            
+              <a class="timeline-bar-col"
+                 href="../index.html#search/2026-05-19" target="_top"
+                 title="05-19 Tue: 21 papers (0 digested)">
+                <span class="timeline-bar-num">21</span>
+                <span class="timeline-bar-track">
+                  <span class="timeline-bar-fill"
+                        style="height: 35.6%;"></span>
+                </span>
+                
+                
+                
+                <span class="timeline-bar-lbl">
+                  <span class="timeline-bar-date">05-19</span>
+                  <span class="timeline-bar-sub">Tue</span>
+                </span>
+              </a>
+            
+              <a class="timeline-bar-col"
+                 href="../index.html#search/2026-05-20" target="_top"
+                 title="05-20 Wed: 28 papers (0 digested)">
+                <span class="timeline-bar-num">28</span>
+                <span class="timeline-bar-track">
+                  <span class="timeline-bar-fill"
+                        style="height: 47.5%;"></span>
+                </span>
+                
+                
+                
+                <span class="timeline-bar-lbl">
+                  <span class="timeline-bar-date">05-20</span>
+                  <span class="timeline-bar-sub">Wed</span>
+                </span>
+              </a>
+            
+              <a class="timeline-bar-col"
+                 href="../index.html#search/2026-05-21" target="_top"
+                 title="05-21 Thu: 25 papers (0 digested)">
+                <span class="timeline-bar-num">25</span>
+                <span class="timeline-bar-track">
+                  <span class="timeline-bar-fill"
+                        style="height: 42.4%;"></span>
+                </span>
+                
+                
+                
+                <span class="timeline-bar-lbl">
+                  <span class="timeline-bar-date">05-21</span>
+                  <span class="timeline-bar-sub">Thu</span>
+                </span>
+              </a>
+            
+              <a class="timeline-bar-col"
+                 href="../index.html#search/2026-05-22" target="_top"
+                 title="05-22 Fri: 18 papers (0 digested)">
+                <span class="timeline-bar-num">18</span>
+                <span class="timeline-bar-track">
+                  <span class="timeline-bar-fill"
+                        style="height: 30.5%;"></span>
+                </span>
+                
+                
+                
+                <span class="timeline-bar-lbl">
+                  <span class="timeline-bar-date">05-22</span>
+                  <span class="timeline-bar-sub">Fri</span>
+                </span>
+              </a>
+            
+          </div>
+        
+
+        
+
+        
+          <h3 class="rollup-subhead">Top Astrophysical Objects</h3>
+          <div class="rollup-chips-row">
+            
+              <a class="obj-tag" href="../index.html#search/GW170817" target="_top">GW170817 (3)</a>
+            
+              <a class="obj-tag" href="../index.html#search/Swift%20J1727.8-1613" target="_top">Swift J1727.8-1613 (2)</a>
+            
+              <a class="obj-tag" href="../index.html#search/GRS%201915%2B105" target="_top">GRS 1915+105 (2)</a>
+            
+              <a class="obj-tag" href="../index.html#search/M87" target="_top">M87 (2)</a>
+            
+              <a class="obj-tag" href="../index.html#search/3C%20111" target="_top">3C 111 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/NGC%201068" target="_top">NGC 1068 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/NGC%204151" target="_top">NGC 4151 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/NGC%204945" target="_top">NGC 4945 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/4FGL%20J2249.4%2B6229" target="_top">4FGL J2249.4+6229 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/PSR%20J1023%2B0038" target="_top">PSR J1023+0038 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/AT%202025wet" target="_top">AT 2025wet (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/SN%201999aa" target="_top">SN 1999aa (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/PSR%20B0355%2B54" target="_top">PSR B0355+54 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/FRB%2020200120E" target="_top">FRB 20200120E (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/SMC%20X-1" target="_top">SMC X-1 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/PSR%20J0007%2B7303" target="_top">PSR J0007+7303 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/SN%202022jli" target="_top">SN 2022jli (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/SN%202015ap" target="_top">SN 2015ap (1)</a>
+            
+          </div>
+        
+      </article>
+    </section>
+  </div>
+
+  <div id="rollup-panel-highlights"
+       class="rollup-tabpanel"
+       role="tabpanel"
+       aria-labelledby="rollup-tab-highlights"
+       data-rollup-panel="highlights"
+       hidden>
+    
+    
+    
+    
+  <div class="corpus-empty">
+    <p>No period highlights recorded for this period yet.</p>
+  </div>
+
+  </div>
+
+  
+</div>
+</body>
+</html>

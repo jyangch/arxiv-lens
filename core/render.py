@@ -3909,6 +3909,18 @@ def build_staged_report_path(date_str: str, reports_dir: str | None = None) -> s
     return os.path.join(target_dir, '.cache', 'unsynced', f'{ns}{date_str}.json')
 
 
+def read_live_report_revision(date_str: str, reports_dir: str) -> str:
+    """Read the official HTML revision even if its fragment was replaced first."""
+
+    try:
+        with open(build_report_path(date_str, reports_dir), encoding='utf-8-sig') as report_file:
+            fragment, _ = extract_fragment_from_report_html(report_file.read())
+    except (OSError, ValueError):
+        return ''
+
+    return hash_digest_revision(fragment)
+
+
 def stage_unsynced_report(
     date_str: str,
     body_content: str,
@@ -4044,19 +4056,7 @@ def save_html(
     has_real_pids = any(extract_bare_arxiv_id(paper.get('url', '')) for paper in papers)
 
     if strict_sync:
-        existing_frag = load_fragment(date_str, target_dir)
-        if existing_frag is not None:
-            base_frag_sha = hash_digest_revision(existing_frag[0])
-        else:
-            existing_report_path = build_report_path(date_str, target_dir)
-            base_frag_sha = ''
-            if os.path.isfile(existing_report_path):
-                try:
-                    with open(existing_report_path, encoding='utf-8-sig') as f:
-                        extracted, _ = extract_fragment_from_report_html(f.read())
-                    base_frag_sha = hash_digest_revision(extracted)
-                except (OSError, ValueError):
-                    base_frag_sha = ''
+        base_frag_sha = read_live_report_revision(date_str, target_dir)
 
         # persist staged draft BEFORE syncing/rendering so any failure leaves zero-LLM recovery intact
         stage_unsynced_report(

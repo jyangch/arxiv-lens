@@ -157,17 +157,28 @@ def connect(db_path: str | None = None) -> sqlite3.Connection:
 
 
 def _connect_readonly(db_path: str | None = None) -> sqlite3.Connection | None:
-    """Open an existing SQLite corpus in strict read-only URI mode, or return None.
+    """Open a checkpointed corpus without creating SQLite sidecars.
 
-    Never creates directories, database files, WAL sidecars, or schema tables.
+    Immutable reads ignore WAL frames. Decline verification while a nonempty
+    WAL exists instead of reading a stale main file or touching shared memory.
     """
+
     resolved = db_path or get_default_db_path()
     if not os.path.isfile(resolved):
         return None
-    abs_path = os.path.abspath(resolved)
+    abs_path = os.path.realpath(resolved)
+    try:
+        if os.path.getsize(f'{abs_path}-wal') > 0:
+            return None
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return None
+
     uri_path = abs_path.replace('%', '%25').replace('?', '%3F').replace('#', '%23')
-    conn = sqlite3.connect(f'file:{uri_path}?mode=ro', uri=True, timeout=30.0)
+    conn = sqlite3.connect(f'file:{uri_path}?mode=ro&immutable=1', uri=True, timeout=30.0)
     conn.row_factory = sqlite3.Row
+
     return conn
 
 
@@ -883,10 +894,10 @@ def _load_disk_report_fragment(report_date: str, reports_dir: str) -> tuple[str 
 
 
 def _has_reported_rows_readonly(report_date: str, db_path: str | None) -> bool:
-    """Return True if an existing corpus already records reported rows for ``report_date``."""
+    """Protect empty reports when rows exist or the corpus cannot be verified."""
     conn = _connect_readonly(db_path)
     if conn is None:
-        return False
+        return os.path.isfile(db_path or get_default_db_path())
     try:
         with closing(conn):
             tables = {
@@ -904,6 +915,28 @@ def _has_reported_rows_readonly(report_date: str, db_path: str | None) -> bool:
             return row is not None
     except sqlite3.Error:
         return True
+
+
+def _preserves_report_members(
+    conn: sqlite3.Connection, report_date: str, expected_pids: set[str], has_extra_rows: bool
+) -> bool:
+    """Protect prior membership when no authoritative listing is available."""
+
+    previous = conn.execute(
+        'SELECT pids_json FROM report_sync WHERE report_date = ?', (report_date,)
+    ).fetchone()
+    if previous is None:
+        return not has_extra_rows
+
+    pairs = json.loads(previous['pids_json'])
+
+    return isinstance(pairs, list) and all(
+        isinstance(pair, list)
+        and len(pair) == 2
+        and isinstance(pair[0], str)
+        and pair[0] in expected_pids
+        for pair in pairs
+    )
 
 
 def verify_report_sync(
@@ -1072,6 +1105,7 @@ def verify_report_sync(
                 return (synced, False)
 
         with closing(connect(db_path)) as conn:
+            conn.execute('BEGIN IMMEDIATE')
             synced, has_sync_row = _check_conn(conn)
             if synced:
                 if not has_sync_row:
@@ -1087,6 +1121,10 @@ def verify_report_sync(
                 (report_date,),
             ).fetchall()
             stale_pids = [str(r['pid']) for r in extra_rows if str(r['pid']) not in expected_pids]
+            if not is_schema_v2_cache and not _preserves_report_members(
+                conn, report_date, expected_pids, bool(stale_pids)
+            ):
+                return (False, False)
             if stale_pids:
                 for batch in iter_chunks(stale_pids, 500):
                     placeholders = ','.join('?' for _ in batch)

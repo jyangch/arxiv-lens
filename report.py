@@ -18,7 +18,6 @@ from core.fetcher import (
     resolve_announcement_as_of,
 )
 from core.fragments import (
-    extract_fragment_from_report_html,
     hash_digest_revision,
     load_fragment,
 )
@@ -37,6 +36,7 @@ from core.render import (
     clear_staged_unsynced_report,
     list_staged_unsynced_reports,
     load_staged_unsynced_report,
+    read_live_report_revision,
     save_html,
 )
 
@@ -123,32 +123,12 @@ def _ensure_report_synced(date_str: str, reports_dir: str) -> tuple[bool, bool]:
     return (is_synced, did_repair)
 
 
-def _read_live_fragment_sha256(date_str: str, reports_dir: str) -> str:
-    """Return the render-invariant digest revision ID for the live report on disk."""
-    loaded = load_fragment(date_str, reports_dir)
-    if loaded is not None:
-        return hash_digest_revision(loaded[0])
-    report_path = build_report_path(date_str, reports_dir)
-    if not os.path.isfile(report_path):
-        return ''
-    try:
-        with open(report_path, encoding='utf-8-sig') as f:
-            extracted, _ = extract_fragment_from_report_html(f.read())
-        return hash_digest_revision(extracted)
-    except (OSError, ValueError):
-        return ''
-
-
 def _recover_staged_reports(reports_dir: str) -> tuple[int, bool, set[str]]:
     """Replay staged unsynced/unpublished LLM artifacts into SQLite + live HTML.
 
-    Enforces CAS revision safety:
-    - Skips staged files already matching a synced live report on disk.
-    - Discards stale staged drafts whose ``base_fragment_sha256`` no longer
-      matches a synced live report (e.g. an older CI cache after a newer remote
-      revision was published).
-    - Replays only when the live report is missing/unsynced or directly matches
-      ``base_fragment_sha256`` (unsynced forced regeneration).
+    Compare the staged base to the standalone HTML, since a failed write may
+    leave both SQLite and the fragment ahead of that file. Only the publisher
+    can retire a divergent draft against a confirmed remote revision.
 
     Returns:
         Tuple ``(error_rc, recovered_any, failed_dates)`` without calling any LLM.
@@ -174,24 +154,29 @@ def _recover_staged_reports(reports_dir: str) -> tuple[int, bool, set[str]]:
         )
         base_hash = str(payload.get('base_fragment_sha256') or '')
         if os.path.exists(build_report_path(date_str, reports_dir)):
-            live_synced, _ = corpus.verify_report_sync(date_str, reports_dir, db_path, repair=False)
-            if live_synced:
-                live_hash = _read_live_fragment_sha256(date_str, reports_dir)
-                if live_hash == staged_hash:
+            live_hash = read_live_report_revision(date_str, reports_dir)
+            if not live_hash or live_hash not in (base_hash, staged_hash):
+                print(
+                    f'[ERR] Cannot reconcile the live and staged reports for {date_str}. '
+                    'Keeping both revisions.',
+                    file=sys.stderr,
+                )
+                first_error = 1
+                failed_dates.add(date_str)
+                continue
+
+            if live_hash == staged_hash:
+                live_synced, _ = corpus.verify_report_sync(
+                    date_str, reports_dir, db_path, repair=False
+                )
+                fragment = load_fragment(date_str, reports_dir)
+                if live_synced and (
+                    fragment is None or hash_digest_revision(fragment[0]) == live_hash
+                ):
                     if date_str not in pending_dates:
                         clear_staged_unsynced_report(
                             date_str, reports_dir, expected_sha256=staged_hash
                         )
-                    continue
-                if live_hash and base_hash != live_hash:
-                    # live report moved past this staged draft's base revision; never clobber newer draft
-                    clear_staged_unsynced_report(date_str, reports_dir, expected_sha256=staged_hash)
-                    if date_str in pending_dates:
-                        publisher.clear_publish_pending(reports_dir, dates=[date_str])
-                    print(
-                        f'[SKIP] Discarding stale staged report for {date_str}; '
-                        'live report already holds a newer revision.'
-                    )
                     continue
         as_of = _date_to_noon_et(parsed)
         try:
@@ -485,7 +470,7 @@ def main(argv: list[str] | None = None) -> int:
             first_error_rc = rec_rc
             for existing_day in confirmed_days:
                 existing_iso = existing_day.isoformat()
-                if existing_iso in existing_dates:
+                if existing_iso in existing_dates and existing_iso not in failed_staged_dates:
                     sync_ok, _ = _ensure_report_synced(existing_iso, config.REPORTS_DIR)
                     if not sync_ok and first_error_rc == 0:
                         first_error_rc = 1

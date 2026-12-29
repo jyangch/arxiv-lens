@@ -73,6 +73,17 @@ jobs:
           fi
           git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
+      - name: Restore pending artifacts from prior failed run
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            reports/.cache/backfill_budget_*state.json
+            reports/.cache/publish_pending_*state.json
+            reports/.cache/unsynced
+          key: arxiv-lens-pending-${{ vars.ARXIV_CATEGORY || 'astro-ph.HE' }}-${{ github.run_id }}
+          restore-keys: |
+            arxiv-lens-pending-${{ vars.ARXIV_CATEGORY || 'astro-ph.HE' }}-
+
       - name: Restore archived daily reports from gh-pages
         run: python pages.py restore --branch gh-pages
 
@@ -113,3 +124,13 @@ jobs:
             sleep 5
             python pages.py publish
           fi
+
+      - name: Save pending artifacts on failure for next runner
+        if: failure()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            reports/.cache/backfill_budget_*state.json
+            reports/.cache/publish_pending_*state.json
+            reports/.cache/unsynced
+          key: arxiv-lens-pending-${{ vars.ARXIV_CATEGORY || 'astro-ph.HE' }}-${{ github.run_id }}

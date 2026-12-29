@@ -311,16 +311,24 @@ def store_paper_updates(
                     )
                 elif existing:
                     eff_ver = incoming_ver
-                    # bump displayed ID whenever incoming version advances past paper_updates
+                    is_newer_version = incoming_ver > existing_ver
                     eff_id = (
                         incoming_id
-                        if incoming_ver > existing_ver
+                        if is_newer_version
                         else (existing['latest_arxiv_id'] or incoming_id)
                     )
-                    eff_comment = incoming_comment or str(existing['comment'] or '') or base_comment
+                    # version-exclusive raw fields (comment, updated_at) belong to the new version
+                    # rather than inheriting stale text (such as a prior version's withdrawal note);
+                    # cumulative bibliographic identifiers (journal_ref, doi) carry forward when omitted
+                    if is_newer_version:
+                        eff_comment = incoming_comment
+                        eff_updated_at = incoming_updated_at
+                    else:
+                        eff_comment = incoming_comment or str(existing['comment'] or '')
+                        eff_updated_at = incoming_updated_at or str(existing['updated_at'] or '')
                     eff_jref = incoming_jref or str(existing['journal_ref'] or '') or base_jref
                     eff_doi = incoming_doi or str(existing['doi'] or '') or base_doi
-                    allow_unwithdraw = bool(incoming_ver > existing_ver and not incoming_withdrawn)
+                    allow_unwithdraw = bool(is_newer_version and not incoming_withdrawn)
                     prev_status_cmp = str(existing['pub_status'] or 'submitted')
                     prev_label_cmp = normalize_status_label(str(existing['status_label'] or ''))
                     eff_status, eff_label = merge_pub_status(
@@ -338,12 +346,15 @@ def store_paper_updates(
                             eff_label,
                         )
                     eff_withdrawn = 1 if eff_status == 'withdrawn' else 0
-                    eff_updated_at = incoming_updated_at or str(existing['updated_at'] or '')
                     prev_ver_cmp = existing_ver
                 else:
                     eff_ver = incoming_ver
                     eff_id = incoming_id
-                    eff_comment = incoming_comment or base_comment
+                    eff_comment = (
+                        incoming_comment
+                        if incoming_ver > base_ver
+                        else (incoming_comment or base_comment)
+                    )
                     eff_jref = incoming_jref or base_jref
                     eff_doi = incoming_doi or base_doi
                     eff_status, eff_label = merge_pub_status(

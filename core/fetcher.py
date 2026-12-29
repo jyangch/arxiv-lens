@@ -19,7 +19,7 @@ import holidays
 import pytz
 
 from core import config
-from core.fragments import extract_bare_arxiv_id
+from core.fragments import extract_bare_arxiv_id, validate_listing_cache_payload
 from core.io_utils import atomic_write_text, get_cache_namespace_prefix
 
 ARXIV_MAX_RESULTS = 2000
@@ -620,43 +620,12 @@ def _build_listing_cache_path(day: datetime.date) -> str:
 
 
 def _validate_listing_cache_payload(raw: object, expected_day: datetime.date) -> list[dict] | None:
-    """Validate listing cache payload (schema-2 dict or legacy list of dicts).
-
-    Schema-2 dicts must match ``schema == _LISTING_CACHE_SCHEMA``,
-    ``source == 'pastweek'``, ``date == expected_day.isoformat()``, and carry a
-    confirmed ``ids`` list matching the cached ``papers`` bare-ID set.
-    """
-    if isinstance(raw, list):
-        items = [item for item in raw if isinstance(item, dict)]
-        return items if len(items) == len(raw) else None
-    if not isinstance(raw, dict):
-        return None
-    if (
-        raw.get('schema') != _LISTING_CACHE_SCHEMA
-        or raw.get('source') != 'pastweek'
-        or raw.get('date') != expected_day.isoformat()
-    ):
-        return None
-    raw_ids = raw.get('ids')
-    raw_papers = raw.get('papers')
-    if not isinstance(raw_ids, list) or not isinstance(raw_papers, list):
-        return None
-    papers = [item for item in raw_papers if isinstance(item, dict)]
-    if len(papers) != len(raw_papers):
-        return None
-    expected_ids = {
-        extract_bare_arxiv_id(str(raw_id)) or str(raw_id).strip()
-        for raw_id in raw_ids
-        if str(raw_id).strip()
-    }
-    paper_ids = {
-        extract_bare_arxiv_id(str(item.get('url') or ''))
-        for item in papers
-        if extract_bare_arxiv_id(str(item.get('url') or ''))
-    }
-    if expected_ids != paper_ids:
-        return None
-    return papers
+    """Validate listing cache payload via shared ``core.fragments.validate_listing_cache_payload``."""
+    return validate_listing_cache_payload(
+        raw,
+        expected_day.isoformat(),
+        expected_schema=_LISTING_CACHE_SCHEMA,
+    )
 
 
 def _load_listing_cache(day: datetime.date) -> list[dict] | None:

@@ -855,3 +855,79 @@ def migrate_fragment_topics(
     if _INDEX_BOX_RE.search(cleaned):
         return _INDEX_BOX_RE.sub(lambda _match: new_index_box, cleaned, count=1)
     return new_index_box + '\n\n' + cleaned
+
+
+def validate_listing_cache_payload(
+    raw: object,
+    expected_date: str,
+    *,
+    expected_schema: int = 2,
+) -> list[dict] | None:
+    """Validate a per-day arXiv listing JSON cache payload.
+
+    Supports both versioned schema-2 dicts and legacy bare lists of paper dicts.
+    Schema-2 dicts must match ``schema``, ``source == 'pastweek'``,
+    ``date == expected_date``, carry unique valid arXiv IDs with no duplicates,
+    and match the ``papers`` list 1-to-1 by bare ID without missing URLs.
+
+    Args:
+        raw: Decoded JSON value from an ``arxiv_*listing_YYYYMMDD.json`` file.
+        expected_date: Expected announcement date formatted as ``YYYY-MM-DD``.
+        expected_schema: Expected schema version integer (default ``2``).
+
+    Returns:
+        Validated list of paper dicts, or ``None`` if malformed or inconsistent.
+    """
+    if isinstance(raw, list):
+        papers: list[dict] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                return None
+            if not extract_bare_arxiv_id(str(item.get('url') or '')):
+                return None
+            papers.append(item)
+        return papers
+
+    if not isinstance(raw, dict):
+        return None
+    if (
+        raw.get('schema') != expected_schema
+        or raw.get('source') != 'pastweek'
+        or raw.get('date') != expected_date
+    ):
+        return None
+
+    raw_ids = raw.get('ids')
+    raw_papers = raw.get('papers')
+    if not isinstance(raw_ids, list) or not isinstance(raw_papers, list):
+        return None
+    if len(raw_ids) != len(raw_papers):
+        return None
+
+    expected_ids: list[str] = []
+    seen_expected: set[str] = set()
+    for raw_id in raw_ids:
+        if not isinstance(raw_id, str):
+            return None
+        bare = extract_bare_arxiv_id(raw_id.strip())
+        if not bare or bare in seen_expected:
+            return None
+        seen_expected.add(bare)
+        expected_ids.append(bare)
+
+    papers = []
+    paper_ids: list[str] = []
+    seen_papers: set[str] = set()
+    for item in raw_papers:
+        if not isinstance(item, dict):
+            return None
+        bare = extract_bare_arxiv_id(str(item.get('url') or ''))
+        if not bare or bare in seen_papers:
+            return None
+        seen_papers.add(bare)
+        paper_ids.append(bare)
+        papers.append(item)
+
+    if paper_ids != expected_ids:
+        return None
+    return papers

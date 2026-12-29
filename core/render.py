@@ -1,7 +1,9 @@
 """HTML rendering: wrap the LLM-generated body content in a styled standalone document."""
 
+from contextlib import suppress
 import datetime
 from html import escape as _html_escape
+import json
 import os
 import re
 import sqlite3
@@ -25,7 +27,9 @@ from core.fragments import (
 from core.io_utils import (
     atomic_write_text,
     build_report_path,
+    get_cache_namespace_prefix,
     list_report_dates,
+    parse_iso_date,
     resolve_db_path,
     safe_inline_json,
 )
@@ -3897,6 +3901,76 @@ if (typeof window !== 'undefined' && window.location && window.location.hash) {{
     return html_layout
 
 
+def build_staged_report_path(date_str: str, reports_dir: str | None = None) -> str:
+    """Return the staging file path for an unsynced or pending generated report."""
+    target_dir = config.REPORTS_DIR if reports_dir is None else reports_dir
+    ns = get_cache_namespace_prefix()
+    return os.path.join(target_dir, '.cache', 'unsynced', f'{ns}{date_str}.json')
+
+
+def stage_unsynced_report(
+    date_str: str,
+    body_content: str,
+    provider: str,
+    papers: list[dict],
+    reports_dir: str | None = None,
+) -> str:
+    """Persist generated LLM output in an isolated staging dir for zero-LLM recovery."""
+    path = build_staged_report_path(date_str, reports_dir)
+    payload = {
+        'date': date_str,
+        'provider': provider,
+        'body_content': body_content,
+        'papers': papers,
+    }
+    atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+    return path
+
+
+def list_staged_unsynced_reports(reports_dir: str | None = None) -> list[str]:
+    """Return sorted ISO report dates currently present in the unsynced staging dir."""
+    target_dir = config.REPORTS_DIR if reports_dir is None else reports_dir
+    stage_dir = os.path.join(target_dir, '.cache', 'unsynced')
+    if not os.path.isdir(stage_dir):
+        return []
+    ns = get_cache_namespace_prefix()
+    dates: list[str] = []
+    for fname in sorted(os.listdir(stage_dir)):
+        if not fname.startswith(ns) or not fname.endswith('.json'):
+            continue
+        candidate = fname[len(ns) : -5]
+        if parse_iso_date(candidate) is not None:
+            dates.append(candidate)
+    return dates
+
+
+def load_staged_unsynced_report(date_str: str, reports_dir: str | None = None) -> dict | None:
+    """Load a staged report payload for ``date_str``, or ``None`` if absent/invalid."""
+    path = build_staged_report_path(date_str, reports_dir)
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if (
+        not isinstance(data, dict)
+        or data.get('date') != date_str
+        or not isinstance(data.get('body_content'), str)
+        or not isinstance(data.get('papers'), list)
+    ):
+        return None
+    return data
+
+
+def clear_staged_unsynced_report(date_str: str, reports_dir: str | None = None) -> None:
+    """Remove the staged artifact for ``date_str`` once synced and published."""
+    path = build_staged_report_path(date_str, reports_dir)
+    with suppress(FileNotFoundError):
+        os.unlink(path)
+
+
 def save_html(
     papers: list[dict],
     report: str,
@@ -3912,14 +3986,19 @@ def save_html(
     ``starred.html``, and synchronizes the SQLite corpus when real arXiv IDs
     are present.
 
+    When ``strict_sync=True``, SQLite sync runs BEFORE committing the live
+    report HTML and fragment: if SQLite sync fails, the LLM output is staged
+    under ``<reports_dir>/.cache/unsynced/`` so live ``reports/`` stays
+    consistent and the next run can recover without re-calling an LLM.
+
     Args:
         papers: Original paper list for completeness checks and corpus syncing.
         report: HTML body fragment produced by ``generate_report``.
         provider: Provider slug shown in the report header.
         as_of: Reference timestamp for the filename and header date; defaults
             to the active arXiv announcement date in US Eastern Time.
-        strict_sync: When True, raise ``RuntimeError`` if SQLite corpus sync
-            fails (after the HTML and fragment are safely written to disk).
+        strict_sync: When True, stage to ``.cache/unsynced/`` and raise
+            ``RuntimeError`` if SQLite corpus sync fails before committing live HTML.
 
     Returns:
         The path the file was written to.
@@ -3935,8 +4014,36 @@ def save_html(
 
     target_dir = config.REPORTS_DIR
     os.makedirs(target_dir, exist_ok=True)
-    save_fragment(date_str, body_content, provider, reports_dir=target_dir)
+    has_real_pids = any(extract_bare_arxiv_id(paper.get('url', '')) for paper in papers)
 
+    if strict_sync:
+        if has_real_pids:
+            try:
+                from core import corpus
+
+                custom_db = resolve_db_path(target_dir)
+                corpus.sync_daily_report(date_str, papers, body_content, db_path=custom_db)
+            except (sqlite3.Error, OSError) as exc:
+                stage_unsynced_report(date_str, body_content, provider, papers, target_dir)
+                raise RuntimeError(f'SQLite corpus sync failed for {date_str}: {exc}') from exc
+
+        html_layout = render_report_html(
+            date_str=date_str,
+            paper_count=len(papers),
+            provider=provider,
+            body_content=body_content,
+            reports_dir=target_dir,
+        )
+        save_fragment(date_str, body_content, provider, reports_dir=target_dir)
+        filename = build_report_path(date_str, target_dir)
+        atomic_write_text(filename, html_layout, encoding='utf-8-sig')
+        write_starred_html(provider, reports_dir=target_dir)
+        # retain staged copy until publish succeeds so stateless CI runners recover after push outages
+        stage_unsynced_report(date_str, body_content, provider, papers, target_dir)
+        print(f'[OK] Daily report generated: {filename}')
+        return filename
+
+    save_fragment(date_str, body_content, provider, reports_dir=target_dir)
     html_layout = render_report_html(
         date_str=date_str,
         paper_count=len(papers),
@@ -3948,20 +4055,19 @@ def save_html(
     atomic_write_text(filename, html_layout, encoding='utf-8-sig')
     write_starred_html(provider, reports_dir=target_dir)
 
-    if any(extract_bare_arxiv_id(paper.get('url', '')) for paper in papers):
+    if has_real_pids:
         try:
             from core import corpus
 
             custom_db = resolve_db_path(target_dir)
             corpus.sync_daily_report(date_str, papers, body_content, db_path=custom_db)
         except (sqlite3.Error, OSError) as exc:
-            if strict_sync:
-                raise RuntimeError(f'SQLite corpus sync failed for {date_str}: {exc}') from exc
             warnings.warn(
                 f'corpus sync failed for {date_str}: {exc}',
                 UserWarning,
                 stacklevel=2,
             )
+    clear_staged_unsynced_report(date_str, target_dir)
 
     print(f'[OK] Daily report generated: {filename}')
     return filename

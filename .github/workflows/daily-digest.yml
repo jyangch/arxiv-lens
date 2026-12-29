@@ -100,13 +100,13 @@ jobs:
           fi
           if [ -n "$INPUT_DATE" ]; then
             args+=(--date "$INPUT_DATE")
-          else
+          elif [ "$INPUT_FORCE" != "true" ]; then
             args+=(--catch-up)
           fi
           python report.py "${args[@]}"
           after_sig=$(sig)
           after_count=$(python -c "from core.io_utils import list_report_dates; from core import config; print(len(list_report_dates(config.REPORTS_DIR)))")
-          if [ "$after_count" -gt 0 ] && [ "$after_sig" != "$before_sig" ]; then
+          if [ "$after_count" -gt 0 ] && { [ "$after_sig" != "$before_sig" ] || [ "$INPUT_FORCE" = "true" ]; }; then
             echo "should_publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "should_publish=false" >> "$GITHUB_OUTPUT"

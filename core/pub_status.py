@@ -1249,3 +1249,75 @@ def classify_pub_status(comment: str, journal_ref: str, doi: str) -> tuple[str, 
         return ('accepted', f'Accepted ({journal})' if journal else 'Accepted')
 
     return ('preprint', '')
+
+
+PUB_STATUS_RANK: dict[str, int] = {
+    'preprint': 0,
+    'submitted': 0,
+    'accepted': 1,
+    'published': 2,
+    'withdrawn': 3,
+}
+
+
+def _normalize_pub_status_key(status: str) -> str:
+    clean = str(status or '').strip().lower()
+    if clean in ('', 'preprint'):
+        return 'submitted'
+    return clean if clean in PUB_STATUS_RANK else 'submitted'
+
+
+def merge_pub_status(
+    base_status: str,
+    base_label: str,
+    incoming_status: str,
+    incoming_label: str,
+    *,
+    allow_unwithdraw: bool = False,
+) -> tuple[str, str]:
+    """Merge an existing publication status with a newly observed status monotonically.
+
+    Status precedence follows ``submitted < accepted < published < withdrawn``.
+    A lower-ranked status never overwrites a higher-ranked one unless
+    ``allow_unwithdraw=True`` and a higher arXiv version explicitly cleared a
+    previous withdrawal. On equal rank, a more specific journal label (e.g.
+    ``'Published (ApJ)'`` over ``'Published'`` or ``''``) wins.
+
+    Args:
+        base_status: Existing stored status key.
+        base_label: Existing stored display label.
+        incoming_status: Newly observed status key.
+        incoming_label: Newly observed display label.
+        allow_unwithdraw: Allow clearing ``'withdrawn'`` when a newer arXiv
+            version arrives without withdrawal wording.
+
+    Returns:
+        Merged ``(status_key, normalized_label)`` pair.
+    """
+    eff_base_status = _normalize_pub_status_key(base_status)
+    eff_base_label = normalize_status_label(str(base_label or ''))
+    eff_in_status = _normalize_pub_status_key(incoming_status)
+    eff_in_label = normalize_status_label(str(incoming_label or ''))
+
+    if eff_in_status == 'withdrawn':
+        return ('withdrawn', 'Withdrawn')
+    if eff_base_status == 'withdrawn':
+        if allow_unwithdraw:
+            return (eff_in_status, eff_in_label)
+        return ('withdrawn', 'Withdrawn')
+
+    base_rank = PUB_STATUS_RANK.get(eff_base_status, 0)
+    in_rank = PUB_STATUS_RANK.get(eff_in_status, 0)
+    if in_rank > base_rank:
+        return (eff_in_status, eff_in_label or eff_base_label)
+    if in_rank < base_rank:
+        return (eff_base_status, eff_base_label)
+
+    # Equal rank: prefer the label that carries journal detail (e.g. parentheses) or is non-empty.
+    if eff_in_label and (
+        not eff_base_label
+        or eff_base_label == 'Submitted'
+        or ('(' in eff_in_label and '(' not in eff_base_label)
+    ):
+        return (eff_in_status, eff_in_label)
+    return (eff_base_status, eff_base_label or eff_in_label)

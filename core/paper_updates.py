@@ -8,6 +8,7 @@ digests.
 
 from contextlib import closing
 import json
+import os
 import re
 import time
 from urllib.error import HTTPError as _UrllibHTTPError, URLError as _UrllibURLError
@@ -16,10 +17,15 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 from core import config, obsidian, paper_state
-from core.corpus import connect, ensure_bootstrapped
+from core.corpus import connect, ensure_bootstrapped, get_default_db_path
 from core.fragments import extract_bare_arxiv_id, extract_display_arxiv_id
-from core.io_utils import iter_chunks
-from core.pub_status import classify_pub_status, is_report_number, normalize_status_label
+from core.io_utils import acquire_file_lock, iter_chunks
+from core.pub_status import (
+    classify_pub_status,
+    is_report_number,
+    merge_pub_status,
+    normalize_status_label,
+)
 
 _EXPORT_API_URL = 'https://export.arxiv.org/api/query'
 _ATOM_NS = {
@@ -28,13 +34,14 @@ _ATOM_NS = {
 }
 _BATCH_SIZE = 40
 _VERSION_RE = re.compile(r'v(\d+)$', re.IGNORECASE)
-_WITHDRAWN_RE = re.compile(r'\bwithdrawn\b', re.IGNORECASE)
-_STATUS_RANK: dict[str, int] = {
-    'submitted': 0,
-    'accepted': 1,
-    'published': 2,
-    'withdrawn': 3,
-}
+# match explicit arXiv withdrawal notices in comments rather than bare title occurrences
+_WITHDRAWN_COMMENT_RE = re.compile(
+    r'(?:^\s*withdrawn\b'
+    r'|\b(?:this\s+)?(?:paper|preprint|manuscript|article|submission|work)\s+'
+    r'(?:has\s+been\s+|was\s+|is\s+)?withdrawn\b'
+    r'|\bwithdrawn\s+by\s+(?:the\s+)?authors?\b)',
+    re.IGNORECASE,
+)
 
 
 class PaperUpdateError(RuntimeError):
@@ -82,14 +89,13 @@ def parse_export_api_feed(xml_text: str) -> dict[str, dict]:
             continue
         disp_id = extract_display_arxiv_id(entry_id) or pid
         version = _parse_version(disp_id)
-        title = ' '.join((entry.findtext('atom:title', '', _ATOM_NS) or '').split())
         comment = ' '.join((entry.findtext('arxiv:comment', '', _ATOM_NS) or '').split())
         raw_jref = ' '.join((entry.findtext('arxiv:journal_ref', '', _ATOM_NS) or '').split())
         journal_ref = '' if is_report_number(raw_jref) else raw_jref
         doi = (entry.findtext('arxiv:doi', '', _ATOM_NS) or '').strip()
         updated_at = (entry.findtext('atom:updated', '', _ATOM_NS) or '').strip()
 
-        is_withdrawn = bool(_WITHDRAWN_RE.search(comment) or _WITHDRAWN_RE.search(title))
+        is_withdrawn = bool(_WITHDRAWN_COMMENT_RE.search(comment))
         if is_withdrawn:
             pub_status = 'withdrawn'
             status_label = 'Withdrawn'
@@ -121,7 +127,9 @@ def query_arxiv_metadata_batch(pids: list[str]) -> dict[str, dict]:
     Returns:
         Mapping ``{pid: update_record}`` for matched records.
     """
-    clean_pids = list(dict.fromkeys(extract_bare_arxiv_id(p) or p for p in pids if p))[:_BATCH_SIZE]
+    clean_pids = list(
+        dict.fromkeys(extract_bare_arxiv_id(raw_pid) or raw_pid for raw_pid in pids if raw_pid)
+    )[:_BATCH_SIZE]
     if not clean_pids:
         return {}
     params = urllib.parse.urlencode(
@@ -152,8 +160,8 @@ def collect_tracked_pids(
     """
     seen: set[str] = set()
     state = paper_state.load_state(state_path)
-    for key, val in state.items():
-        if val != '1':
+    for key, flag_value in state.items():
+        if flag_value != '1':
             continue
         base, sep, kind = key.rpartition(':')
         if not sep or kind not in paper_state.FLAG_KINDS:
@@ -194,10 +202,12 @@ def store_paper_updates(
 ) -> dict[str, int]:
     """Persist latest arXiv metadata monotonically into ``paper_updates``.
 
-    Existing rows with a higher ``latest_version`` are never downgraded.
-    Same-version refreshes may update bibliographic fields (DOI, journal
-    reference, comment, and publication status) because arXiv allows authors to
-    add journal references or DOIs without bumping the version number.
+    Acquires a ``BEGIN IMMEDIATE`` write transaction and enforces version
+    monotonicity inside the SQL ``ON CONFLICT`` clause so concurrent writers
+    cannot race and downgrade ``latest_version``. Existing ``papers`` version
+    and publication status act as floors on first insert; a strictly higher
+    arXiv version without withdrawal wording can recover from a prior withdrawn
+    flag.
 
     Args:
         records: Mapping ``{pid: update_record}`` from ``parse_export_api_feed``.
@@ -218,130 +228,195 @@ def store_paper_updates(
     withdrawn_count = 0
 
     with closing(connect(db_path)) as conn:
-        for pid, rec in records.items():
-            clean_pid = extract_bare_arxiv_id(pid) or pid
-            if not clean_pid:
-                continue
-
-            incoming_ver = int(rec.get('latest_version') or 1)
-            incoming_id = str(rec.get('latest_arxiv_id') or f'{clean_pid}v{incoming_ver}')
-            incoming_comment = str(rec.get('comment') or '')
-            incoming_jref = str(rec.get('journal_ref') or '')
-            incoming_doi = str(rec.get('doi') or '')
-            incoming_status = str(rec.get('pub_status') or 'submitted')
-            incoming_label = normalize_status_label(str(rec.get('status_label') or ''))
-            incoming_withdrawn = 1 if rec.get('is_withdrawn') else 0
-            incoming_updated_at = str(rec.get('updated_at') or '')
-
-            paper_row = conn.execute(
-                'SELECT version, pub_status, status_label FROM papers WHERE pid = ?',
-                (clean_pid,),
-            ).fetchone()
-            base_ver = int(paper_row['version'] or 1) if paper_row else 1
-            base_status = str(paper_row['pub_status'] or 'submitted') if paper_row else 'submitted'
-            base_label = str(paper_row['status_label'] or '') if paper_row else ''
-
-            existing = conn.execute(
-                'SELECT latest_arxiv_id, latest_version, comment, journal_ref, doi, '
-                'pub_status, status_label, is_withdrawn, updated_at '
-                'FROM paper_updates WHERE pid = ?',
-                (clean_pid,),
-            ).fetchone()
-
-            if existing:
-                old_ver = int(existing['latest_version'] or 1)
-                if old_ver > incoming_ver:
-                    # never downgrade latest_version; only advance checked_ts
-                    conn.execute(
-                        'UPDATE paper_updates SET checked_ts = ? WHERE pid = ?',
-                        (now_ts, clean_pid),
-                    )
-                    updated += 1
+        # acquire SQLite write lock before reading so concurrent refreshes cannot race
+        conn.isolation_level = None
+        conn.execute('BEGIN IMMEDIATE')
+        try:
+            for raw_pid, record in records.items():
+                clean_pid = extract_bare_arxiv_id(raw_pid) or raw_pid
+                if not clean_pid:
                     continue
 
-                eff_ver = incoming_ver
-                eff_id = (
-                    incoming_id
-                    if incoming_ver > old_ver
-                    else (existing['latest_arxiv_id'] or incoming_id)
+                incoming_ver = max(1, int(record.get('latest_version') or 1))
+                incoming_id = str(record.get('latest_arxiv_id') or f'{clean_pid}v{incoming_ver}')
+                incoming_comment = str(record.get('comment') or '')
+                incoming_jref = str(record.get('journal_ref') or '')
+                incoming_doi = str(record.get('doi') or '')
+                incoming_status = str(record.get('pub_status') or 'submitted')
+                incoming_label = normalize_status_label(str(record.get('status_label') or ''))
+                incoming_withdrawn = 1 if record.get('is_withdrawn') else 0
+                incoming_updated_at = str(record.get('updated_at') or '')
+
+                paper_row = conn.execute(
+                    'SELECT arxiv_id, version, comment, journal_ref, doi, '
+                    'pub_status, status_label FROM papers WHERE pid = ?',
+                    (clean_pid,),
+                ).fetchone()
+                base_ver = max(1, int(paper_row['version'] or 1)) if paper_row else 1
+                base_id = (
+                    str(paper_row['arxiv_id'] or f'{clean_pid}v{base_ver}')
+                    if paper_row
+                    else f'{clean_pid}v1'
                 )
-                eff_comment = incoming_comment or str(existing['comment'] or '')
-                eff_jref = incoming_jref or str(existing['journal_ref'] or '')
-                eff_doi = incoming_doi or str(existing['doi'] or '')
-                eff_withdrawn = 1 if (incoming_withdrawn or existing['is_withdrawn']) else 0
-                if eff_withdrawn:
-                    eff_status = 'withdrawn'
-                    eff_label = 'Withdrawn'
+                base_comment = str(paper_row['comment'] or '') if paper_row else ''
+                base_jref = str(paper_row['journal_ref'] or '') if paper_row else ''
+                base_doi = str(paper_row['doi'] or '') if paper_row else ''
+                base_status = (
+                    str(paper_row['pub_status'] or 'submitted') if paper_row else 'submitted'
+                )
+                base_label = (
+                    normalize_status_label(str(paper_row['status_label'] or ''))
+                    if paper_row
+                    else ''
+                )
+
+                existing = conn.execute(
+                    'SELECT latest_arxiv_id, latest_version, comment, journal_ref, doi, '
+                    'pub_status, status_label, is_withdrawn, updated_at '
+                    'FROM paper_updates WHERE pid = ?',
+                    (clean_pid,),
+                ).fetchone()
+
+                if existing:
+                    old_ver = max(base_ver, int(existing['latest_version'] or 1))
+                    if old_ver > incoming_ver:
+                        conn.execute(
+                            'UPDATE paper_updates SET checked_ts = ? WHERE pid = ?',
+                            (now_ts, clean_pid),
+                        )
+                        updated += 1
+                        continue
+
+                    eff_ver = incoming_ver
+                    eff_id = (
+                        incoming_id
+                        if incoming_ver > old_ver
+                        else (existing['latest_arxiv_id'] or incoming_id)
+                    )
+                    eff_comment = incoming_comment or str(existing['comment'] or '') or base_comment
+                    eff_jref = incoming_jref or str(existing['journal_ref'] or '') or base_jref
+                    eff_doi = incoming_doi or str(existing['doi'] or '') or base_doi
+                    allow_unwithdraw = bool(incoming_ver > old_ver and not incoming_withdrawn)
+                    prev_status_cmp = str(existing['pub_status'] or 'submitted')
+                    prev_label_cmp = normalize_status_label(str(existing['status_label'] or ''))
+                    eff_status, eff_label = merge_pub_status(
+                        prev_status_cmp,
+                        prev_label_cmp,
+                        'withdrawn' if incoming_withdrawn else incoming_status,
+                        'Withdrawn' if incoming_withdrawn else incoming_label,
+                        allow_unwithdraw=allow_unwithdraw,
+                    )
+                    # also ensure we never regress below the archived papers table status
+                    if eff_status != 'withdrawn':
+                        eff_status, eff_label = merge_pub_status(
+                            base_status,
+                            base_label,
+                            eff_status,
+                            eff_label,
+                        )
+                    eff_withdrawn = 1 if eff_status == 'withdrawn' else 0
+                    eff_updated_at = incoming_updated_at or str(existing['updated_at'] or '')
+                    prev_ver_cmp = old_ver
                 else:
-                    old_status = str(existing['pub_status'] or 'submitted')
-                    old_label = str(existing['status_label'] or '')
-                    if _STATUS_RANK.get(incoming_status, 0) >= _STATUS_RANK.get(old_status, 0):
-                        eff_status = incoming_status
-                        eff_label = incoming_label or old_label
+                    if incoming_ver < base_ver:
+                        eff_ver = base_ver
+                        eff_id = base_id
                     else:
-                        eff_status = old_status
-                        eff_label = old_label
-                eff_updated_at = incoming_updated_at or str(existing['updated_at'] or '')
-                prev_ver_cmp = old_ver
-                prev_status_cmp = str(existing['pub_status'] or 'submitted')
-                prev_label_cmp = str(existing['status_label'] or '')
-            else:
-                eff_ver = incoming_ver
-                eff_id = incoming_id
-                eff_comment = incoming_comment
-                eff_jref = incoming_jref
-                eff_doi = incoming_doi
-                eff_withdrawn = incoming_withdrawn
-                eff_status = 'withdrawn' if eff_withdrawn else incoming_status
-                eff_label = 'Withdrawn' if eff_withdrawn else incoming_label
-                eff_updated_at = incoming_updated_at
-                prev_ver_cmp = base_ver
-                prev_status_cmp = base_status
-                prev_label_cmp = base_label
+                        eff_ver = incoming_ver
+                        eff_id = incoming_id
+                    eff_comment = incoming_comment or base_comment
+                    eff_jref = incoming_jref or base_jref
+                    eff_doi = incoming_doi or base_doi
+                    eff_status, eff_label = merge_pub_status(
+                        base_status,
+                        base_label,
+                        'withdrawn' if incoming_withdrawn else incoming_status,
+                        'Withdrawn' if incoming_withdrawn else incoming_label,
+                    )
+                    eff_withdrawn = 1 if eff_status == 'withdrawn' else 0
+                    eff_updated_at = incoming_updated_at
+                    prev_ver_cmp = base_ver
+                    prev_status_cmp = base_status
+                    prev_label_cmp = base_label
 
-            conn.execute(
-                """
-                INSERT INTO paper_updates (
-                    pid, latest_arxiv_id, latest_version, comment, journal_ref, doi,
-                    pub_status, status_label, is_withdrawn, source, updated_at, checked_ts
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(pid) DO UPDATE SET
-                    latest_arxiv_id = excluded.latest_arxiv_id,
-                    latest_version = excluded.latest_version,
-                    comment = excluded.comment,
-                    journal_ref = excluded.journal_ref,
-                    doi = excluded.doi,
-                    pub_status = excluded.pub_status,
-                    status_label = excluded.status_label,
-                    is_withdrawn = excluded.is_withdrawn,
-                    source = excluded.source,
-                    updated_at = excluded.updated_at,
-                    checked_ts = excluded.checked_ts
-                """,
-                (
-                    clean_pid,
-                    eff_id,
-                    eff_ver,
-                    eff_comment,
-                    eff_jref,
-                    eff_doi,
-                    eff_status,
-                    eff_label,
-                    eff_withdrawn,
-                    source,
-                    eff_updated_at,
-                    now_ts,
-                ),
-            )
-            updated += 1
-            if eff_ver > prev_ver_cmp:
-                version_bumped += 1
-            if (eff_status, eff_label) != (prev_status_cmp, prev_label_cmp) and eff_label:
-                status_changed += 1
-            if eff_withdrawn:
-                withdrawn_count += 1
+                conn.execute(
+                    """
+                    INSERT INTO paper_updates (
+                        pid, latest_arxiv_id, latest_version, comment, journal_ref, doi,
+                        pub_status, status_label, is_withdrawn, source, updated_at, checked_ts
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(pid) DO UPDATE SET
+                        latest_arxiv_id = CASE
+                            WHEN excluded.latest_version >= paper_updates.latest_version
+                            THEN excluded.latest_arxiv_id
+                            ELSE paper_updates.latest_arxiv_id
+                        END,
+                        latest_version = MAX(paper_updates.latest_version, excluded.latest_version),
+                        comment = CASE
+                            WHEN excluded.latest_version >= paper_updates.latest_version
+                            THEN excluded.comment
+                            ELSE paper_updates.comment
+                        END,
+                        journal_ref = CASE
+                            WHEN excluded.latest_version >= paper_updates.latest_version
+                            THEN excluded.journal_ref
+                            ELSE paper_updates.journal_ref
+                        END,
+                        doi = CASE
+                            WHEN excluded.latest_version >= paper_updates.latest_version
+                            THEN excluded.doi
+                            ELSE paper_updates.doi
+                        END,
+                        pub_status = CASE
+                            WHEN excluded.latest_version >= paper_updates.latest_version
+                            THEN excluded.pub_status
+                            ELSE paper_updates.pub_status
+                        END,
+                        status_label = CASE
+                            WHEN excluded.latest_version >= paper_updates.latest_version
+                            THEN excluded.status_label
+                            ELSE paper_updates.status_label
+                        END,
+                        is_withdrawn = CASE
+                            WHEN excluded.latest_version >= paper_updates.latest_version
+                            THEN excluded.is_withdrawn
+                            ELSE paper_updates.is_withdrawn
+                        END,
+                        source = excluded.source,
+                        updated_at = CASE
+                            WHEN excluded.latest_version >= paper_updates.latest_version
+                            THEN excluded.updated_at
+                            ELSE paper_updates.updated_at
+                        END,
+                        checked_ts = excluded.checked_ts
+                    """,
+                    (
+                        clean_pid,
+                        eff_id,
+                        eff_ver,
+                        eff_comment,
+                        eff_jref,
+                        eff_doi,
+                        eff_status,
+                        eff_label,
+                        eff_withdrawn,
+                        source,
+                        eff_updated_at,
+                        now_ts,
+                    ),
+                )
+                updated += 1
+                if eff_ver > prev_ver_cmp:
+                    version_bumped += 1
+                if (eff_status, eff_label) != (prev_status_cmp, prev_label_cmp) and eff_label:
+                    status_changed += 1
+                if eff_withdrawn:
+                    withdrawn_count += 1
 
-        conn.commit()
+            conn.execute('COMMIT')
+        except BaseException:
+            conn.execute('ROLLBACK')
+            raise
 
     return {
         'updated': updated,
@@ -365,7 +440,9 @@ def get_paper_updates_map(
     Returns:
         Mapping from bare ``pid`` to latest version and bibliographic fields.
     """
-    clean_pids = list(dict.fromkeys(extract_bare_arxiv_id(p) or p for p in pids if p))
+    clean_pids = list(
+        dict.fromkeys(extract_bare_arxiv_id(raw_pid) or raw_pid for raw_pid in pids if raw_pid)
+    )
     if not clean_pids:
         return {}
     out: dict[str, dict] = {}
@@ -402,7 +479,9 @@ def list_stale_tracked_pids(
     db_path: str | None = None,
 ) -> list[str]:
     """Return subset of ``pids`` needing an arXiv metadata refresh."""
-    clean_pids = list(dict.fromkeys(extract_bare_arxiv_id(p) or p for p in pids if p))
+    clean_pids = list(
+        dict.fromkeys(extract_bare_arxiv_id(raw_pid) or raw_pid for raw_pid in pids if raw_pid)
+    )
     if not clean_pids:
         return []
     if stale_days <= 0:
@@ -431,8 +510,9 @@ def refresh_tracked_paper_updates(
 ) -> dict:
     """Refresh arXiv version and publication status for tracked saved papers.
 
-    Queries arXiv Export API in batches of up to 40 IDs with ``sleep_s``
-    spacing (respecting arXiv's 3-second single-connection guideline).
+    Serializes concurrent refresh callers against the same SQLite database via
+    an inter-process advisory file lock, and queries the arXiv Export API in
+    batches of up to 40 IDs with ``sleep_s`` spacing.
 
     Args:
         pids: Optional explicit list of arXiv IDs (defaults to Starred + Obsidian).
@@ -445,76 +525,91 @@ def refresh_tracked_paper_updates(
         db_path: Optional SQLite corpus path override.
 
     Returns:
-        Summary dict with ``tracked``, ``stale``, ``queried``, ``updated``,
-        ``version_bumped``, ``status_changed``, ``withdrawn``, ``requests``,
-        ``remaining``, and ``rate_limited``.
+        Summary dict with ``tracked``, ``stale``, ``attempted``, ``queried``,
+        ``missing``, ``updated``, ``version_bumped``, ``status_changed``,
+        ``withdrawn``, ``requests``, ``remaining``, and ``rate_limited``.
     """
     if max_requests < 0:
         raise ValueError(f'max_requests must be >= 0, got {max_requests}')
 
-    ensure_bootstrapped(db_path=db_path)
-    if pids is None:
-        tracked = collect_tracked_pids(
-            state_path=state_path,
-            vault_path=vault_path,
-            folder_name=folder_name,
-        )
-    else:
-        tracked = sorted({extract_bare_arxiv_id(p) or p for p in pids if p})
+    resolved_db = db_path or get_default_db_path()
+    lock_path = os.path.join(os.path.dirname(os.path.abspath(resolved_db)), '.paper_updates.lock')
 
-    stale = list_stale_tracked_pids(tracked, stale_days=stale_days, db_path=db_path)
-    if not stale or max_requests == 0:
+    with acquire_file_lock(lock_path, blocking=True):
+        ensure_bootstrapped(db_path=resolved_db)
+        if pids is None:
+            tracked = collect_tracked_pids(
+                state_path=state_path,
+                vault_path=vault_path,
+                folder_name=folder_name,
+            )
+        else:
+            tracked = sorted(
+                {extract_bare_arxiv_id(raw_pid) or raw_pid for raw_pid in pids if raw_pid}
+            )
+
+        stale = list_stale_tracked_pids(tracked, stale_days=stale_days, db_path=resolved_db)
+        if not stale or max_requests == 0:
+            return {
+                'tracked': len(tracked),
+                'stale': len(stale),
+                'attempted': 0,
+                'queried': 0,
+                'missing': 0,
+                'updated': 0,
+                'version_bumped': 0,
+                'status_changed': 0,
+                'withdrawn': 0,
+                'requests': 0,
+                'remaining': len(stale),
+                'rate_limited': False,
+            }
+
+        attempted = 0
+        queried = 0
+        missing = 0
+        total_updated = 0
+        total_bumped = 0
+        total_status_changed = 0
+        total_withdrawn = 0
+        requests_sent = 0
+        rate_limited = False
+
+        batches = list(iter_chunks(stale, _BATCH_SIZE))
+        for idx, batch in enumerate(batches):
+            if requests_sent >= max_requests:
+                break
+            if idx > 0 and sleep_s > 0:
+                time.sleep(sleep_s)
+            try:
+                records = query_arxiv_metadata_batch(batch)
+            except PaperUpdateError as exc:
+                if '429' in str(exc):
+                    rate_limited = True
+                    break
+                raise
+            requests_sent += 1
+            attempted += len(batch)
+            matched_ids = [pid for pid in batch if pid in records]
+            queried += len(matched_ids)
+            missing += len(batch) - len(matched_ids)
+            res = store_paper_updates(records, source='arxiv_api', db_path=resolved_db)
+            total_updated += res['updated']
+            total_bumped += res['version_bumped']
+            total_status_changed += res['status_changed']
+            total_withdrawn += res['withdrawn']
+
         return {
             'tracked': len(tracked),
             'stale': len(stale),
-            'queried': 0,
-            'updated': 0,
-            'version_bumped': 0,
-            'status_changed': 0,
-            'withdrawn': 0,
-            'requests': 0,
-            'remaining': len(stale),
-            'rate_limited': False,
+            'attempted': attempted,
+            'queried': queried,
+            'missing': missing,
+            'updated': total_updated,
+            'version_bumped': total_bumped,
+            'status_changed': total_status_changed,
+            'withdrawn': total_withdrawn,
+            'requests': requests_sent,
+            'remaining': max(0, len(stale) - attempted),
+            'rate_limited': rate_limited,
         }
-
-    queried = 0
-    total_updated = 0
-    total_bumped = 0
-    total_status_changed = 0
-    total_withdrawn = 0
-    requests_sent = 0
-    rate_limited = False
-
-    batches = list(iter_chunks(stale, _BATCH_SIZE))
-    for idx, batch in enumerate(batches):
-        if requests_sent >= max_requests:
-            break
-        if idx > 0 and sleep_s > 0:
-            time.sleep(sleep_s)
-        try:
-            records = query_arxiv_metadata_batch(batch)
-        except PaperUpdateError as exc:
-            if '429' in str(exc):
-                rate_limited = True
-                break
-            raise
-        requests_sent += 1
-        queried += len(batch)
-        res = store_paper_updates(records, source='arxiv_api', db_path=db_path)
-        total_updated += res['updated']
-        total_bumped += res['version_bumped']
-        total_status_changed += res['status_changed']
-        total_withdrawn += res['withdrawn']
-
-    return {
-        'tracked': len(tracked),
-        'stale': len(stale),
-        'queried': queried,
-        'updated': total_updated,
-        'version_bumped': total_bumped,
-        'status_changed': total_status_changed,
-        'withdrawn': total_withdrawn,
-        'requests': requests_sent,
-        'remaining': max(0, len(stale) - queried),
-        'rate_limited': rate_limited,
-    }

@@ -796,26 +796,49 @@ def install_schedule(
         if web_xml:
             artifacts[web_path] = web_xml
         if not dry_run:
-            # Remove any legacy daily agent with an older label to avoid duplicate runs.
+            # Unload legacy daily agents first, but only delete their plists after
+            # the new agents load cleanly; restore legacy agents on rollback.
+            legacy_unloaded: list[str] = []
             for legacy_path in _get_legacy_daily_launchd_paths():
-                if os.path.isfile(legacy_path):
-                    with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
-                        subprocess.run(
-                            ['launchctl', 'unload', legacy_path],
-                            capture_output=True,
-                            timeout=_SUBPROCESS_TIMEOUT_SECONDS,
-                            check=False,
-                        )
-                    os.unlink(legacy_path)
-            for path, content in artifacts.items():
+                if not os.path.isfile(legacy_path):
+                    continue
                 try:
+                    unload_proc = subprocess.run(
+                        ['launchctl', 'unload', legacy_path],
+                        capture_output=True,
+                        text=True,
+                        timeout=_SUBPROCESS_TIMEOUT_SECONDS,
+                        check=False,
+                    )
+                except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+                    raise RuntimeError(f'launchctl unload failed for {legacy_path}: {exc}') from exc
+                stderr_lower = (unload_proc.stderr or '').lower()
+                benign_not_loaded = any(
+                    hint in stderr_lower
+                    for hint in ('could not find specified service', 'no such process')
+                )
+                if unload_proc.returncode != 0 and not benign_not_loaded:
+                    raise RuntimeError(
+                        f'launchctl unload failed for {legacy_path}: '
+                        f'{(unload_proc.stderr or unload_proc.stdout).strip()}'
+                    )
+                legacy_unloaded.append(legacy_path)
+
+            previous_contents: dict[str, str | None] = {}
+            loaded_new: list[str] = []
+            try:
+                for path, content in artifacts.items():
                     if os.path.isfile(path):
+                        with open(path, encoding='utf-8') as f:
+                            previous_contents[path] = f.read()
                         subprocess.run(
                             ['launchctl', 'unload', path],
                             capture_output=True,
                             timeout=_SUBPROCESS_TIMEOUT_SECONDS,
                             check=False,
                         )
+                    else:
+                        previous_contents[path] = None
                     io_utils.atomic_write_text(path, content, encoding='utf-8')
                     proc = subprocess.run(
                         ['launchctl', 'load', path],
@@ -824,10 +847,49 @@ def install_schedule(
                         timeout=_SUBPROCESS_TIMEOUT_SECONDS,
                         check=False,
                     )
-                except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-                    raise RuntimeError(f'launchctl failed for {path}: {exc}') from exc
-                if proc.returncode != 0:
-                    raise RuntimeError(f'launchctl load failed for {path}: {proc.stderr.strip()}')
+                    if proc.returncode != 0:
+                        raise RuntimeError(
+                            f'launchctl load failed for {path}: '
+                            f'{(proc.stderr or proc.stdout).strip()}'
+                        )
+                    loaded_new.append(path)
+            except (FileNotFoundError, subprocess.TimeoutExpired, RuntimeError) as exc:
+                for loaded_path in reversed(loaded_new):
+                    with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
+                        subprocess.run(
+                            ['launchctl', 'unload', loaded_path],
+                            capture_output=True,
+                            timeout=_SUBPROCESS_TIMEOUT_SECONDS,
+                            check=False,
+                        )
+                for path, prev_content in previous_contents.items():
+                    if prev_content is None:
+                        with contextlib.suppress(OSError):
+                            os.unlink(path)
+                    else:
+                        io_utils.atomic_write_text(path, prev_content, encoding='utf-8')
+                        with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
+                            subprocess.run(
+                                ['launchctl', 'load', path],
+                                capture_output=True,
+                                timeout=_SUBPROCESS_TIMEOUT_SECONDS,
+                                check=False,
+                            )
+                for legacy_path in legacy_unloaded:
+                    with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
+                        subprocess.run(
+                            ['launchctl', 'load', legacy_path],
+                            capture_output=True,
+                            timeout=_SUBPROCESS_TIMEOUT_SECONDS,
+                            check=False,
+                        )
+                if isinstance(exc, RuntimeError):
+                    raise
+                raise RuntimeError(f'launchctl failed: {exc}') from exc
+
+            for legacy_path in legacy_unloaded:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(legacy_path)
         return {'platform': 'darwin', 'dry_run': dry_run, 'artifacts': artifacts}
 
     if plat.startswith('linux'):

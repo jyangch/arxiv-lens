@@ -28,7 +28,12 @@ from core.io_utils import (
     parse_json_list,
 )
 from core.objects import extract_objects
-from core.pub_status import classify_pub_status, is_report_number, normalize_status_label
+from core.pub_status import (
+    classify_pub_status,
+    is_report_number,
+    merge_pub_status,
+    normalize_status_label,
+)
 
 _FRAG_FILE_RE = re.compile(r'^(\d{4}-\d{2}-\d{2})\.html$')
 _VERSION_RE = re.compile(r'v(\d+)$', re.IGNORECASE)
@@ -246,24 +251,55 @@ def _upsert_raw_with_conn(
         pdf_url = str(paper.get('pdf_url') or '').strip() or f'https://arxiv.org/pdf/{disp_id}'
 
         existing = conn.execute(
-            'SELECT pid, arxiv_id, version, url, pdf_url, title, summary, comment, journal_ref, '
-            'doi, title_zh, question_zh, question_en, result_zh, result_en, '
+            'SELECT pid, arxiv_id, version, url, pdf_url, title, authors, summary, categories, '
+            'comment, journal_ref, doi, pub_status, status_label, '
+            'title_zh, question_zh, question_en, result_zh, result_en, '
             'has_report, report_date '
             'FROM papers WHERE pid = ?',
             (pid,),
         ).fetchone()
 
-        effective_title = title or (str(existing['title'] or '') if existing else '')
-        effective_summary = summary or (str(existing['summary'] or '') if existing else '')
-        effective_comment = comment or (str(existing['comment'] or '') if existing else '')
-        existing_jref = str(existing['journal_ref'] or '').strip() if existing else ''
-        effective_jref = journal_ref or ('' if is_report_number(existing_jref) else existing_jref)
-        effective_doi = doi or (str(existing['doi'] or '') if existing else '')
+        existing_ver = int(existing['version'] or 1) if existing else 0
+        incoming_is_older = bool(existing and existing_ver > version)
 
-        raw_status, status_label = classify_pub_status(
+        if incoming_is_older:
+            # older-version cache replay must not overwrite newer version's metadata
+            effective_title = str(existing['title'] or '') or title
+            effective_authors = str(existing['authors'] or '') or authors
+            effective_summary = str(existing['summary'] or '') or summary
+            effective_categories = str(existing['categories'] or '') or categories
+            effective_comment = str(existing['comment'] or '') or comment
+            existing_jref = str(existing['journal_ref'] or '').strip()
+            clean_existing_jref = '' if is_report_number(existing_jref) else existing_jref
+            effective_jref = clean_existing_jref or journal_ref
+            effective_doi = str(existing['doi'] or '') or doi
+        else:
+            effective_title = title or (str(existing['title'] or '') if existing else '')
+            effective_authors = authors or (str(existing['authors'] or '') if existing else '')
+            effective_summary = summary or (str(existing['summary'] or '') if existing else '')
+            effective_categories = categories or (
+                str(existing['categories'] or '') if existing else ''
+            )
+            effective_comment = comment or (str(existing['comment'] or '') if existing else '')
+            existing_jref = str(existing['journal_ref'] or '').strip() if existing else ''
+            effective_jref = journal_ref or (
+                '' if is_report_number(existing_jref) else existing_jref
+            )
+            effective_doi = doi or (str(existing['doi'] or '') if existing else '')
+
+        raw_status, raw_label = classify_pub_status(
             effective_comment, effective_jref, effective_doi
         )
-        pub_status = 'submitted' if raw_status == 'preprint' else raw_status
+        classified_status = 'submitted' if raw_status == 'preprint' else raw_status
+        if existing:
+            pub_status, status_label = merge_pub_status(
+                str(existing['pub_status'] or 'submitted'),
+                str(existing['status_label'] or ''),
+                classified_status,
+                raw_label,
+            )
+        else:
+            pub_status, status_label = classified_status, normalize_status_label(raw_label)
 
         obj_sources = [effective_title, effective_summary]
         if existing:
@@ -282,19 +318,18 @@ def _upsert_raw_with_conn(
         if existing:
             eff_disp_id, eff_version = _resolve_monotonic_version(
                 str(existing['arxiv_id'] or ''),
-                int(existing['version'] or 1),
+                existing_ver,
                 disp_id,
                 version,
             )
-            keep_existing_urls = int(existing['version'] or 1) > version
             eff_url = (
                 str(existing['url'] or '')
-                if keep_existing_urls and existing['url']
+                if incoming_is_older and existing['url']
                 else (url or str(existing['url'] or ''))
             )
             eff_pdf_url = (
                 str(existing['pdf_url'] or '')
-                if keep_existing_urls and existing['pdf_url']
+                if incoming_is_older and existing['pdf_url']
                 else (pdf_url or str(existing['pdf_url'] or ''))
             )
             target_date = (
@@ -306,10 +341,10 @@ def _upsert_raw_with_conn(
                 """
                 UPDATE papers SET
                     arxiv_id = ?, version = ?,
-                    title = CASE WHEN ? != '' THEN ? ELSE title END,
-                    authors = CASE WHEN ? != '' THEN ? ELSE authors END,
-                    summary = CASE WHEN ? != '' THEN ? ELSE summary END,
-                    categories = CASE WHEN ? != '' THEN ? ELSE categories END,
+                    title = ?,
+                    authors = ?,
+                    summary = ?,
+                    categories = ?,
                     comment = ?,
                     journal_ref = ?,
                     doi = ?,
@@ -324,14 +359,10 @@ def _upsert_raw_with_conn(
                 (
                     eff_disp_id,
                     eff_version,
-                    title,
-                    title,
-                    authors,
-                    authors,
-                    summary,
-                    summary,
-                    categories,
-                    categories,
+                    effective_title,
+                    effective_authors,
+                    effective_summary,
+                    effective_categories,
                     effective_comment,
                     effective_jref,
                     effective_doi,
@@ -389,10 +420,12 @@ def _apply_digest_with_conn(
     parsed = parse_fragment(fragment_html)
     now_ts = time.time()
     count = 0
+    seen_pids_in_report: set[str] = set()
     for item in parsed['items'].values():
         pid = item.get('pid') or ''
-        if not pid:
+        if not pid or pid in seen_pids_in_report:
             continue
+        seen_pids_in_report.add(pid)
         existing = conn.execute(
             'SELECT pid, arxiv_id, version, title, summary, authors, comment, journal_ref, doi, '
             'pub_status, status_label, url, report_date, number, has_report '
@@ -458,9 +491,10 @@ def _apply_digest_with_conn(
         objects_json = json.dumps(objects, ensure_ascii=False)
 
         if existing:
+            existing_ver = int(existing['version'] or 1)
             eff_disp_id, eff_version = _resolve_monotonic_version(
                 str(existing['arxiv_id'] or ''),
-                int(existing['version'] or 1),
+                existing_ver,
                 disp_id,
                 version,
             )
@@ -469,77 +503,95 @@ def _apply_digest_with_conn(
                 and existing['report_date']
                 and existing['report_date'] < report_date
             )
-            eff_report_date = str(existing['report_date']) if keep_first_report else report_date
-            eff_number = int(existing['number'] or 0) if keep_first_report else item['number']
             eff_url = (
-                str(existing['url'] or '')
-                if int(existing['version'] or 1) > version and existing['url']
-                else url
+                str(existing['url'] or '') if existing_ver > version and existing['url'] else url
             )
-            conn.execute(
-                """
-                UPDATE papers SET
-                    arxiv_id = CASE WHEN ? != '' THEN ? ELSE arxiv_id END,
-                    version = ?,
-                    title = CASE WHEN title = '' THEN ? ELSE title END,
-                    title_zh = ?,
-                    authors = CASE WHEN authors = '' THEN ? ELSE authors END,
-                    question_zh = ?,
-                    question_en = ?,
-                    method_zh = ?,
-                    method_en = ?,
-                    method_tag = ?,
-                    result_zh = ?,
-                    result_en = ?,
-                    caveat_zh = ?,
-                    caveat_en = ?,
-                    topics_json = ?,
-                    topic_slugs_json = ?,
-                    objects_json = ?,
-                    pub_status = ?,
-                    status_label = ?,
-                    is_highlight = ?,
-                    highlight_zh = ?,
-                    highlight_en = ?,
-                    url = CASE WHEN ? != '' THEN ? ELSE url END,
-                    report_date = ?,
-                    number = ?,
-                    has_report = 1,
-                    updated_ts = ?
-                WHERE pid = ?
-                """,
-                (
-                    eff_disp_id,
-                    eff_disp_id,
-                    eff_version,
-                    title_en,
-                    item['title_zh'],
-                    authors,
-                    item['question_zh'],
-                    question_en,
-                    item['method_zh'],
-                    method_en,
-                    item['method_tag'],
-                    item['result_zh'],
-                    result_en,
-                    item['caveat_zh'],
-                    caveat_en,
-                    topics_json,
-                    slugs_json,
-                    objects_json,
-                    pub_status,
-                    status_label,
-                    item['is_highlight'],
-                    item['highlight_zh'],
-                    highlight_en,
-                    eff_url,
-                    eff_url,
-                    eff_report_date,
-                    eff_number,
-                    now_ts,
-                    pid,
-                ),
-            )
+            if keep_first_report:
+                # preserve original digest date, number, and bilingual text; only bump higher version
+                conn.execute(
+                    """
+                    UPDATE papers SET
+                        arxiv_id = CASE WHEN ? != '' THEN ? ELSE arxiv_id END,
+                        version = ?,
+                        url = CASE WHEN ? != '' THEN ? ELSE url END,
+                        updated_ts = ?
+                    WHERE pid = ?
+                    """,
+                    (
+                        eff_disp_id,
+                        eff_disp_id,
+                        eff_version,
+                        eff_url,
+                        eff_url,
+                        now_ts,
+                        pid,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE papers SET
+                        arxiv_id = CASE WHEN ? != '' THEN ? ELSE arxiv_id END,
+                        version = ?,
+                        title = CASE WHEN title = '' THEN ? ELSE title END,
+                        title_zh = ?,
+                        authors = CASE WHEN authors = '' THEN ? ELSE authors END,
+                        question_zh = ?,
+                        question_en = ?,
+                        method_zh = ?,
+                        method_en = ?,
+                        method_tag = ?,
+                        result_zh = ?,
+                        result_en = ?,
+                        caveat_zh = ?,
+                        caveat_en = ?,
+                        topics_json = ?,
+                        topic_slugs_json = ?,
+                        objects_json = ?,
+                        pub_status = ?,
+                        status_label = ?,
+                        is_highlight = ?,
+                        highlight_zh = ?,
+                        highlight_en = ?,
+                        url = CASE WHEN ? != '' THEN ? ELSE url END,
+                        report_date = ?,
+                        number = ?,
+                        has_report = 1,
+                        updated_ts = ?
+                    WHERE pid = ?
+                    """,
+                    (
+                        eff_disp_id,
+                        eff_disp_id,
+                        eff_version,
+                        title_en,
+                        item['title_zh'],
+                        authors,
+                        item['question_zh'],
+                        question_en,
+                        item['method_zh'],
+                        method_en,
+                        item['method_tag'],
+                        item['result_zh'],
+                        result_en,
+                        item['caveat_zh'],
+                        caveat_en,
+                        topics_json,
+                        slugs_json,
+                        objects_json,
+                        pub_status,
+                        status_label,
+                        item['is_highlight'],
+                        item['highlight_zh'],
+                        highlight_en,
+                        eff_url,
+                        eff_url,
+                        report_date,
+                        item['number'],
+                        now_ts,
+                        pid,
+                    ),
+                )
         else:
             conn.execute(
                 """
@@ -687,8 +739,13 @@ def bootstrap_corpus(
                         data = json.load(f)
                 except (OSError, json.JSONDecodeError):
                     continue
-                if isinstance(data, list) and data:
-                    _upsert_raw_with_conn(conn, data, listing_date)
+                cached_items = (
+                    data
+                    if isinstance(data, list)
+                    else (data.get('papers') if isinstance(data, dict) else None)
+                )
+                if isinstance(cached_items, list) and cached_items:
+                    _upsert_raw_with_conn(conn, cached_items, listing_date)
                     cache_files += 1
 
         seen_dates: set[str] = set()

@@ -54,6 +54,8 @@ from core.fetcher import (
     get_cooldown_remaining,
 )
 from core.io_utils import (
+    acquire_file_lock,
+    build_lock_path,
     build_report_path,
     list_report_dates,
     parse_iso_date,
@@ -463,59 +465,68 @@ def _run_generation_task(task_id: str, as_of: datetime.datetime, date_str: str) 
         return
 
     try:
-        task['messages'].append(f'Task: {task_id[:8]} | Date: {date_str}')
-        task['messages'].append(
-            'Provider preference: '
-            f'{app_config.PREFERRED_PROVIDER}; '
-            f'fallback: {", ".join(app_config.FALLBACK_ORDER) or "none"}; '
-            f'Gemini backend: {app_config.GEMINI_BACKEND}; '
-            f'Claude backend: {app_config.CLAUDE_BACKEND}; '
-            f'OpenAI backend: {app_config.OPENAI_BACKEND}'
-        )
-        task['messages'].append(f'Fetch anchor: {as_of.isoformat()}')
-        task['messages'].append('Fetching arXiv papers...')
-        try:
-            papers = fetch_arxiv_papers(as_of=as_of)
-        except Exception as exc:
-            clean = _humanize_fetch_error(exc)
-            task['error'] = clean
-            task['status'] = 'error'
-            task['messages'].append(f'Fetch failed: {clean}')
-            return
+        lock_path = build_lock_path('generate', app_config.REPORTS_DIR)
+        with acquire_file_lock(lock_path, blocking=False) as locked:
+            if not locked:
+                msg = 'Another digest generation is already in progress; retry once it finishes.'
+                task['error'] = msg
+                task['status'] = 'error'
+                task['messages'].append(msg)
+                return
 
-        task['messages'].append(f'Found {len(papers)} papers')
-        if not papers:
-            reason = describe_empty_window(as_of=as_of)
-            task['empty_reason'] = reason
-            task['status'] = 'done'
-            task['messages'].append(f'No papers: {reason}')
-            return
-
-        task['messages'].append('Calling LLM (may take several minutes)...')
-        try:
-            report, provider = generate_report(papers, on_progress=task['messages'].append)
-        except Exception as exc:
-            task['error'] = str(exc)
-            task['status'] = 'error'
-            task['messages'].append(f'LLM failed: {exc}')
-            return
-
-        task['provider'] = provider
-        task['messages'].append(f'Provider: {provider}')
-        task['report_path'] = save_html(papers, report, provider, as_of=as_of)
-        task['messages'].append(f'Output: {task["report_path"]}')
-        if app_config.AUTO_PUBLISH_SITE:
+            task['messages'].append(f'Task: {task_id[:8]} | Date: {date_str}')
+            task['messages'].append(
+                'Provider preference: '
+                f'{app_config.PREFERRED_PROVIDER}; '
+                f'fallback: {", ".join(app_config.FALLBACK_ORDER) or "none"}; '
+                f'Gemini backend: {app_config.GEMINI_BACKEND}; '
+                f'Claude backend: {app_config.CLAUDE_BACKEND}; '
+                f'OpenAI backend: {app_config.OPENAI_BACKEND}'
+            )
+            task['messages'].append(f'Fetch anchor: {as_of.isoformat()}')
+            task['messages'].append('Fetching arXiv papers...')
             try:
-                publisher.schedule_background_publish(
-                    on_log=lambda msg: print(f'[auto-publish] {msg}', flush=True)
-                )
-                task['messages'].append('Auto-publish queued for GitHub Pages.')
+                papers = fetch_arxiv_papers(as_of=as_of)
             except Exception as exc:
-                warn_msg = f'Auto-publish warning: {exc}'
-                print(f'[auto-publish] {warn_msg}', flush=True)
-                task['messages'].append(warn_msg)
-        task['status'] = 'done'
-        task['messages'].append('Done.')
+                clean = _humanize_fetch_error(exc)
+                task['error'] = clean
+                task['status'] = 'error'
+                task['messages'].append(f'Fetch failed: {clean}')
+                return
+
+            task['messages'].append(f'Found {len(papers)} papers')
+            if not papers:
+                reason = describe_empty_window(as_of=as_of)
+                task['empty_reason'] = reason
+                task['status'] = 'done'
+                task['messages'].append(f'No papers: {reason}')
+                return
+
+            task['messages'].append('Calling LLM (may take several minutes)...')
+            try:
+                report, provider = generate_report(papers, on_progress=task['messages'].append)
+            except Exception as exc:
+                task['error'] = str(exc)
+                task['status'] = 'error'
+                task['messages'].append(f'LLM failed: {exc}')
+                return
+
+            task['provider'] = provider
+            task['messages'].append(f'Provider: {provider}')
+            task['report_path'] = save_html(papers, report, provider, as_of=as_of)
+            task['messages'].append(f'Output: {task["report_path"]}')
+            if app_config.AUTO_PUBLISH_SITE:
+                try:
+                    publisher.schedule_background_publish(
+                        on_log=lambda msg: print(f'[auto-publish] {msg}', flush=True)
+                    )
+                    task['messages'].append('Auto-publish queued for GitHub Pages.')
+                except Exception as exc:
+                    warn_msg = f'Auto-publish warning: {exc}'
+                    print(f'[auto-publish] {warn_msg}', flush=True)
+                    task['messages'].append(warn_msg)
+            task['status'] = 'done'
+            task['messages'].append('Done.')
     except Exception as exc:
         task['error'] = str(exc)
         task['status'] = 'error'

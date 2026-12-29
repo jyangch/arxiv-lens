@@ -16,6 +16,11 @@ import warnings
 from core import citations, config, corpus, fragments, site_builder
 from core.io_utils import (
     ANY_REPORT_FILENAME_RE,
+    ISO_DATE_RE,
+    acquire_file_lock,
+    atomic_write_text,
+    build_lock_path,
+    get_cache_namespace_prefix,
     get_report_filename_prefix,
     get_report_filename_re,
     resolve_db_path,
@@ -29,6 +34,7 @@ _ROOT_ALLOWED_FILES = frozenset(
         'favicon.svg',
         '.nojekyll',
         'search_index.json',
+        'backfill_budget.json',
         *site_builder.SHARED_STATIC_ASSETS,
     }
 )
@@ -296,6 +302,85 @@ def _resolve_commit_author(*, repo_dir: str | None = None) -> tuple[str, str]:
     return (name or _DEFAULT_AUTHOR_NAME, email or _DEFAULT_AUTHOR_EMAIL)
 
 
+def _get_remote_branch_sha(remote_url: str, branch: str) -> str:
+    """Return the current 40-char commit SHA of ``branch`` on ``remote_url``, or ``''``."""
+    out = _run_git(['ls-remote', '--heads', '--', remote_url, f'refs/heads/{branch}'])
+    line = out.splitlines()[0].strip() if out.strip() else ''
+    return line.split()[0] if line else ''
+
+
+def _export_backfill_budget(target_reports: str, stage_dir: str) -> bool:
+    """Copy sanitized daily backfill budget dates into ``stage_dir`` for CI persistence."""
+    ns = get_cache_namespace_prefix()
+    budget_path = os.path.join(target_reports, '.cache', f'backfill_budget_{ns}state.json')
+    if not os.path.isfile(budget_path) or os.path.islink(budget_path):
+        return False
+    try:
+        with open(budget_path, encoding='utf-8') as f:
+            raw = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(raw, dict):
+        return False
+    day = str(raw.get('day') or '').strip()
+    if not ISO_DATE_RE.fullmatch(day):
+        return False
+    raw_dates = raw.get('backfilled')
+    if not isinstance(raw_dates, list):
+        return False
+    clean_dates = [
+        str(item).strip()
+        for item in raw_dates
+        if isinstance(item, str) and ISO_DATE_RE.fullmatch(item.strip())
+    ]
+    payload = {
+        'category_ns': ns,
+        'day': day,
+        'backfilled': list(dict.fromkeys(clean_dates)),
+    }
+    atomic_write_text(
+        os.path.join(stage_dir, 'backfill_budget.json'),
+        json.dumps(payload, indent=2),
+        encoding='utf-8',
+    )
+    return True
+
+
+def _restore_backfill_budget(clone_dir: str, target_reports: str) -> bool:
+    """Restore matching-category daily backfill budget from a cloned ``gh-pages`` snapshot."""
+    src_path = os.path.join(clone_dir, 'backfill_budget.json')
+    if not os.path.isfile(src_path) or os.path.islink(src_path):
+        return False
+    try:
+        with open(src_path, encoding='utf-8') as f:
+            raw = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(raw, dict):
+        return False
+    ns = get_cache_namespace_prefix()
+    if str(raw.get('category_ns', '')) != ns:
+        return False
+    day = str(raw.get('day') or '').strip()
+    if not ISO_DATE_RE.fullmatch(day):
+        return False
+    raw_dates = raw.get('backfilled')
+    if not isinstance(raw_dates, list):
+        return False
+    clean_dates = [
+        str(item).strip()
+        for item in raw_dates
+        if isinstance(item, str) and ISO_DATE_RE.fullmatch(item.strip())
+    ]
+    dest_path = os.path.join(target_reports, '.cache', f'backfill_budget_{ns}state.json')
+    atomic_write_text(
+        dest_path,
+        json.dumps({'day': day, 'backfilled': list(dict.fromkeys(clean_dates))}, indent=2),
+        encoding='utf-8',
+    )
+    return True
+
+
 def push_static_snapshot(
     stage_dir: str,
     *,
@@ -304,11 +389,15 @@ def push_static_snapshot(
     commit_message: str | None = None,
     author_name: str = _DEFAULT_AUTHOR_NAME,
     author_email: str = _DEFAULT_AUTHOR_EMAIL,
+    expected_remote_sha: str | None = None,
 ) -> str:
-    """Create a single fresh orphan commit of ``stage_dir`` and force-push it.
+    """Create a single fresh orphan commit of ``stage_dir`` and push it.
 
     Uses an isolated temporary ``--git-dir`` so neither ``stage_dir`` nor the
-    caller's checked-out repository or working tree is modified.
+    caller's checked-out repository or working tree is modified. When
+    ``expected_remote_sha`` is supplied (including ``''`` for a brand-new
+    branch), uses ``--force-with-lease`` so concurrent pushes from another
+    publisher are rejected instead of silently overwritten.
 
     Args:
         stage_dir: Directory containing the audited static site files.
@@ -318,6 +407,8 @@ def push_static_snapshot(
             snapshot note.
         author_name: Git author and committer name for the snapshot commit.
         author_email: Git author and committer email for the snapshot commit.
+        expected_remote_sha: Optional pre-build remote branch SHA to enforce via
+            ``--force-with-lease``.
 
     Returns:
         The full 40-character SHA of the pushed orphan commit.
@@ -362,12 +453,17 @@ def push_static_snapshot(
             env=git_env,
         )
         sha = _run_git(['--git-dir', git_dir, 'rev-parse', 'HEAD'], env=git_env)
+        push_flag = (
+            f'--force-with-lease=refs/heads/{target_branch}:{expected_remote_sha}'
+            if expected_remote_sha is not None
+            else '--force'
+        )
         _run_git(
             [
                 '--git-dir',
                 git_dir,
                 'push',
-                '--force',
+                push_flag,
                 '--',
                 cleaned_url,
                 f'HEAD:refs/heads/{target_branch}',
@@ -447,7 +543,14 @@ def publish_static_site(
         )
     resolved_db = resolve_db_path(target_reports, db_path)
 
-    with _PUBLISH_LOCK:
+    publish_lock = build_lock_path('publish', target_reports)
+    with _PUBLISH_LOCK, acquire_file_lock(publish_lock, blocking=True):
+        remote_url = ''
+        expected_remote_sha: str | None = None
+        if not dry_run:
+            remote_url = resolve_remote_url(target_remote, repo_dir=repo_dir)
+            expected_remote_sha = _get_remote_branch_sha(remote_url, target_branch)
+
         if do_refresh:
             try:
                 citations.refresh_citations(days=30, max_requests=20, db_path=resolved_db)
@@ -472,10 +575,10 @@ def publish_static_site(
                     f'refusing to publish empty static site (0 report days in {target_reports!r})'
                 )
 
+            _export_backfill_budget(target_reports, stage_dir)
             audit = validate_static_bundle(stage_dir)
             commit_sha: str | None = None
             if not dry_run:
-                remote_url = resolve_remote_url(target_remote, repo_dir=repo_dir)
                 author_name, author_email = _resolve_commit_author(repo_dir=repo_dir)
                 commit_sha = push_static_snapshot(
                     stage_dir,
@@ -483,6 +586,7 @@ def publish_static_site(
                     branch=target_branch,
                     author_name=author_name,
                     author_email=author_email,
+                    expected_remote_sha=expected_remote_sha,
                 )
 
     return {
@@ -633,6 +737,7 @@ def restore_reports_from_branch(
                 os.path.join(clone_dir, 'search_index.json'),
                 resolved_db,
             )
+        _restore_backfill_budget(clone_dir, target_reports)
 
     return {
         'branch_exists': True,

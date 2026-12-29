@@ -3035,25 +3035,6 @@ h3 a:hover {{ color: var(--primary); text-decoration: underline; }}
 .status-published {{ background: var(--status-published-bg); color: var(--status-published-fg); }}
 .status-accepted {{ background: var(--status-accepted-bg); color: var(--status-accepted-fg); }}
 .status-submitted {{ background: var(--status-submitted-bg); color: var(--status-submitted-fg); }}
-.status-withdrawn {{ background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }}
-.version-update-tag {{
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 7px;
-    border-radius: 999px;
-    border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
-    background: var(--primary-soft);
-    color: var(--primary) !important;
-    font-family: {FONT_SANS};
-    font-size: 0.69rem;
-    font-weight: 600;
-    line-height: 1.35;
-    text-decoration: none;
-}}
-.version-update-tag:hover {{
-    border-color: var(--primary);
-    text-decoration: none !important;
-}}
 .method-tag {{
     display: inline-block;
     background: var(--surface-alt);
@@ -3139,7 +3120,6 @@ strong {{ color: var(--text); font-weight: 600; }}
                 <option value="accepted">Accepted</option>
                 <option value="published">Published</option>
                 <option value="submitted">Submitted</option>
-                <option value="withdrawn">Withdrawn</option>
             </select>
             <select id="method-filter" aria-label="Filter by method">
                 <option value="all">All methods</option>

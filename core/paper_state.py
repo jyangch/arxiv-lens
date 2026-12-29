@@ -22,7 +22,7 @@ from core.corpus import get_default_db_path
 from core.fragments import extract_bare_arxiv_id
 from core.io_utils import atomic_write_text, iter_chunks, parse_json_list
 from core.objects import extract_objects
-from core.pub_status import normalize_status_label
+from core.pub_status import merge_pub_status, normalize_status_label
 from core.topics import reclassify_paper_topics
 
 STATE_PATH = os.path.join(config.REPORTS_DIR, 'paper_state.json')
@@ -159,11 +159,14 @@ def load_starred_meta_map(
     state_path: str | None = None,
     db_path: str | None = None,
 ) -> dict[str, dict]:
-    """Build bare-PID -> tag metadata map for currently flagged papers.
+    """Build bare-PID -> tag metadata map for currently flagged Starred snapshots.
 
-    Backfills historical starred paper snapshots that predate storing topics,
-    celestial objects, and external citation links inside ``localStorage``,
-    reading from SQLite first and falling back to rule-based extraction.
+    Backfills historical starred paper snapshots stored in ``paper_state.json``
+    with live SQLite topics, celestial objects, citation links, and monotonic
+    ``paper_updates`` overlays. Papers saved solely as Obsidian vault markdown
+    files without a browser snapshot are tracked in ``paper_updates`` by
+    ``core.paper_updates.collect_tracked_pids()`` but intentionally excluded
+    from this Starred UI map.
 
     Args:
         state_path: Optional path to the persisted ``paper_state.json`` store.
@@ -264,15 +267,13 @@ def load_starred_meta_map(
                         base_label = normalize_status_label(str(status_label or ''))
                         eff_status = base_status
                         eff_label = base_label
-                        if upd_withdrawn:
-                            eff_status = 'withdrawn'
-                            eff_label = 'Withdrawn'
-                        elif upd_label and (
-                            upd_status in ('published', 'accepted')
-                            or (not base_label or base_label == 'Submitted')
-                        ):
-                            eff_status = str(upd_status or base_status)
-                            eff_label = normalize_status_label(str(upd_label))
+                        if upd_version is not None:
+                            eff_status, eff_label = merge_pub_status(
+                                base_status,
+                                base_label,
+                                'withdrawn' if upd_withdrawn else str(upd_status or 'submitted'),
+                                'Withdrawn' if upd_withdrawn else str(upd_label or ''),
+                            )
 
                         entry_meta: dict = {
                             'topics': parse_json_list(raw_slugs),

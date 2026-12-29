@@ -9,6 +9,7 @@ import os
 import re
 import threading
 import time
+from typing import Literal
 from urllib.error import HTTPError as _UrllibHTTPError, URLError as _UrllibURLError
 import urllib.request
 
@@ -21,12 +22,15 @@ from core import config
 from core.fragments import extract_bare_arxiv_id
 from core.io_utils import atomic_write_text, get_cache_namespace_prefix
 
-ARXIV_MAX_RESULTS = 500
+ARXIV_MAX_RESULTS = 2000
 ARXIV_TZ = pytz.timezone('US/Eastern')
 ARXIV_LISTING_TTL_SECONDS = 10 * 60  # in-process reuse of the pastweek page
 ARXIV_CACHE_DIR = os.path.join(config.REPORTS_DIR, '.cache')
 ARXIV_COOLDOWN_PATH = os.path.join(ARXIV_CACHE_DIR, 'arxiv_api_cooldown')
 ARXIV_COOLDOWN_SECONDS = 30 * 60  # after a 429, skip the API for 30 minutes
+_LISTING_CACHE_SCHEMA = 2
+
+ListingState = Literal['listed', 'pending', 'skipped', 'older', 'unreachable', 'incomplete']
 
 
 class ListingPendingError(RuntimeError):
@@ -302,9 +306,10 @@ def _parse_listing_details(html: str) -> dict[datetime.date, dict]:
             total = int(count_match.group(2))
             complete = shown == total and len(ids) == total
         else:
+            # fail closed when heading lacks verifiable entry counts
             shown = None
             total = None
-            complete = True
+            complete = False
         listings[day] = {
             'ids': ids,
             'shown': shown,
@@ -357,7 +362,7 @@ def fetch_listings_by_category() -> dict[str, dict[datetime.date, dict]] | None:
 def _classify_single_category_day(
     day: datetime.date,
     cat_listings: dict[datetime.date, dict] | None,
-) -> str:
+) -> ListingState:
     """Classify ``day`` against one category's pastweek listing."""
     if not cat_listings:
         return 'unreachable'
@@ -379,7 +384,7 @@ def _classify_single_category_day(
 def classify_listing_day(
     day: datetime.date,
     by_category: dict[str, dict[datetime.date, dict]] | None,
-) -> tuple[str, list[str], str]:
+) -> tuple[ListingState, list[str], str]:
     """Evaluate ``day`` across every configured category before merging IDs.
 
     Returns:
@@ -390,7 +395,7 @@ def classify_listing_day(
     if not by_category:
         return ('unreachable', [], 'pastweek listing could not be fetched')
 
-    states_by_cat: dict[str, str] = {}
+    states_by_cat: dict[str, ListingState] = {}
     for cat, cat_listings in by_category.items():
         states_by_cat[cat] = _classify_single_category_day(day, cat_listings)
 
@@ -435,8 +440,7 @@ def classify_listing_day(
                     merged.append(raw_id)
         return ('listed', merged, '')
 
-    if 'older' in states:
-        return ('older', [], f'{day} predates pastweek coverage')
+    # pending precedes older so a lagging category never triggers premature API fallback
     if 'pending' in states:
         latest_all = max(max(cat_map) for cat_map in by_category.values() if cat_map)
         return (
@@ -445,6 +449,8 @@ def classify_listing_day(
             f'arXiv has not published the listing dated {day} yet (latest is {latest_all}); '
             'announcements go out at 20:00 ET, retry later.',
         )
+    if 'older' in states:
+        return ('older', [], f'{day} predates pastweek coverage')
     return ('skipped', [], f'arXiv published no listing dated {day}')
 
 
@@ -466,7 +472,7 @@ def fetch_listings() -> dict[datetime.date, list[str]] | None:
     return merged or None
 
 
-def _classify_listing_state(day: datetime.date, listings: dict | None) -> str:
+def _classify_listing_state(day: datetime.date, listings: dict | None) -> ListingState:
     """Classify ``day`` against either a flat ``{date: ids}`` or per-category listing map."""
     if not listings:
         return 'unreachable'
@@ -613,6 +619,40 @@ def _build_listing_cache_path(day: datetime.date) -> str:
     return os.path.join(ARXIV_CACHE_DIR, f'arxiv_{ns}listing_{day:%Y%m%d}.json')
 
 
+def _load_listing_cache(day: datetime.date) -> list[dict] | None:
+    """Read cached listing papers for ``day`` (supports schema-2 dict and legacy list)."""
+    cache_path = _build_listing_cache_path(day)
+    if not os.path.exists(cache_path):
+        return None
+    try:
+        with open(cache_path, encoding='utf-8') as f:
+            raw = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        print(f'⚠️  Corrupt listing cache ignored: {cache_path}')
+        return None
+    if isinstance(raw, list):
+        return [item for item in raw if isinstance(item, dict)]
+    if isinstance(raw, dict) and isinstance(raw.get('papers'), list):
+        return [item for item in raw['papers'] if isinstance(item, dict)]
+    print(f'⚠️  Corrupt listing cache ignored: {cache_path}')
+    return None
+
+
+def _save_listing_cache(day: datetime.date, listed_ids: list[str], papers: list[dict]) -> None:
+    """Persist validated listing papers with schema version and confirmed ID list."""
+    payload = {
+        'schema': _LISTING_CACHE_SCHEMA,
+        'source': 'pastweek',
+        'date': day.isoformat(),
+        'ids': [extract_bare_arxiv_id(raw_id) or raw_id for raw_id in listed_ids],
+        'papers': papers,
+    }
+    atomic_write_text(
+        _build_listing_cache_path(day),
+        json.dumps(payload, ensure_ascii=False, indent=2),
+    )
+
+
 def _fetch_via_listing(
     day: datetime.date, arxiv_ids: list[str], max_workers: int = 5
 ) -> list[dict]:
@@ -702,7 +742,7 @@ def _fetch_via_api(start_t: datetime.datetime, end_t: datetime.datetime) -> list
         f'{cat_query} AND submittedDate:[{_fmt_arxiv_date(start_t)} TO {_fmt_arxiv_date(end_t)}]'
     )
     arxiv_client = arxiv.Client(
-        page_size=50,
+        page_size=100,
         delay_seconds=3.0,
         num_retries=1,
     )
@@ -755,8 +795,31 @@ def _filter_to_window(
     return kept
 
 
-def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list[dict]:
-    """Fetch active-category RSS papers and filter to the ``[start_t, end_t)`` window.
+def _parse_rss_announcement_date(entry: dict, feed: object) -> datetime.date | None:
+    """Extract the ET announcement date from an RSS item or channel ``pubDate``."""
+    feed_meta = getattr(feed, 'feed', None) or {}
+    parsed_tm = (
+        entry.get('published_parsed')
+        or entry.get('updated_parsed')
+        or (feed_meta.get('published_parsed') if isinstance(feed_meta, dict) else None)
+        or (feed_meta.get('updated_parsed') if isinstance(feed_meta, dict) else None)
+    )
+    if parsed_tm is None:
+        return None
+    try:
+        dt_utc = datetime.datetime(*parsed_tm[:6], tzinfo=pytz.UTC)
+        return dt_utc.astimezone(ARXIV_TZ).date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _fetch_via_rss(
+    start_t: datetime.datetime,
+    end_t: datetime.datetime,
+    *,
+    target_day: datetime.date | None = None,
+) -> list[dict]:
+    """Fetch active-category RSS papers for ``target_day`` or ``[start_t, end_t)``.
 
     The RSS endpoint is far less rate-limited than the query API but exposes
     only the most recent announcement, so it is a fallback for ``as_of ==
@@ -764,12 +827,11 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
 
     Only ``announce_type in ('new', 'cross')`` items are kept (replacements and
     entries missing an explicit announcement type are excluded to match the
-    daily listing scope). Each kept item's v1 submission time is recovered from
-    its abs page and compared against the window: a feed that has not yet
-    refreshed to the requested listing filters to ``[]`` rather than returning
-    the previous announcement's papers. Items whose submission time cannot be
-    scraped are kept (fail-open) so a parsing hiccup never silently drops a
-    paper.
+    daily listing scope). When RSS items or the channel carry a ``pubDate``,
+    announcement-date matching is used directly so cross-listed papers submitted
+    days earlier in another primary category are retained while stale feeds from
+    a prior day are rejected. Without ``pubDate``, items fall back to v1
+    submission-window filtering.
     """
     papers = []
     seen_ids: set[str] = set()
@@ -785,6 +847,13 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
             announce_type = (entry.get('arxiv_announce_type') or '').strip().lower()
             if announce_type not in ('new', 'cross'):
                 continue
+
+            announce_day = _parse_rss_announcement_date(entry, feed)
+            announced_match = False
+            if target_day is not None and announce_day is not None:
+                if announce_day != target_day:
+                    continue
+                announced_match = True
 
             link = entry.get('link', '') or entry.get('id', '')
             bare = extract_bare_arxiv_id(link)
@@ -822,27 +891,32 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
                     'comment': '',
                     'journal_ref': '',
                     'doi': '',
+                    '_announced_match': announced_match,
                 }
             )
 
     if papers:
         print(f'🌐 Enriching {len(papers)} papers from abs pages...')
         _enrich_papers(papers)
-        papers = _filter_to_window(papers, start_t, end_t)
-        print(f'🪟 {len(papers)} of the announcement fall within the sync window.')
-
-    if papers and not any(paper.get('_submitted_dt') is not None for paper in papers):
-        # every kept paper passed the filter via fail-open (abs-page enrichment
-        # failed for all of them), so we cannot trust that any of them actually
-        # fall in the window
-        print(
-            '⚠️  All RSS papers came through fail-open (abs-page enrichment '
-            'failed for every one); discarding result so the next retry can re-fetch.'
-        )
-        return []
+        matched_by_pubdate = [paper for paper in papers if paper.get('_announced_match')]
+        unmatched_pubdate = [paper for paper in papers if not paper.get('_announced_match')]
+        if unmatched_pubdate:
+            unmatched_pubdate = _filter_to_window(unmatched_pubdate, start_t, end_t)
+            if unmatched_pubdate and not any(
+                paper.get('_submitted_dt') is not None for paper in unmatched_pubdate
+            ):
+                # every unverified item passed only via fail-open; discard so retry can re-fetch
+                print(
+                    '⚠️  All undated RSS papers came through fail-open (abs-page enrichment '
+                    'failed for every one); discarding result so the next retry can re-fetch.'
+                )
+                unmatched_pubdate = []
+        papers = matched_by_pubdate + unmatched_pubdate
+        print(f'🪟 {len(papers)} of the announcement matched the target day / window.')
 
     for paper in papers:
         paper.pop('_submitted_dt', None)
+        paper.pop('_announced_match', None)
     return papers
 
 
@@ -892,23 +966,47 @@ def fetch_arxiv_papers(
         return []
 
     day = _to_et(as_of).date()
-    listing_cache = _build_listing_cache_path(day)
-    if os.path.exists(listing_cache):
-        try:
-            with open(listing_cache, encoding='utf-8') as f:
-                papers = json.load(f)
-            if isinstance(papers, list):
-                print(f'📁 Listing cache hit ({len(papers)} papers); skipping arXiv request.')
-                return papers
-        except (json.JSONDecodeError, OSError):
-            print(f'⚠️  Corrupt listing cache ignored: {listing_cache}')
-
     by_category = fetch_listings_by_category()
     state, listed_ids, detail = classify_listing_day(day, by_category)
     if state == 'listed':
-        papers = _fetch_via_listing(day, listed_ids) if listed_ids else []
+        expected_bare = [extract_bare_arxiv_id(raw_id) or raw_id for raw_id in listed_ids]
+        cached_papers = _load_listing_cache(day)
+        cached_by_bare: dict[str, dict] = {}
+        if cached_papers:
+            for item in cached_papers:
+                bare = extract_bare_arxiv_id(str(item.get('url') or ''))
+                if bare and bare not in cached_by_bare:
+                    cached_by_bare[bare] = item
+
+        if expected_bare and set(expected_bare).issubset(cached_by_bare):
+            ordered = [cached_by_bare[bare] for bare in expected_bare]
+            if len(cached_by_bare) != len(expected_bare):
+                _save_listing_cache(day, listed_ids, ordered)
+            print(f'📁 Listing cache hit ({len(ordered)} papers); skipping arXiv request.')
+            return ordered
+
+        missing_ids = [
+            raw_id
+            for raw_id, bare in zip(listed_ids, expected_bare, strict=True)
+            if bare not in cached_by_bare
+        ]
+        if cached_by_bare and missing_ids:
+            print(
+                f'⚠️  Listing cache mismatch for {day} '
+                f'(cached {len(cached_by_bare)}, expected {len(expected_bare)}); '
+                f'fetching {len(missing_ids)} missing paper(s)...'
+            )
+            fetched_missing = _fetch_via_listing(day, missing_ids)
+            for item in fetched_missing:
+                bare = extract_bare_arxiv_id(str(item.get('url') or ''))
+                if bare:
+                    cached_by_bare[bare] = item
+            papers = [cached_by_bare[bare] for bare in expected_bare if bare in cached_by_bare]
+        else:
+            papers = _fetch_via_listing(day, listed_ids) if listed_ids else []
+
         if papers:
-            atomic_write_text(listing_cache, json.dumps(papers, ensure_ascii=False, indent=2))
+            _save_listing_cache(day, listed_ids, papers)
         print(f'✅ Found {len(papers)} papers in the listing dated {day}.')
         return papers
     if state == 'skipped':
@@ -931,6 +1029,21 @@ def fetch_arxiv_papers(
             '(may differ from the official announcement listing).'
         )
     elif state == 'older':
+        deferred = _find_holiday_deferral(day)
+        if deferred:
+            holiday_day, holiday_name = deferred
+            print(
+                f'✅ arXiv published no listing dated {day} '
+                f'({holiday_name} on {holiday_day}); skipping historical API fallback.'
+            )
+            return []
+        cached_listing = _load_listing_cache(day)
+        if cached_listing:
+            print(
+                f'📁 Historical listing cache hit ({len(cached_listing)} papers); '
+                'skipping arXiv request.'
+            )
+            return cached_listing
         print(
             f'ℹ️  {day} predates arXiv pastweek coverage; using submission-window API '
             '(historical API results may differ slightly from the original announcement listing).'
@@ -946,7 +1059,7 @@ def fetch_arxiv_papers(
 
     if window_is_recent and _is_in_cooldown():
         print('⏭️  Skipping API (recent 429 cooldown active); going straight to RSS.')
-        papers = _fetch_via_rss(start_t, end_t)
+        papers = _fetch_via_rss(start_t, end_t, target_day=day)
     elif _is_in_cooldown() and not window_is_recent:
         # historical windows have no RSS fallback, but still respect the cooldown
         remaining_min = max(1, (get_cooldown_remaining() + 59) // 60)
@@ -965,7 +1078,7 @@ def fetch_arxiv_papers(
             print(f'⚠️  API returned 429; cooldown set for {ARXIV_COOLDOWN_SECONDS // 60} min.')
             if not window_is_recent:
                 raise
-            papers = _fetch_via_rss(start_t, end_t)
+            papers = _fetch_via_rss(start_t, end_t, target_day=day)
 
     papers.sort(key=lambda paper: extract_bare_arxiv_id(paper.get('url', '')) or '', reverse=True)
     # never cache an empty result: a degraded RSS fallback during a 429 can

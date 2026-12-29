@@ -2,18 +2,14 @@
 
 import argparse
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, suppress
 import datetime
 import json
 import os
+import sqlite3
 import sys
 
-try:
-    import fcntl as _fcntl
-except ImportError:  # pragma: no cover - non-POSIX platforms
-    _fcntl = None
-
-from core import config, paper_updates, publisher
+from core import config, corpus, fragments, paper_updates, publisher
 from core.fetcher import (
     ARXIV_TZ,
     ListingPendingError,
@@ -23,11 +19,14 @@ from core.fetcher import (
     resolve_announcement_as_of,
 )
 from core.io_utils import (
+    acquire_file_lock,
     atomic_write_text,
+    build_lock_path,
     build_report_path,
     get_cache_namespace_prefix,
     list_report_dates,
     parse_iso_date,
+    resolve_db_path,
 )
 from core.providers import generate_report
 from core.render import save_html
@@ -91,6 +90,84 @@ def _record_daily_backfill(
     )
 
 
+def _build_publish_pending_path(reports_dir: str | None = None) -> str:
+    root = config.REPORTS_DIR if reports_dir is None else reports_dir
+    ns = get_cache_namespace_prefix()
+    return os.path.join(root, '.cache', f'publish_pending_{ns}state.json')
+
+
+def _has_publish_pending(reports_dir: str | None = None) -> bool:
+    path = _build_publish_pending_path(reports_dir)
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return False
+    return bool(isinstance(data, dict) and data.get('dates'))
+
+
+def _mark_publish_pending(date_iso: str, reports_dir: str | None = None) -> None:
+    path = _build_publish_pending_path(reports_dir)
+    existing: list[str] = []
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(data.get('dates'), list):
+            existing = [str(item) for item in data['dates'] if item]
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        existing = []
+    if date_iso not in existing:
+        existing.append(date_iso)
+    atomic_write_text(
+        path,
+        json.dumps({'dates': existing}, indent=2),
+        encoding='utf-8',
+    )
+
+
+def _clear_publish_pending(reports_dir: str | None = None) -> None:
+    path = _build_publish_pending_path(reports_dir)
+    with suppress(FileNotFoundError):
+        os.unlink(path)
+
+
+def _ensure_report_synced(date_str: str, reports_dir: str) -> bool:
+    """Re-sync an existing HTML report into SQLite if a prior sync failed.
+
+    Returns True if a missing corpus sync was repaired, False otherwise.
+    """
+    report_path = build_report_path(date_str, reports_dir)
+    if not os.path.isfile(report_path):
+        return False
+    db_path = resolve_db_path(reports_dir)
+    try:
+        with closing(corpus.connect(db_path)) as conn:
+            row = conn.execute(
+                'SELECT 1 FROM papers WHERE report_date = ? AND has_report = 1 LIMIT 1',
+                (date_str,),
+            ).fetchone()
+        if row is not None:
+            return False
+
+        loaded = fragments.load_fragment(date_str, reports_dir)
+        if loaded is not None:
+            frag_html, _ = loaded
+        else:
+            with open(report_path, encoding='utf-8-sig') as f:
+                full_html = f.read()
+            frag_html, _ = fragments.extract_fragment_from_report_html(full_html)
+        synced = corpus.apply_report_digest(date_str, frag_html, db_path=db_path)
+        if synced > 0:
+            print(
+                f'[SYNC] Repaired missing SQLite corpus entries for {date_str} ({synced} papers).'
+            )
+            _mark_publish_pending(date_str, reports_dir)
+            return True
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        print(f'[WARN] Deferred SQLite sync check skipped for {date_str}: {exc}')
+    return False
+
+
 def plan_catchup_dates(
     listed_dates: list[datetime.date],
     existing_dates: list[str] | set[str],
@@ -146,23 +223,9 @@ def plan_catchup_dates(
 
 @contextmanager
 def _acquire_run_lock(reports_dir: str) -> Iterator[bool]:
-    """Acquire a non-blocking exclusive lock to prevent overlapping scheduled runs."""
-    if _fcntl is None:
-        yield True
-        return
-    ns = get_cache_namespace_prefix()
-    lock_path = os.path.join(reports_dir, '.cache', f'report_{ns}run.lock')
-    os.makedirs(os.path.dirname(lock_path), exist_ok=True)
-    with open(lock_path, 'w', encoding='utf-8') as fh:
-        try:
-            _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX | _fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-            return
-        try:
-            yield True
-        finally:
-            _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
+    """Acquire the shared non-blocking exclusive generation lock."""
+    with acquire_file_lock(build_lock_path('generate', reports_dir), blocking=False) as locked:
+        yield locked
 
 
 def _generate_for_date(
@@ -177,6 +240,7 @@ def _generate_for_date(
     date_str = as_of.strftime('%Y-%m-%d')
 
     if skip_existing and os.path.exists(build_report_path(date_str, config.REPORTS_DIR)):
+        _ensure_report_synced(date_str, config.REPORTS_DIR)
         print(f'[SKIP] Report for {date_str} already exists; skipping.')
         return (0, False)
 
@@ -203,6 +267,7 @@ def _generate_for_date(
         return (1, False)
 
     save_html(papers, report, provider, as_of=as_of)
+    _mark_publish_pending(date_str, config.REPORTS_DIR)
     return (0, True)
 
 
@@ -220,13 +285,15 @@ def _run_optional_update_refresh() -> None:
         print(f'[WARN] Saved paper status refresh skipped: {exc}')
 
 
-def _run_optional_publish() -> int:
-    """Publish static site snapshot once after generating one or more new digests."""
+def _run_optional_publish(reports_dir: str | None = None) -> int:
+    """Publish static site snapshot once and clear the pending-publish marker on success."""
+    target_reports = config.REPORTS_DIR if reports_dir is None else reports_dir
     try:
         res = publisher.publish_static_site()
     except (ValueError, RuntimeError, OSError) as exc:
         print(f'[ERR] Static site publish failed: {exc}', file=sys.stderr)
         return 1
+    _clear_publish_pending(target_reports)
     audit = res['privacy']
     size_mb = audit['total_bytes'] / (1024 * 1024)
     print(
@@ -289,7 +356,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--publish',
         action='store_true',
-        help='Publish static site to gh-pages once if at least one new report was generated.',
+        help='Publish static site to gh-pages once if new or previously unpublished reports exist.',
     )
     return parser
 
@@ -314,6 +381,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_backfill < 0:
         print('[ERR] --max-backfill must be >= 0.', file=sys.stderr)
         return 1
+    if args.max_daily_backfill < 0:
+        print('[ERR] --max-daily-backfill must be >= 0.', file=sys.stderr)
+        return 1
 
     generated_any = False
 
@@ -330,6 +400,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(f'[PENDING] {msg}')
                     if args.refresh_updates:
                         _run_optional_update_refresh()
+                    if args.publish and _has_publish_pending(config.REPORTS_DIR):
+                        return _run_optional_publish(config.REPORTS_DIR)
                     return 0
                 print(f'[ERR] {msg}', file=sys.stderr)
                 return 1
@@ -347,11 +419,15 @@ def main(argv: list[str] | None = None) -> int:
                 day for day in all_days if classify_listing_day(day, by_category)[0] == 'listed'
             ]
             existing_dates = list_report_dates(config.REPORTS_DIR)
+            # repair any previously written HTML in pastweek whose SQLite sync had failed
+            for existing_day in confirmed_days:
+                existing_iso = existing_day.isoformat()
+                if existing_iso in existing_dates:
+                    _ensure_report_synced(existing_iso, config.REPORTS_DIR)
+
             today_iso = datetime.date.today().isoformat()
             used_today = _read_daily_backfill_used(today_iso, config.REPORTS_DIR)
-            remaining_budget = (
-                -1 if args.max_daily_backfill < 0 else max(0, args.max_daily_backfill - used_today)
-            )
+            remaining_budget = max(0, args.max_daily_backfill - used_today)
             latest_days, backfill_days = plan_catchup_dates(
                 confirmed_days,
                 existing_dates,
@@ -359,8 +435,9 @@ def main(argv: list[str] | None = None) -> int:
                 remaining_daily_budget=remaining_budget,
             )
 
+            first_error_rc = 0
             if not latest_days and not backfill_days:
-                if args.max_daily_backfill >= 0 and used_today >= args.max_daily_backfill:
+                if used_today >= args.max_daily_backfill and args.max_daily_backfill > 0:
                     print(
                         f'[SKIP] Latest listing already exists; daily backfill cap '
                         f'({used_today}/{args.max_daily_backfill}) reached.'
@@ -377,46 +454,67 @@ def main(argv: list[str] | None = None) -> int:
                         allow_api_fallback=False,
                     )
                     if rc != 0:
-                        return rc
+                        first_error_rc = rc
+                        break
                     if did_gen:
                         generated_any = True
 
-                for day in backfill_days:
-                    print(f'[CATCH-UP] Backfilling missed announcement date {day.isoformat()}...')
-                    rc, did_gen = _generate_for_date(
-                        _date_to_noon_et(day),
-                        skip_existing=True,
-                        allow_not_ready=args.allow_not_ready,
-                        skip_empty=args.skip_empty,
-                        allow_api_fallback=False,
-                    )
-                    if rc != 0:
-                        return rc
-                    if did_gen:
-                        generated_any = True
-                        _record_daily_backfill(today_iso, day.isoformat(), config.REPORTS_DIR)
+                if first_error_rc == 0:
+                    for day in backfill_days:
+                        print(
+                            f'[CATCH-UP] Backfilling missed announcement date {day.isoformat()}...'
+                        )
+                        rc, did_gen = _generate_for_date(
+                            _date_to_noon_et(day),
+                            skip_existing=True,
+                            allow_not_ready=args.allow_not_ready,
+                            skip_empty=args.skip_empty,
+                            allow_api_fallback=False,
+                        )
+                        if rc != 0:
+                            first_error_rc = rc
+                            break
+                        if did_gen:
+                            generated_any = True
+                            _record_daily_backfill(today_iso, day.isoformat(), config.REPORTS_DIR)
 
             if args.refresh_updates:
                 _run_optional_update_refresh()
-            if args.publish and generated_any:
-                return _run_optional_publish()
-            return 0
 
-    as_of = _parse_as_of(args.date) or resolve_announcement_as_of()
-    rc, generated_any = _generate_for_date(
-        as_of,
-        skip_existing=args.skip_existing,
-        allow_not_ready=args.allow_not_ready,
-        skip_empty=args.skip_empty,
-        allow_api_fallback=args.allow_api_fallback,
-    )
-    if rc != 0:
-        return rc
-    if args.refresh_updates:
-        _run_optional_update_refresh()
-    if args.publish and generated_any:
-        return _run_optional_publish()
-    return 0
+            # publish any newly generated or previously unpublished reports even on partial failure
+            pub_rc = 0
+            if args.publish and (generated_any or _has_publish_pending(config.REPORTS_DIR)):
+                pub_rc = _run_optional_publish(config.REPORTS_DIR)
+
+            if first_error_rc != 0:
+                return first_error_rc
+            return pub_rc
+
+    with _acquire_run_lock(config.REPORTS_DIR) as locked:
+        if not locked:
+            print(
+                '[ERR] Another digest generation is already in progress; retry once it finishes.',
+                file=sys.stderr,
+            )
+            return 1
+
+        as_of = _parse_as_of(args.date) or resolve_announcement_as_of()
+        rc, generated_any = _generate_for_date(
+            as_of,
+            skip_existing=args.skip_existing,
+            allow_not_ready=args.allow_not_ready,
+            skip_empty=args.skip_empty,
+            allow_api_fallback=args.allow_api_fallback,
+        )
+        if rc != 0:
+            if args.publish and _has_publish_pending(config.REPORTS_DIR):
+                _run_optional_publish(config.REPORTS_DIR)
+            return rc
+        if args.refresh_updates:
+            _run_optional_update_refresh()
+        if args.publish and (generated_any or _has_publish_pending(config.REPORTS_DIR)):
+            return _run_optional_publish(config.REPORTS_DIR)
+        return 0
 
 
 if __name__ == '__main__':

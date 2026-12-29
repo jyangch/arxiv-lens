@@ -11,6 +11,11 @@ import sqlite3
 import tempfile
 from typing import TypeVar
 
+try:
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    _fcntl = None
+
 from core import config
 
 _ItemT = TypeVar('_ItemT')
@@ -267,3 +272,39 @@ def compute_cutoff_date(conn: sqlite3.Connection, days: int) -> str:
     anchor_str = row['max_date'] if row and row['max_date'] else ''
     anchor = parse_iso_date(anchor_str) or datetime.date.today()
     return (anchor - datetime.timedelta(days=days)).isoformat()
+
+
+def build_lock_path(lock_name: str, reports_dir: str | None = None) -> str:
+    """Return a namespaced inter-process lock file path under ``<reports_dir>/.cache``."""
+    target_dir = config.REPORTS_DIR if reports_dir is None else reports_dir
+    ns = get_cache_namespace_prefix()
+    return os.path.join(target_dir, '.cache', f'{lock_name}_{ns}run.lock')
+
+
+@contextlib.contextmanager
+def acquire_file_lock(lock_path: str, *, blocking: bool = False) -> Iterator[bool]:
+    """Acquire an exclusive advisory POSIX file lock on ``lock_path``.
+
+    Args:
+        lock_path: Path to the lock file (parent directories are created).
+        blocking: When True, wait until the lock is free; when False, yield
+            ``False`` immediately if another process holds the lock.
+
+    Yields:
+        ``True`` if the lock was acquired, ``False`` if non-blocking lock failed.
+    """
+    if _fcntl is None:
+        yield True
+        return
+    os.makedirs(os.path.dirname(os.path.abspath(lock_path)), exist_ok=True)
+    with open(lock_path, 'a+', encoding='utf-8') as lock_file:
+        flags = _fcntl.LOCK_EX if blocking else (_fcntl.LOCK_EX | _fcntl.LOCK_NB)
+        try:
+            _fcntl.flock(lock_file.fileno(), flags)
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            _fcntl.flock(lock_file.fileno(), _fcntl.LOCK_UN)

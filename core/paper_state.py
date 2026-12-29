@@ -207,17 +207,40 @@ def load_starred_meta_map(
         pids = list(snaps_by_pid)
         try:
             with closing(sqlite3.connect(resolved_db, timeout=5.0)) as conn:
+                has_updates_table = (
+                    conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='paper_updates'"
+                    ).fetchone()
+                    is not None
+                )
                 for batch in iter_chunks(pids, 500):
                     placeholders = ','.join('?' for _ in batch)
-                    rows = conn.execute(
-                        f'SELECT p.pid, p.topic_slugs_json, p.objects_json, '
-                        f'p.pub_status, p.status_label, '
-                        f'c.bibcode, c.citation_count, c.source '
-                        f'FROM papers p LEFT JOIN citations c '
-                        f'ON c.pid = p.pid AND c.found = 1 '
-                        f'WHERE p.pid IN ({placeholders})',
-                        list(batch),
-                    ).fetchall()
+                    if has_updates_table:
+                        rows = conn.execute(
+                            f'SELECT p.pid, p.topic_slugs_json, p.objects_json, '
+                            f'p.pub_status, p.status_label, '
+                            f'c.bibcode, c.citation_count, c.source, '
+                            f'u.latest_arxiv_id, u.latest_version, u.pub_status, '
+                            f'u.status_label, u.is_withdrawn, u.journal_ref, u.doi '
+                            f'FROM papers p '
+                            f'LEFT JOIN citations c ON c.pid = p.pid AND c.found = 1 '
+                            f'LEFT JOIN paper_updates u ON u.pid = p.pid '
+                            f'WHERE p.pid IN ({placeholders})',
+                            list(batch),
+                        ).fetchall()
+                    else:
+                        rows = [
+                            (*row, '', None, '', '', 0, '', '')
+                            for row in conn.execute(
+                                f'SELECT p.pid, p.topic_slugs_json, p.objects_json, '
+                                f'p.pub_status, p.status_label, '
+                                f'c.bibcode, c.citation_count, c.source '
+                                f'FROM papers p LEFT JOIN citations c '
+                                f'ON c.pid = p.pid AND c.found = 1 '
+                                f'WHERE p.pid IN ({placeholders})',
+                                list(batch),
+                            ).fetchall()
+                        ]
                     for (
                         pid,
                         raw_slugs,
@@ -227,14 +250,35 @@ def load_starred_meta_map(
                         bibcode,
                         cite_count,
                         cite_source,
+                        upd_arxiv_id,
+                        upd_version,
+                        upd_status,
+                        upd_label,
+                        upd_withdrawn,
+                        upd_jref,
+                        upd_doi,
                     ) in rows:
                         clean_pid = str(pid)
                         eff_source = str(cite_source or default_source) if citations_enabled else ''
-                        meta_map[clean_pid] = {
+                        base_status = str(pub_status or 'submitted')
+                        base_label = normalize_status_label(str(status_label or ''))
+                        eff_status = base_status
+                        eff_label = base_label
+                        if upd_withdrawn:
+                            eff_status = 'withdrawn'
+                            eff_label = 'Withdrawn'
+                        elif upd_label and (
+                            upd_status in ('published', 'accepted')
+                            or (not base_label or base_label == 'Submitted')
+                        ):
+                            eff_status = str(upd_status or base_status)
+                            eff_label = normalize_status_label(str(upd_label))
+
+                        entry_meta: dict = {
                             'topics': parse_json_list(raw_slugs),
                             'objects': parse_json_list(raw_objs) if objects_enabled else [],
-                            'status': str(pub_status or 'submitted'),
-                            'status_label': normalize_status_label(str(status_label or '')),
+                            'status': eff_status,
+                            'status_label': eff_label,
                             'scix_url': (
                                 build_citation_url(clean_pid, str(bibcode or ''), eff_source)
                                 if citations_enabled
@@ -243,6 +287,63 @@ def load_starred_meta_map(
                             'citation_count': int(cite_count or 0) if citations_enabled else 0,
                             'cite_source': eff_source,
                         }
+                        if upd_version is not None:
+                            entry_meta['latest_version'] = int(upd_version)
+                            entry_meta['latest_arxiv_id'] = str(upd_arxiv_id or '')
+                            entry_meta['is_withdrawn'] = bool(upd_withdrawn)
+                            if upd_jref:
+                                entry_meta['journal_ref'] = str(upd_jref)
+                            if upd_doi:
+                                entry_meta['doi'] = str(upd_doi)
+                        meta_map[clean_pid] = entry_meta
+                # Also surface paper_updates for starred PIDs not yet present in papers table.
+                if has_updates_table:
+                    missing_pids = [pid for pid in pids if pid not in meta_map]
+                    for batch in iter_chunks(missing_pids, 500):
+                        placeholders = ','.join('?' for _ in batch)
+                        u_rows = conn.execute(
+                            f'SELECT pid, latest_arxiv_id, latest_version, pub_status, '
+                            f'status_label, is_withdrawn, journal_ref, doi '
+                            f'FROM paper_updates WHERE pid IN ({placeholders})',
+                            list(batch),
+                        ).fetchall()
+                        for (
+                            pid,
+                            upd_arxiv_id,
+                            upd_version,
+                            upd_status,
+                            upd_label,
+                            upd_withdrawn,
+                            upd_jref,
+                            upd_doi,
+                        ) in u_rows:
+                            clean_pid = str(pid)
+                            eff_status = (
+                                'withdrawn' if upd_withdrawn else str(upd_status or 'submitted')
+                            )
+                            eff_label = (
+                                'Withdrawn'
+                                if upd_withdrawn
+                                else normalize_status_label(str(upd_label or ''))
+                            )
+                            meta_map[clean_pid] = {
+                                'topics': [],
+                                'objects': [],
+                                'status': eff_status,
+                                'status_label': eff_label,
+                                'scix_url': (
+                                    build_citation_url(clean_pid, '', default_source)
+                                    if citations_enabled
+                                    else ''
+                                ),
+                                'citation_count': 0,
+                                'cite_source': default_source,
+                                'latest_version': int(upd_version or 1),
+                                'latest_arxiv_id': str(upd_arxiv_id or ''),
+                                'is_withdrawn': bool(upd_withdrawn),
+                                'journal_ref': str(upd_jref or ''),
+                                'doi': str(upd_doi or ''),
+                            }
         except (sqlite3.Error, OSError) as exc:
             warnings.warn(
                 f'Failed to load starred metadata from SQLite: {exc}',

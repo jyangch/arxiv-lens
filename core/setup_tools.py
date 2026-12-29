@@ -16,6 +16,7 @@ from core import citations, config, fetcher, io_utils, profiles, providers
 
 _PROJECT_ROOT = config.PROJECT_ROOT
 _DAILY_LAUNCHD_LABEL = 'com.arxiv-lens.daily'
+_LEGACY_DAILY_LAUNCHD_LABELS: tuple[str, ...] = ('com.junyang.arxiv-lens.daily',)
 _WEB_LAUNCHD_LABEL = 'com.arxiv-lens.web'
 _CRON_BEGIN = '# BEGIN arxiv-lens'
 _CRON_END = '# END arxiv-lens'
@@ -27,6 +28,8 @@ _DEFAULT_SCHEDULE_TIMES: tuple[tuple[int, int], ...] = (
     (12, 30),
     (14, 0),
     (16, 0),
+    (20, 30),
+    (22, 30),
 )
 _REQUIRED_PACKAGES: tuple[tuple[str, str], ...] = (
     ('fastapi', 'fastapi'),
@@ -456,9 +459,12 @@ def _build_daily_shell_command(repo_dir: str, python_bin: str, *, auto_publish: 
     """Build the idempotent shell command executed by launchd or cron."""
     q_repo = shlex.quote(os.path.abspath(repo_dir))
     q_py = shlex.quote(python_bin)
-    cmd = f'cd {q_repo} && {q_py} report.py --skip-existing --allow-not-ready --skip-empty'
+    cmd = (
+        f'cd {q_repo} && {q_py} report.py '
+        '--catch-up --skip-existing --allow-not-ready --skip-empty --refresh-updates'
+    )
     if auto_publish:
-        cmd += f' && {q_py} pages.py publish'
+        cmd += ' --publish'
     return cmd
 
 
@@ -689,6 +695,11 @@ def _get_launchd_paths() -> tuple[str, str]:
     )
 
 
+def _get_legacy_daily_launchd_paths() -> list[str]:
+    agents_dir = os.path.join(os.path.expanduser('~'), 'Library', 'LaunchAgents')
+    return [os.path.join(agents_dir, f'{label}.plist') for label in _LEGACY_DAILY_LAUNCHD_LABELS]
+
+
 def _read_user_crontab() -> str:
     try:
         proc = subprocess.run(
@@ -755,7 +766,7 @@ def install_schedule(
         repo_dir: Repository root directory.
         python_bin: Python executable path.
         times: Schedule ``(hour, minute)`` pairs (Mon-Fri local time).
-        auto_publish: Whether to chain ``pages.py publish`` after digest generation.
+        auto_publish: Whether to pass ``--publish`` to ``report.py`` after generating new digests.
         with_web: On macOS, also install a persistent uvicorn LaunchAgent.
         port: Web UI port when ``with_web=True``.
         dry_run: Preview generated config without writing or activating.
@@ -785,6 +796,17 @@ def install_schedule(
         if web_xml:
             artifacts[web_path] = web_xml
         if not dry_run:
+            # Remove any legacy daily agent with an older label to avoid duplicate runs.
+            for legacy_path in _get_legacy_daily_launchd_paths():
+                if os.path.isfile(legacy_path):
+                    with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
+                        subprocess.run(
+                            ['launchctl', 'unload', legacy_path],
+                            capture_output=True,
+                            timeout=_SUBPROCESS_TIMEOUT_SECONDS,
+                            check=False,
+                        )
+                    os.unlink(legacy_path)
             for path, content in artifacts.items():
                 try:
                     if os.path.isfile(path):

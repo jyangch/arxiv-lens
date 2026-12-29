@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from core import config, corpus, discovery, render
+from core import config, corpus, discovery, paper_updates, render
 from core.features import get_feature_index
 from core.io_utils import parse_iso_date
 
@@ -95,6 +95,24 @@ def _build_parser() -> argparse.ArgumentParser:
         'migrate-topics',
         help='Offline-remap stored fragments to the active topic taxonomy and rerender HTML',
     )
+
+    updates_parser = subparsers.add_parser(
+        'refresh-updates',
+        help='Check Starred and Obsidian saved papers for newer arXiv versions or pub status',
+    )
+    updates_parser.add_argument(
+        '--stale-days',
+        type=float,
+        default=7.0,
+        help='Re-query saved papers checked more than this many days ago (default: 7)',
+    )
+    updates_parser.add_argument(
+        '--max-requests',
+        type=int,
+        default=10,
+        help='Maximum Export API batch requests to issue (default: 10)',
+    )
+    updates_parser.add_argument('--all', action='store_true', help='Ignore staleness window')
     return parser
 
 
@@ -226,6 +244,24 @@ def main(argv: list[str] | None = None) -> int:
             f'({migration["fragments_changed"]} changed, {migration["papers_updated"]} papers), '
             f'feature shape={idx["matrix"].shape}, '
             f're-rendered {rerendered_count} daily report HTML files + starred.html'
+        )
+        return 0
+
+    if args.cmd == 'refresh-updates':
+        try:
+            res = paper_updates.refresh_tracked_paper_updates(
+                stale_days=0.0 if args.all else args.stale_days,
+                max_requests=args.max_requests,
+            )
+        except (paper_updates.PaperUpdateError, ValueError) as exc:
+            print(f'Saved paper update refresh failed: {exc}', file=sys.stderr)
+            return 1
+        print(
+            f'Tracked papers: {res["tracked"]} | stale={res["stale"]} | '
+            f'queried={res["queried"]} in {res["requests"]} reqs | '
+            f'updated={res["updated"]}, version_bumped={res["version_bumped"]}, '
+            f'status_changed={res["status_changed"]}, withdrawn={res["withdrawn"]}, '
+            f'remaining={res["remaining"]}' + (' (rate limited)' if res['rate_limited'] else '')
         )
         return 0
 

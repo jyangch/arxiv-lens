@@ -380,7 +380,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             'Comma-separated HH:MM local times '
-            '(default: 09:30,10:30,11:30,12:30,14:00,16:00; tuned for UTC+8).'
+            '(default: 09:30,10:30,11:30,12:30,14:00,16:00,20:30,22:30; tuned for UTC+8).'
         ),
     )
     install_parser.add_argument(

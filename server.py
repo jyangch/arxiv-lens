@@ -41,6 +41,7 @@ from core import (
     nav as nav_mod,
     obsidian,
     paper_state,
+    paper_updates,
     publisher,
     rollups,
     topics,
@@ -130,6 +131,13 @@ class CitationRefreshRequest(BaseModel):
     days: int = Field(default=30, ge=0)
     max_requests: int = Field(default=10, ge=0, le=50)
     provider: str = 'auto'
+
+
+class PaperUpdatesRefreshRequest(BaseModel):
+    """Parameters for owner-initiated saved-paper version/status refresh."""
+
+    stale_days: float = Field(default=7.0, ge=0.0)
+    max_requests: int = Field(default=10, ge=0, le=20)
 
 
 class PaperStatePatch(BaseModel):
@@ -986,6 +994,39 @@ def paper_state_post(patch: PaperStatePatch, request: Request) -> JSONResponse:
     _require_write(request, check_origin=True)
     state = paper_state.apply_changes(patch.set, patch.remove)
     return JSONResponse({'count': len(state)}, headers=_NO_STORE_HEADERS)
+
+
+@app.post('/api/paper-updates/refresh')
+async def paper_updates_refresh_api(request: Request) -> JSONResponse:
+    """Refresh arXiv version and publication status for owner-saved papers."""
+    _require_write(request, check_origin=True)
+    stale_days = 7.0
+    max_requests = 10
+
+    raw_body = (await request.body()).strip()
+    if raw_body:
+        content_type = (request.headers.get('content-type') or '').lower()
+        if 'application/json' not in content_type:
+            raise HTTPException(
+                status_code=415,
+                detail='Content-Type must be application/json when supplying a body.',
+            )
+        try:
+            payload = PaperUpdatesRefreshRequest.model_validate_json(raw_body)
+        except ValidationError as exc:
+            raise HTTPException(status_code=400, detail=f'Invalid request body: {exc}') from exc
+        stale_days = payload.stale_days
+        max_requests = payload.max_requests
+
+    try:
+        res = await asyncio.to_thread(
+            paper_updates.refresh_tracked_paper_updates,
+            stale_days=stale_days,
+            max_requests=max_requests,
+        )
+    except (paper_updates.PaperUpdateError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return JSONResponse(res, headers=_NO_STORE_HEADERS)
 
 
 @app.post('/api/obsidian/save')

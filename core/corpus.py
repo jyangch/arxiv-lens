@@ -88,6 +88,21 @@ CREATE TABLE IF NOT EXISTS citations (
     scix_checked_ts REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_citations_count ON citations(citation_count DESC);
+CREATE TABLE IF NOT EXISTS paper_updates (
+    pid TEXT PRIMARY KEY,
+    latest_arxiv_id TEXT NOT NULL DEFAULT '',
+    latest_version INTEGER NOT NULL DEFAULT 1,
+    comment TEXT NOT NULL DEFAULT '',
+    journal_ref TEXT NOT NULL DEFAULT '',
+    doi TEXT NOT NULL DEFAULT '',
+    pub_status TEXT NOT NULL DEFAULT 'submitted',
+    status_label TEXT NOT NULL DEFAULT '',
+    is_withdrawn INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT '',
+    checked_ts REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_paper_updates_checked ON paper_updates(checked_ts);
 """
 
 
@@ -181,6 +196,24 @@ def _parse_version(disp_id: str) -> int:
     return int(match.group(1)) if match else 1
 
 
+def _resolve_monotonic_version(
+    existing_arxiv_id: str,
+    existing_version: int,
+    incoming_arxiv_id: str,
+    incoming_version: int,
+) -> tuple[str, int]:
+    """Return ``(arxiv_id, version)`` without downgrading a newer stored version."""
+    if existing_version > incoming_version:
+        return (existing_arxiv_id or incoming_arxiv_id, existing_version)
+    if incoming_version > existing_version:
+        return (incoming_arxiv_id or existing_arxiv_id, incoming_version)
+    if existing_arxiv_id and _VERSION_RE.search(existing_arxiv_id):
+        if incoming_arxiv_id and _VERSION_RE.search(incoming_arxiv_id):
+            return (incoming_arxiv_id, incoming_version)
+        return (existing_arxiv_id, existing_version)
+    return (incoming_arxiv_id or existing_arxiv_id, incoming_version)
+
+
 def _upsert_raw_with_conn(
     conn: sqlite3.Connection,
     papers: list[dict],
@@ -213,8 +246,8 @@ def _upsert_raw_with_conn(
         pdf_url = str(paper.get('pdf_url') or '').strip() or f'https://arxiv.org/pdf/{disp_id}'
 
         existing = conn.execute(
-            'SELECT pid, title, summary, comment, journal_ref, doi, '
-            'title_zh, question_zh, question_en, result_zh, result_en, '
+            'SELECT pid, arxiv_id, version, url, pdf_url, title, summary, comment, journal_ref, '
+            'doi, title_zh, question_zh, question_en, result_zh, result_en, '
             'has_report, report_date '
             'FROM papers WHERE pid = ?',
             (pid,),
@@ -247,6 +280,23 @@ def _upsert_raw_with_conn(
         objects_json = json.dumps(objects, ensure_ascii=False)
 
         if existing:
+            eff_disp_id, eff_version = _resolve_monotonic_version(
+                str(existing['arxiv_id'] or ''),
+                int(existing['version'] or 1),
+                disp_id,
+                version,
+            )
+            keep_existing_urls = int(existing['version'] or 1) > version
+            eff_url = (
+                str(existing['url'] or '')
+                if keep_existing_urls and existing['url']
+                else (url or str(existing['url'] or ''))
+            )
+            eff_pdf_url = (
+                str(existing['pdf_url'] or '')
+                if keep_existing_urls and existing['pdf_url']
+                else (pdf_url or str(existing['pdf_url'] or ''))
+            )
             target_date = (
                 existing['report_date']
                 if existing['has_report'] or not listing_date
@@ -272,8 +322,8 @@ def _upsert_raw_with_conn(
                 WHERE pid = ?
                 """,
                 (
-                    disp_id,
-                    version,
+                    eff_disp_id,
+                    eff_version,
                     title,
                     title,
                     authors,
@@ -287,10 +337,10 @@ def _upsert_raw_with_conn(
                     effective_doi,
                     pub_status,
                     status_label,
-                    url,
-                    url,
-                    pdf_url,
-                    pdf_url,
+                    eff_url,
+                    eff_url,
+                    eff_pdf_url,
+                    eff_pdf_url,
                     objects_json,
                     target_date,
                     now_ts,
@@ -344,8 +394,8 @@ def _apply_digest_with_conn(
         if not pid:
             continue
         existing = conn.execute(
-            'SELECT pid, title, summary, authors, comment, journal_ref, doi, '
-            'pub_status, status_label, url '
+            'SELECT pid, arxiv_id, version, title, summary, authors, comment, journal_ref, doi, '
+            'pub_status, status_label, url, report_date, number, has_report '
             'FROM papers WHERE pid = ?',
             (pid,),
         ).fetchone()
@@ -408,11 +458,29 @@ def _apply_digest_with_conn(
         objects_json = json.dumps(objects, ensure_ascii=False)
 
         if existing:
+            eff_disp_id, eff_version = _resolve_monotonic_version(
+                str(existing['arxiv_id'] or ''),
+                int(existing['version'] or 1),
+                disp_id,
+                version,
+            )
+            keep_first_report = bool(
+                existing['has_report']
+                and existing['report_date']
+                and existing['report_date'] < report_date
+            )
+            eff_report_date = str(existing['report_date']) if keep_first_report else report_date
+            eff_number = int(existing['number'] or 0) if keep_first_report else item['number']
+            eff_url = (
+                str(existing['url'] or '')
+                if int(existing['version'] or 1) > version and existing['url']
+                else url
+            )
             conn.execute(
                 """
                 UPDATE papers SET
                     arxiv_id = CASE WHEN ? != '' THEN ? ELSE arxiv_id END,
-                    version = CASE WHEN ? > version THEN ? ELSE version END,
+                    version = ?,
                     title = CASE WHEN title = '' THEN ? ELSE title END,
                     title_zh = ?,
                     authors = CASE WHEN authors = '' THEN ? ELSE authors END,
@@ -441,10 +509,9 @@ def _apply_digest_with_conn(
                 WHERE pid = ?
                 """,
                 (
-                    disp_id,
-                    disp_id,
-                    version,
-                    version,
+                    eff_disp_id,
+                    eff_disp_id,
+                    eff_version,
                     title_en,
                     item['title_zh'],
                     authors,
@@ -465,10 +532,10 @@ def _apply_digest_with_conn(
                     item['is_highlight'],
                     item['highlight_zh'],
                     highlight_en,
-                    url,
-                    url,
-                    report_date,
-                    item['number'],
+                    eff_url,
+                    eff_url,
+                    eff_report_date,
+                    eff_number,
                     now_ts,
                     pid,
                 ),

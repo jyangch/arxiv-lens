@@ -30,7 +30,15 @@ ARXIV_COOLDOWN_SECONDS = 30 * 60  # after a 429, skip the API for 30 minutes
 
 
 class ListingPendingError(RuntimeError):
-    """Raised when arXiv has not yet published the requested listing date."""
+    """Raised when arXiv has not yet published a complete listing for the target date."""
+
+
+class ListingIncompleteError(ListingPendingError):
+    """Raised when a listing page is truncated or only partially updated across categories."""
+
+
+class ListingUnreachableError(ListingPendingError):
+    """Raised when the arXiv ``pastweek`` listing cannot be reached or parsed."""
 
 
 def _to_et(dt: datetime.datetime | None) -> datetime.datetime:
@@ -116,10 +124,22 @@ _SUBJECT_CODE_RE = re.compile(r'\(([a-z\-]+(?:\.[A-Za-z\-]+)?)\)')
 
 # pastweek listing markup: one ``<h3>Mon, 2 Nov 2026 (showing N of N entries )</h3>``
 # per announcement, followed by its new + cross-listed entries (no replacements)
-_LISTING_HEAD_RE = re.compile(r'<h3>\s*\w{3}, (\d{1,2} \w{3} \d{4})')
+_LISTING_HEAD_RE = re.compile(
+    r'<h3>\s*\w{3},\s*(\d{1,2}\s+\w{3}\s+\d{4})([^<]*)</h3>',
+    re.IGNORECASE,
+)
+_LISTING_COUNT_RE = re.compile(
+    r'\(\s*showing\s+(?:first\s+)?(\d+)\s+of\s+(\d+)\s+entr(?:y|ies)\s*\)',
+    re.IGNORECASE,
+)
 _LISTING_ID_RE = re.compile(r'<a href ?="/abs/([^"]+)" title="Abstract"')
 _listing_memo_lock = threading.Lock()
-_listing_memo: dict = {'fetched_at': 0.0, 'listings': None, 'key': ()}
+_listing_memo: dict = {'fetched_at': 0.0, 'by_category': None, 'key': ()}
+
+
+def _announcement_cutoff_date(day: datetime.date) -> datetime.date:
+    """Return the ET submission-cutoff calendar date (14:00 ET) for weekday ``day``."""
+    return day - timedelta(days=3 if day.weekday() == 0 else 1)
 
 
 def get_arxiv_sync_window(
@@ -140,9 +160,10 @@ def get_arxiv_sync_window(
     Fri     Wed 14:00 -> Thu 14:00             Thu 20:00
     ====== =================================== ====================
 
-    The three-day weekend bundle is announced on (and dated) **Tuesday**, so
-    the reach-back belongs on Tuesday, not Monday. On Sat/Sun there is no
-    listing and ``start == end``.
+    When one or more preceding weekdays were deferred by an arXiv holiday, the
+    window start extends back to the cutoff of the most recent non-deferred
+    announcement day so holiday-queued submissions are included. On Sat/Sun
+    there is no listing and ``start == end``.
 
     Args:
         as_of: Reference timestamp; defaults to ``now`` in the Eastern timezone.
@@ -151,21 +172,23 @@ def get_arxiv_sync_window(
         A pair of timezone-aware ET datetimes ``(start, end)``.
     """
     now_et = _to_et(as_of)
-    weekday = now_et.weekday()
-    # (end_offset, length): end is ``end_offset`` days before ``as_of`` at
-    # 14:00 ET; start is ``length`` days before end.
-    if weekday == 0:  # Monday: Sunday-announced listing = Thu -> Fri
-        end_offset, length = 3, 1
-    elif weekday == 1:  # Tuesday: Monday-announced weekend bundle = Fri -> Mon
-        end_offset, length = 1, 3
-    elif weekday in (5, 6):  # weekend: no listing
-        end_offset, length = 1, 0
-    else:  # Wed/Thu/Fri: prior day's 14:00 -> 14:00
-        end_offset, length = 1, 1
+    day = now_et.date()
+    if day.weekday() in (5, 6):
+        end_date = day - timedelta(days=1)
+        empty_time = ARXIV_TZ.localize(
+            datetime.datetime(end_date.year, end_date.month, end_date.day, 14, 0)
+        )
+        return empty_time, empty_time
+
+    end_date = _announcement_cutoff_date(day)
+    prev_day = day - timedelta(days=1)
+    for _ in range(14):
+        if prev_day.weekday() < 5 and _find_holiday_deferral(prev_day) is None:
+            break
+        prev_day -= timedelta(days=1)
+    start_date = _announcement_cutoff_date(prev_day)
 
     # localize each calendar boundary independently so DST transitions stay at 14:00 ET
-    end_date = now_et.date() - timedelta(days=end_offset)
-    start_date = end_date - timedelta(days=length)
     end_time = ARXIV_TZ.localize(
         datetime.datetime(end_date.year, end_date.month, end_date.day, 14, 0)
     )
@@ -260,79 +283,205 @@ def _extract_first_match(regex: re.Pattern, html: str) -> str:
     return _html_unescape(match.group(1)).strip() if match else ''
 
 
-def _parse_listing(html: str) -> dict[datetime.date, list[str]]:
-    """Map each announcement date on a pastweek page to its arXiv ids, in page order."""
-    listings = {}
+def _parse_listing_details(html: str) -> dict[datetime.date, dict]:
+    """Parse each announcement section on a pastweek page with count validation.
+
+    Returns a mapping ``{date: {'ids', 'shown', 'total', 'complete'}}`` where
+    ``complete`` is False whenever arXiv's heading reports pagination or the
+    parsed ID count does not match the declared entry total.
+    """
+    listings: dict[datetime.date, dict] = {}
     heads = list(_LISTING_HEAD_RE.finditer(html))
     for i, head in enumerate(heads):
         stop = heads[i + 1].start() if i + 1 < len(heads) else len(html)
         day = datetime.datetime.strptime(head.group(1), '%d %b %Y').date()
-        listings[day] = list(dict.fromkeys(_LISTING_ID_RE.findall(html[head.end() : stop])))
+        ids = list(dict.fromkeys(_LISTING_ID_RE.findall(html[head.end() : stop])))
+        count_match = _LISTING_COUNT_RE.search(head.group(2) or '')
+        if count_match:
+            shown = int(count_match.group(1))
+            total = int(count_match.group(2))
+            complete = shown == total and len(ids) == total
+        else:
+            shown = None
+            total = None
+            complete = True
+        listings[day] = {
+            'ids': ids,
+            'shown': shown,
+            'total': total,
+            'complete': complete,
+        }
     return listings
 
 
-def fetch_listings() -> dict[datetime.date, list[str]] | None:
-    """Return merged pastweek announcements for active categories, or ``None``.
+def _parse_listing(html: str) -> dict[datetime.date, list[str]]:
+    """Map each announcement date on a pastweek page to its arXiv ids, in page order."""
+    return {day: entry['ids'] for day, entry in _parse_listing_details(html).items()}
 
-    The page is reused in-process for ``ARXIV_LISTING_TTL_SECONDS`` keyed by
-    ``config.ARXIV_CATEGORIES`` so that a fetch followed by
-    ``describe_empty_window`` costs one request.
+
+def fetch_listings_by_category() -> dict[str, dict[datetime.date, dict]] | None:
+    """Return per-category pastweek listing metadata, or ``None`` if unreachable.
+
+    The pages are reused in-process for ``ARXIV_LISTING_TTL_SECONDS`` keyed by
+    ``config.ARXIV_CATEGORIES``. If any configured category fails to fetch or
+    contains no announcement headings, returns ``None`` so callers treat the
+    listing as unreachable rather than merging partial categories.
     """
     categories = config.ARXIV_CATEGORIES
     with _listing_memo_lock:
         if (
-            _listing_memo['listings'] is not None
+            _listing_memo.get('by_category') is not None
             and _listing_memo.get('key') == categories
             and time.time() - _listing_memo['fetched_at'] < ARXIV_LISTING_TTL_SECONDS
         ):
-            return _listing_memo['listings']
+            return _listing_memo['by_category']
 
-    merged: dict[datetime.date, list[str]] = {}
-    seen_per_day: dict[datetime.date, set[str]] = {}
+    by_category: dict[str, dict[datetime.date, dict]] = {}
     for cat in categories:
         listing_url = f'https://arxiv.org/list/{cat}/pastweek?show=2000'
         try:
-            parsed = _parse_listing(_fetch_html(listing_url))
+            parsed = _parse_listing_details(_fetch_html(listing_url))
         except Exception as exc:
             print(f'⚠️  pastweek listing fetch failed ({cat}): {exc}')
             return None
-        for day, ids in parsed.items():
-            day_list = merged.setdefault(day, [])
-            day_seen = seen_per_day.setdefault(day, set())
-            for raw_id in ids:
-                bare = extract_bare_arxiv_id(raw_id) or raw_id
-                if bare not in day_seen:
-                    day_seen.add(bare)
-                    day_list.append(raw_id)
-    if not merged:
-        print('⚠️  pastweek listing had no announcement headings; ignoring it.')
-        return None
+        if not parsed:
+            print(f'⚠️  pastweek listing had no announcement headings ({cat}); ignoring it.')
+            return None
+        by_category[cat] = parsed
+
     with _listing_memo_lock:
-        _listing_memo.update(fetched_at=time.time(), listings=merged, key=categories)
-    return merged
+        _listing_memo.update(fetched_at=time.time(), by_category=by_category, key=categories)
+    return by_category
 
 
-def _classify_listing_state(day: datetime.date, listings: dict | None) -> str:
-    """Classify ``day`` against the pastweek page.
-
-    Returns ``'listed'`` (an announcement dated ``day`` exists), ``'pending'``
-    (newer than the latest announcement, i.e. not out yet), ``'skipped'``
-    (inside the covered range or holiday-deferred right after the latest
-    announcement, so arXiv published nothing dated ``day``) or ``'unknown'``
-    (page unavailable, or ``day`` older than the page covers).
-    """
-    if not listings:
-        return 'unknown'
-    if day in listings:
+def _classify_single_category_day(
+    day: datetime.date,
+    cat_listings: dict[datetime.date, dict] | None,
+) -> str:
+    """Classify ``day`` against one category's pastweek listing."""
+    if not cat_listings:
+        return 'unreachable'
+    if day in cat_listings:
+        entry = cat_listings[day]
+        if isinstance(entry, dict) and not entry.get('complete', True):
+            return 'incomplete'
         return 'listed'
-    latest = max(listings)
+    latest = max(cat_listings)
     if day > latest:
         if _are_all_weekdays_holiday_deferred(latest, day):
             return 'skipped'
         return 'pending'
-    if day > min(listings):
+    if day > min(cat_listings):
         return 'skipped'
-    return 'unknown'
+    return 'older'
+
+
+def classify_listing_day(
+    day: datetime.date,
+    by_category: dict[str, dict[datetime.date, dict]] | None,
+) -> tuple[str, list[str], str]:
+    """Evaluate ``day`` across every configured category before merging IDs.
+
+    Returns:
+        Tuple ``(state, merged_ids, detail)`` where ``state`` is one of
+        ``'listed'``, ``'pending'``, ``'skipped'``, ``'older'``,
+        ``'unreachable'``, or ``'incomplete'``.
+    """
+    if not by_category:
+        return ('unreachable', [], 'pastweek listing could not be fetched')
+
+    states_by_cat: dict[str, str] = {}
+    for cat, cat_listings in by_category.items():
+        states_by_cat[cat] = _classify_single_category_day(day, cat_listings)
+
+    states = set(states_by_cat.values())
+    if 'unreachable' in states:
+        return ('unreachable', [], 'one or more category listings were unreachable')
+    if 'incomplete' in states:
+        bad_cats = []
+        for cat, cat_state in states_by_cat.items():
+            if cat_state == 'incomplete':
+                entry = by_category[cat].get(day, {})
+                bad_cats.append(
+                    f'{cat} (parsed {len(entry.get("ids", []))}, '
+                    f'shown {entry.get("shown")}/{entry.get("total")})'
+                )
+        return (
+            'incomplete',
+            [],
+            'pastweek listing appears truncated or paginated for ' + ', '.join(bad_cats),
+        )
+
+    if 'listed' in states:
+        if 'pending' in states:
+            lagging = [cat for cat, st in states_by_cat.items() if st == 'pending']
+            return (
+                'incomplete',
+                [],
+                f'categories have not all updated to {day} yet (still lagging: {", ".join(lagging)})',
+            )
+        if 'older' in states:
+            return ('older', [], f'{day} predates pastweek coverage for at least one category')
+        # remaining categories are either 'listed' or legitimately 'skipped' (0 entries on day)
+        merged: list[str] = []
+        seen: set[str] = set()
+        for cat_listings in by_category.values():
+            entry = cat_listings.get(day)
+            raw_ids = entry['ids'] if isinstance(entry, dict) else (entry or [])
+            for raw_id in raw_ids:
+                bare = extract_bare_arxiv_id(raw_id) or raw_id
+                if bare not in seen:
+                    seen.add(bare)
+                    merged.append(raw_id)
+        return ('listed', merged, '')
+
+    if 'older' in states:
+        return ('older', [], f'{day} predates pastweek coverage')
+    if 'pending' in states:
+        latest_all = max(max(cat_map) for cat_map in by_category.values() if cat_map)
+        return (
+            'pending',
+            [],
+            f'arXiv has not published the listing dated {day} yet (latest is {latest_all}); '
+            'announcements go out at 20:00 ET, retry later.',
+        )
+    return ('skipped', [], f'arXiv published no listing dated {day}')
+
+
+def fetch_listings() -> dict[datetime.date, list[str]] | None:
+    """Return merged complete pastweek announcements across active categories, or ``None``.
+
+    Only announcement dates confirmed complete across every active category
+    (``state == 'listed'``) are included in the returned mapping.
+    """
+    by_category = fetch_listings_by_category()
+    if not by_category:
+        return None
+    all_days = sorted({day for cat_map in by_category.values() for day in cat_map}, reverse=True)
+    merged: dict[datetime.date, list[str]] = {}
+    for day in all_days:
+        state, ids, _ = classify_listing_day(day, by_category)
+        if state == 'listed':
+            merged[day] = ids
+    return merged or None
+
+
+def _classify_listing_state(day: datetime.date, listings: dict | None) -> str:
+    """Classify ``day`` against either a flat ``{date: ids}`` or per-category listing map."""
+    if not listings:
+        return 'unreachable'
+    first_key = next(iter(listings))
+    if isinstance(first_key, str):
+        state, _, _ = classify_listing_day(day, listings)
+        return state
+    wrapped = {
+        '_merged': {
+            d: (v if isinstance(v, dict) else {'ids': v, 'complete': True})
+            for d, v in listings.items()
+        }
+    }
+    state, _, _ = classify_listing_day(day, wrapped)
+    return state
 
 
 def describe_empty_window(as_of: datetime.datetime | None = None) -> str:
@@ -363,7 +512,7 @@ def describe_empty_window(as_of: datetime.datetime | None = None) -> str:
             f'{holiday_name} ({holiday_day:%Y-%m-%d}) and deferred submissions '
             'to the next announcement.'
         )
-    if _classify_listing_state(day, fetch_listings()) == 'skipped':
+    if _classify_listing_state(day, fetch_listings_by_category()) == 'skipped':
         return (
             f'arXiv published no listing dated {day:%Y-%m-%d}; its submissions were '
             'announced in the next listing instead.'
@@ -613,9 +762,10 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
     only the most recent announcement, so it is a fallback for ``as_of ==
     today`` when the API is 429-ing.
 
-    Only ``announce_type == 'new'`` items are kept (replacements and
-    cross-listings excluded). Each kept item's v1 submission time is recovered
-    from its abs page and compared against the window: a feed that has not yet
+    Only ``announce_type in ('new', 'cross')`` items are kept (replacements and
+    entries missing an explicit announcement type are excluded to match the
+    daily listing scope). Each kept item's v1 submission time is recovered from
+    its abs page and compared against the window: a feed that has not yet
     refreshed to the requested listing filters to ``[]`` rather than returning
     the previous announcement's papers. Items whose submission time cannot be
     scraped are kept (fail-open) so a parsing hiccup never silently drops a
@@ -624,7 +774,7 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
     papers = []
     seen_ids: set[str] = set()
     for cat in config.ARXIV_CATEGORIES:
-        rss_url = f'https://export.arxiv.org/rss/{cat}'
+        rss_url = f'https://rss.arxiv.org/rss/{cat}'
         print(f'⚠️  Falling back to RSS feed: {rss_url}')
         xml_text = _fetch_html(rss_url, timeout=20.0, max_retries=2)
         feed = feedparser.parse(xml_text)
@@ -632,8 +782,8 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
             raise RuntimeError(f'RSS parse failed ({cat}): {feed.bozo_exception}')
 
         for entry in feed.entries:
-            announce_type = (entry.get('arxiv_announce_type') or '').lower()
-            if announce_type and announce_type != 'new':
+            announce_type = (entry.get('arxiv_announce_type') or '').strip().lower()
+            if announce_type not in ('new', 'cross'):
                 continue
 
             link = entry.get('link', '') or entry.get('id', '')
@@ -696,32 +846,41 @@ def _fetch_via_rss(start_t: datetime.datetime, end_t: datetime.datetime) -> list
     return papers
 
 
-def fetch_arxiv_papers(as_of: datetime.datetime | None = None) -> list[dict]:
+def fetch_arxiv_papers(
+    as_of: datetime.datetime | None = None,
+    *,
+    allow_api_fallback: bool = False,
+) -> list[dict]:
     """Fetch active-category arXiv papers announced in the listing dated ``as_of``.
 
-    The pastweek listing page is the source of truth for the last ~5
-    announcements: its ids (new + cross-lists) are fetched from abs pages, so
-    the report matches what arXiv actually announced even when arXiv skips or
-    merges an announcement, or the query API returns a partial window. A date
-    newer than the latest announcement raises (not out yet, retry later); a
-    date arXiv skipped returns ``[]``.
+    The per-category ``pastweek`` listing page is the source of truth for the
+    last ~5 announcements: each configured category is validated for date
+    availability, declared entry count, and pagination completeness before IDs
+    are merged and fetched from abs pages.
 
-    Older dates, or an unreachable listing page, fall back to the submission
-    window below. There the Atom query API is tried first. If arXiv
-    returns HTTP 429 after retries *and* the requested window is the most
-    recent announcement (``end_t`` within ~26h of now), falls back to the RSS
-    feed, which is less rate-limited but only carries the latest announcement.
+    Six listing states govern behavior:
+    - ``'listed'``: complete announcement across all categories; fetch abs pages.
+    - ``'skipped'``: confirmed no announcement on ``day``; return ``[]``.
+    - ``'pending'``: newer than latest listing; raise ``ListingPendingError``.
+    - ``'incomplete'``: truncated page or partial category update; raise
+      ``ListingIncompleteError``.
+    - ``'unreachable'``: listing fetch/parse failed; raise
+      ``ListingUnreachableError`` unless ``allow_api_fallback=True``.
+    - ``'older'``: predates ``pastweek`` coverage; fall back to the
+      holiday-aware submission-window Export API (with RSS fallback on 429).
 
     Args:
         as_of: Reference timestamp; defaults to ``now`` in the Eastern timezone.
+        allow_api_fallback: When True, allow submission-window API fallback even
+            if ``pastweek`` is unreachable (for explicit manual recovery only).
 
     Returns:
         A list of paper dicts keyed by ``title``, ``authors``, ``summary``,
         ``url``, ``pdf_url``, ``categories``, ``comment``, ``journal_ref``,
-        ``doi``. Empty when the window is empty (weekend / no submissions).
+        ``doi``. Empty when the window is empty (weekend / holiday deferral).
 
     Raises:
-        ListingPendingError: If the requested date is newer than the latest announcement.
+        ListingPendingError: If the listing is pending, incomplete, or unreachable.
         RuntimeError: If an active API 429 cooldown blocks a historical fetch or
             required abs pages fail to download.
     """
@@ -744,22 +903,38 @@ def fetch_arxiv_papers(as_of: datetime.datetime | None = None) -> list[dict]:
         except (json.JSONDecodeError, OSError):
             print(f'⚠️  Corrupt listing cache ignored: {listing_cache}')
 
-    listings = fetch_listings()
-    state = _classify_listing_state(day, listings)
-    if state == 'listed' and listings:
-        papers = _fetch_via_listing(day, listings[day]) if listings[day] else []
+    by_category = fetch_listings_by_category()
+    state, listed_ids, detail = classify_listing_day(day, by_category)
+    if state == 'listed':
+        papers = _fetch_via_listing(day, listed_ids) if listed_ids else []
         if papers:
             atomic_write_text(listing_cache, json.dumps(papers, ensure_ascii=False, indent=2))
         print(f'✅ Found {len(papers)} papers in the listing dated {day}.')
         return papers
-    if state == 'pending' and listings:
-        raise ListingPendingError(
-            f'arXiv has not published the listing dated {day} yet (latest is '
-            f'{max(listings)}); announcements go out at 20:00 ET, retry later.'
-        )
     if state == 'skipped':
         print(f'✅ arXiv published no listing dated {day}; nothing to fetch.')
         return []
+    if state == 'pending':
+        raise ListingPendingError(detail)
+    if state == 'incomplete':
+        raise ListingIncompleteError(
+            f'arXiv listing for {day} is incomplete ({detail}); retry later.'
+        )
+    if state == 'unreachable':
+        if not allow_api_fallback:
+            raise ListingUnreachableError(
+                f'arXiv pastweek listing is unreachable ({detail}); retry later '
+                'or pass --allow-api-fallback for manual submission-window recovery.'
+            )
+        print(
+            f'⚠️  pastweek unreachable ({detail}); using manual submission-window API fallback '
+            '(may differ from the official announcement listing).'
+        )
+    elif state == 'older':
+        print(
+            f'ℹ️  {day} predates arXiv pastweek coverage; using submission-window API '
+            '(historical API results may differ slightly from the original announcement listing).'
+        )
 
     cached = _load_cache(start_t, end_t)
     if cached is not None:

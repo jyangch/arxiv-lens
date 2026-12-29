@@ -1323,6 +1323,25 @@ strong {{ color: var(--text-bright); font-weight: 600; }}
 .status-published {{ background: var(--status-published-bg); color: var(--status-published-fg); }}
 .status-accepted {{ background: var(--status-accepted-bg); color: var(--status-accepted-fg); }}
 .status-submitted {{ background: var(--status-submitted-bg); color: var(--status-submitted-fg); }}
+.status-withdrawn {{ background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }}
+.version-update-tag {{
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+    background: var(--primary-soft);
+    color: var(--primary) !important;
+    font-family: {FONT_SANS};
+    font-size: 0.69rem;
+    font-weight: 600;
+    line-height: 1.35;
+    text-decoration: none;
+}}
+.version-update-tag:hover {{
+    border-color: var(--primary);
+    text-decoration: none !important;
+}}
 .method-tag {{
     display: inline-block;
     background: var(--surface-alt);
@@ -1406,6 +1425,7 @@ strong {{ color: var(--text-bright); font-weight: 600; }}
                 <option value="accepted">Accepted</option>
                 <option value="published">Published</option>
                 <option value="submitted">Submitted</option>
+                <option value="withdrawn">Withdrawn</option>
             </select>
             <select id="method-filter" aria-label="Filter by method">
                 <option value="all">All methods</option>
@@ -1594,12 +1614,14 @@ function rowCitation(data) {{
 }}
 
 function rowSearchText(data) {{
+    const meta = rowMeta(data);
     const topicLabels = rowTopics(data).map(function(slug) {{
         const spec = TOPIC_BY_SLUG[slug];
         return spec ? spec.short + ' ' + spec.label : slug;
     }});
     return normalizeText([
         data.arxivId,
+        meta && meta.latest_arxiv_id,
         data.titleEn,
         data.titleZh,
         data.authors,
@@ -1612,7 +1634,8 @@ function rowSearchText(data) {{
         data.caveat,
         data.caveatEn,
         data.summary,
-        data.statusLabel,
+        (meta && meta.status_label) || data.statusLabel,
+        meta && meta.journal_ref,
         data.reportDate
     ].concat(topicLabels, rowObjects(data)).join(' '));
 }}
@@ -2069,6 +2092,24 @@ function render() {{
         link.textContent = text(data.arxivId);
         ledger.appendChild(link);
         const statusMeta = rowMeta(data);
+        const digestedVerMatch = String(data.arxivId || '').match(/v(\\d+)$/i);
+        const digestedVer = digestedVerMatch ? parseInt(digestedVerMatch[1], 10) : 1;
+        const latestVer = statusMeta && Number(statusMeta.latest_version || 0);
+        if (latestVer > digestedVer) {{
+            const updLink = document.createElement('a');
+            updLink.className = 'version-update-tag';
+            const rawLatestId = String(statusMeta.latest_arxiv_id || '').trim()
+                || (normalizeBarePid(data.arxivId) + 'v' + latestVer);
+            const safeLatestId = /^(?:\\d{{4}}\\.\\d{{4,5}}|[a-z-]+(?:\\.[a-z-]+)?\\/\\d{{7}})(?:v\\d+)?$/i.test(rawLatestId)
+                ? rawLatestId
+                : (normalizeBarePid(data.arxivId) + 'v' + latestVer);
+            updLink.href = 'https://arxiv.org/abs/' + encodeURIComponent(safeLatestId).replace(/%2F/gi, '/');
+            updLink.target = '_blank';
+            updLink.rel = 'noopener noreferrer';
+            updLink.title = 'Digested v' + digestedVer + '; newer v' + latestVer + ' available on arXiv';
+            updLink.textContent = 'v' + digestedVer + ' \u2192 v' + latestVer;
+            ledger.appendChild(updLink);
+        }}
         const effStatus = (statusMeta && statusMeta.status) || data.status || 'submitted';
         const hasMetaStatus = Boolean(statusMeta && statusMeta.status_label !== undefined);
         const normStatus = hasMetaStatus
@@ -2994,6 +3035,25 @@ h3 a:hover {{ color: var(--primary); text-decoration: underline; }}
 .status-published {{ background: var(--status-published-bg); color: var(--status-published-fg); }}
 .status-accepted {{ background: var(--status-accepted-bg); color: var(--status-accepted-fg); }}
 .status-submitted {{ background: var(--status-submitted-bg); color: var(--status-submitted-fg); }}
+.status-withdrawn {{ background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }}
+.version-update-tag {{
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+    background: var(--primary-soft);
+    color: var(--primary) !important;
+    font-family: {FONT_SANS};
+    font-size: 0.69rem;
+    font-weight: 600;
+    line-height: 1.35;
+    text-decoration: none;
+}}
+.version-update-tag:hover {{
+    border-color: var(--primary);
+    text-decoration: none !important;
+}}
 .method-tag {{
     display: inline-block;
     background: var(--surface-alt);
@@ -3079,6 +3139,7 @@ strong {{ color: var(--text); font-weight: 600; }}
                 <option value="accepted">Accepted</option>
                 <option value="published">Published</option>
                 <option value="submitted">Submitted</option>
+                <option value="withdrawn">Withdrawn</option>
             </select>
             <select id="method-filter" aria-label="Filter by method">
                 <option value="all">All methods</option>

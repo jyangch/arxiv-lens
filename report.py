@@ -17,7 +17,11 @@ from core.fetcher import (
     fetch_listings_by_category,
     resolve_announcement_as_of,
 )
-from core.fragments import load_fragment
+from core.fragments import (
+    extract_fragment_from_report_html,
+    hash_digest_revision,
+    load_fragment,
+)
 from core.io_utils import (
     acquire_file_lock,
     atomic_write_text,
@@ -119,23 +123,45 @@ def _ensure_report_synced(date_str: str, reports_dir: str) -> tuple[bool, bool]:
     return (is_synced, did_repair)
 
 
-def _recover_staged_reports(reports_dir: str) -> tuple[int, bool]:
-    """Replay any staged unsynced/unpublished LLM artifacts into SQLite + live HTML.
+def _read_live_fragment_sha256(date_str: str, reports_dir: str) -> str:
+    """Return the render-invariant digest revision ID for the live report on disk."""
+    loaded = load_fragment(date_str, reports_dir)
+    if loaded is not None:
+        return hash_digest_revision(loaded[0])
+    report_path = build_report_path(date_str, reports_dir)
+    if not os.path.isfile(report_path):
+        return ''
+    try:
+        with open(report_path, encoding='utf-8-sig') as f:
+            extracted, _ = extract_fragment_from_report_html(f.read())
+        return hash_digest_revision(extracted)
+    except (OSError, ValueError):
+        return ''
 
-    Skips staged files whose content already matches a synced live report on
-    disk (clearing them if no publish is pending) so local non-publish runs do
-    not rewrite or re-mark already-synced reports.
 
-    Returns ``(error_rc, recovered_any)`` without calling any LLM.
+def _recover_staged_reports(reports_dir: str) -> tuple[int, bool, set[str]]:
+    """Replay staged unsynced/unpublished LLM artifacts into SQLite + live HTML.
+
+    Enforces CAS revision safety:
+    - Skips staged files already matching a synced live report on disk.
+    - Discards stale staged drafts whose ``base_fragment_sha256`` no longer
+      matches a synced live report (e.g. an older CI cache after a newer remote
+      revision was published).
+    - Replays only when the live report is missing/unsynced or directly matches
+      ``base_fragment_sha256`` (unsynced forced regeneration).
+
+    Returns:
+        Tuple ``(error_rc, recovered_any, failed_dates)`` without calling any LLM.
     """
     staged_dates = list_staged_unsynced_reports(reports_dir)
     if not staged_dates:
-        return (0, False)
+        return (0, False, set())
 
     db_path = resolve_db_path(reports_dir)
     pending_dates = set(publisher.list_publish_pending_dates(reports_dir))
     recovered_any = False
     first_error = 0
+    failed_dates: set[str] = set()
     for date_str in staged_dates:
         payload = load_staged_unsynced_report(date_str, reports_dir)
         if payload is None:
@@ -143,17 +169,29 @@ def _recover_staged_reports(reports_dir: str) -> tuple[int, bool]:
         parsed = parse_iso_date(date_str)
         if parsed is None:
             continue
+        staged_hash = str(
+            payload.get('fragment_sha256') or hash_digest_revision(payload['body_content'])
+        )
+        base_hash = str(payload.get('base_fragment_sha256') or '')
         if os.path.exists(build_report_path(date_str, reports_dir)):
             live_synced, _ = corpus.verify_report_sync(date_str, reports_dir, db_path, repair=False)
             if live_synced:
-                live_loaded = load_fragment(date_str, reports_dir)
-                staged_hash = corpus._hash_fragment_text(payload['body_content'])
-                live_hash = (
-                    corpus._hash_fragment_text(live_loaded[0]) if live_loaded is not None else ''
-                )
+                live_hash = _read_live_fragment_sha256(date_str, reports_dir)
                 if live_hash == staged_hash:
                     if date_str not in pending_dates:
-                        clear_staged_unsynced_report(date_str, reports_dir)
+                        clear_staged_unsynced_report(
+                            date_str, reports_dir, expected_sha256=staged_hash
+                        )
+                    continue
+                if live_hash and base_hash != live_hash:
+                    # live report moved past this staged draft's base revision; never clobber newer draft
+                    clear_staged_unsynced_report(date_str, reports_dir, expected_sha256=staged_hash)
+                    if date_str in pending_dates:
+                        publisher.clear_publish_pending(reports_dir, dates=[date_str])
+                    print(
+                        f'[SKIP] Discarding stale staged report for {date_str}; '
+                        'live report already holds a newer revision.'
+                    )
                     continue
         as_of = _date_to_noon_et(parsed)
         try:
@@ -167,6 +205,7 @@ def _recover_staged_reports(reports_dir: str) -> tuple[int, bool]:
             sync_ok, _ = _ensure_report_synced(date_str, reports_dir)
             if not sync_ok:
                 first_error = 1
+                failed_dates.add(date_str)
                 continue
             _mark_publish_pending(date_str, reports_dir)
             recovered_any = True
@@ -174,7 +213,8 @@ def _recover_staged_reports(reports_dir: str) -> tuple[int, bool]:
         except RuntimeError as exc:
             print(f'[ERR] Staged report recovery failed for {date_str}: {exc}', file=sys.stderr)
             first_error = 1
-    return (first_error, recovered_any)
+            failed_dates.add(date_str)
+    return (first_error, recovered_any, failed_dates)
 
 
 def plan_catchup_dates(
@@ -411,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
                 print('[SKIP] Another digest generation is already in progress.')
                 return 0
 
-            rec_rc, rec_any = _recover_staged_reports(config.REPORTS_DIR)
+            rec_rc, rec_any, failed_staged_dates = _recover_staged_reports(config.REPORTS_DIR)
             if rec_any:
                 generated_any = True
 
@@ -453,9 +493,11 @@ def main(argv: list[str] | None = None) -> int:
             today_iso = datetime.date.today().isoformat()
             used_today = _read_daily_backfill_used(today_iso, config.REPORTS_DIR)
             remaining_budget = max(0, args.max_daily_backfill - used_today)
+            # exclude dates that already have a valid staged draft awaiting SQLite recovery
+            planned_existing = set(existing_dates) | failed_staged_dates
             latest_days, backfill_days = plan_catchup_dates(
                 confirmed_days,
-                existing_dates,
+                planned_existing,
                 max_backfill=args.max_backfill,
                 remaining_daily_budget=remaining_budget,
             )

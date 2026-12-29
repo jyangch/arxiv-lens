@@ -794,8 +794,10 @@ def publish_static_site(
 
     publish_lock = build_lock_path('publish', target_reports)
     with _PUBLISH_LOCK, acquire_file_lock(publish_lock, blocking=True):
-        # unified pre-publish SQLite sync gate across CLI, Web, and CI retry entrypoints
-        unsynced_dates = corpus.verify_all_reports_synced(target_reports, resolved_db, repair=True)
+        # unified pre-publish SQLite sync gate (strictly read-only on dry_run)
+        unsynced_dates = corpus.verify_all_reports_synced(
+            target_reports, resolved_db, repair=not dry_run
+        )
         if unsynced_dates:
             raise RuntimeError(
                 'refusing to publish static site: SQLite sync incomplete for '
@@ -877,11 +879,15 @@ def publish_static_site(
                 baseline_budgets=baseline.get('budgets_by_category') if baseline else None,
             )
             audit = validate_static_bundle(stage_dir)
-            exported_dates = {
-                m.group(1)
-                for fname in os.listdir(stage_dir)
-                if (m := get_report_filename_re().fullmatch(fname))
-            }
+            exported_frag_hashes: dict[str, str] = {}
+            name_re = get_report_filename_re()
+            for fname in os.listdir(stage_dir):
+                m = name_re.fullmatch(fname)
+                if m:
+                    exported_frag_hashes[m.group(1)] = _read_report_html_fragment_sha256(
+                        os.path.join(stage_dir, fname)
+                    )
+            exported_dates = set(exported_frag_hashes)
             commit_sha: str | None = None
             if not dry_run:
                 author_name, author_email = _resolve_commit_author(repo_dir=repo_dir)
@@ -893,15 +899,7 @@ def publish_static_site(
                     author_email=author_email,
                     expected_remote_sha=expected_remote_sha,
                 )
-                # clear only pending dates that were snapshotted before build and exported
-                published_pending = sorted(pending_before & exported_dates)
-                if published_pending:
-                    clear_publish_pending(target_reports, dates=published_pending)
-                from core.render import clear_staged_unsynced_report
-
-                for exported_date in exported_dates:
-                    clear_staged_unsynced_report(exported_date, target_reports)
-                # always persist updated baseline SHA, PID set, and budgets after push
+                # persist updated baseline FIRST so cleanup errors never leave a stale local SHA
                 _write_restore_baseline(
                     target_reports,
                     branch=target_branch,
@@ -910,6 +908,18 @@ def publish_static_site(
                     pids=sorted(exported_pids),
                     budgets_by_category=merged_budgets,
                 )
+                # clear only pending dates that were snapshotted before build and exported
+                published_pending = sorted(pending_before & exported_dates)
+                if published_pending:
+                    clear_publish_pending(target_reports, dates=published_pending)
+                from core.render import clear_staged_unsynced_report
+
+                for exported_date, exported_sha in exported_frag_hashes.items():
+                    clear_staged_unsynced_report(
+                        exported_date,
+                        target_reports,
+                        expected_sha256=exported_sha,
+                    )
 
     return {
         **summary,
@@ -1064,6 +1074,48 @@ def _restore_citations_from_search_index(index_path: str, db_path: str) -> int:
     return total
 
 
+def _read_report_html_fragment_sha256(html_path: str) -> str:
+    """Return the render-invariant digest revision ID embedded in a report HTML file."""
+    try:
+        with open(html_path, encoding='utf-8-sig') as f:
+            frag_html, _ = fragments.extract_fragment_from_report_html(f.read())
+        return fragments.hash_digest_revision(frag_html)
+    except (OSError, ValueError):
+        return ''
+
+
+def _reconcile_cached_pending_and_staged(
+    target_reports: str,
+    restored_hashes: dict[str, str],
+) -> None:
+    """Retire cached pending/staged items already live or superseded on ``gh-pages``.
+
+    Keeps a staged draft intact only when it was derived from the exact remote
+    revision (``base_fragment_sha256 == remote_sha``) with newer content.
+    """
+    if not restored_hashes:
+        return
+    from core.render import clear_staged_unsynced_report, load_staged_unsynced_report
+
+    pending_set = set(list_publish_pending_dates(target_reports))
+    retire_pending: list[str] = []
+    for date_str, remote_sha in restored_hashes.items():
+        staged = load_staged_unsynced_report(date_str, target_reports)
+        if staged is None:
+            if date_str in pending_set:
+                retire_pending.append(date_str)
+            continue
+        staged_sha = str(staged.get('fragment_sha256') or '')
+        base_sha = str(staged.get('base_fragment_sha256') or '')
+        # already published OR remote moved past the staged draft's base revision
+        if staged_sha == remote_sha or (remote_sha and base_sha != remote_sha):
+            clear_staged_unsynced_report(date_str, target_reports, expected_sha256=staged_sha)
+            if date_str in pending_set:
+                retire_pending.append(date_str)
+    if retire_pending:
+        clear_publish_pending(target_reports, dates=retire_pending)
+
+
 def restore_reports_from_branch(
     *,
     reports_dir: str | None = None,
@@ -1143,13 +1195,17 @@ def restore_reports_from_branch(
             ]
         )
         restored_sha = _run_git(['-C', clone_dir, 'rev-parse', 'HEAD'])
+        restored_hashes: dict[str, str] = {}
         for fname in sorted(os.listdir(clone_dir)):
-            if not name_re.fullmatch(fname):
+            m = name_re.fullmatch(fname)
+            if not m:
                 continue
             src_path = os.path.join(clone_dir, fname)
             if os.path.islink(src_path) or not os.path.isfile(src_path):
                 raise ValueError(f'refusing to restore non-regular file or symlink: {fname}')
-            shutil.copy2(src_path, os.path.join(target_reports, fname))
+            dest_path = os.path.join(target_reports, fname)
+            shutil.copy2(src_path, dest_path)
+            restored_hashes[m.group(1)] = _read_report_html_fragment_sha256(dest_path)
             restored += 1
 
         boot = (
@@ -1177,6 +1233,7 @@ def restore_reports_from_branch(
                     f'restore integrity check failed: {len(missing_after_restore)} remote paper(s) '
                     f'missing after restore (e.g. {", ".join(missing_after_restore[:5])})'
                 )
+            _reconcile_cached_pending_and_staged(target_reports, restored_hashes)
         all_budgets = _restore_backfill_budget(clone_dir, target_reports)
 
     _write_restore_baseline(

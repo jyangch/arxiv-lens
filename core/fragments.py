@@ -1,6 +1,7 @@
 """Fragment extraction, validation, fallback completion, and HTML parsing."""
 
 from collections.abc import Callable
+import hashlib
 from html import escape as _html_escape, unescape as _html_unescape
 from html.parser import HTMLParser
 import os
@@ -855,6 +856,78 @@ def migrate_fragment_topics(
     if _INDEX_BOX_RE.search(cleaned):
         return _INDEX_BOX_RE.sub(lambda _match: new_index_box, cleaned, count=1)
     return new_index_box + '\n\n' + cleaned
+
+
+_RAW_PAPER_ITEM_DIV_RE = re.compile(
+    r'<div\b[^>]*\bclass\s*=\s*["\'][^"\']*\bpaper-item\b',
+    re.IGNORECASE,
+)
+
+
+def hash_fragment_text(fragment_html: str) -> str:
+    """Return a stable SHA-256 fingerprint for a cleaned report fragment."""
+    cleaned = strip_paper_tags(fragment_html or '').strip()
+    return hashlib.sha256(cleaned.encode('utf-8')).hexdigest()
+
+
+def hash_digest_revision(fragment_html: str) -> str:
+    """Return a render-invariant SHA-256 revision ID from parsed digest cards.
+
+    Unlike raw HTML hashing, this ignores render-time link attributes
+    (``target="_blank"``), tag badges, and wrapper whitespace so raw fragments,
+    standalone reports, and static-site HTML produce identical revision IDs.
+    """
+    parsed = parse_fragment(fragment_html or '')
+    canonical = [
+        (
+            int(num),
+            str(item.get('pid') or ''),
+            str(item.get('title_en') or ''),
+            str(item.get('title_zh') or ''),
+            str(item.get('question_zh') or ''),
+            str(item.get('question_en') or ''),
+            str(item.get('method_zh') or ''),
+            str(item.get('method_en') or ''),
+            str(item.get('result_zh') or ''),
+            str(item.get('result_en') or ''),
+            str(item.get('caveat_zh') or ''),
+            str(item.get('caveat_en') or ''),
+            int(item.get('is_highlight') or 0),
+            str(item.get('highlight_zh') or ''),
+            str(item.get('highlight_en') or ''),
+        )
+        for num, item in sorted(parsed['items'].items())
+    ]
+    if not canonical:
+        return hash_fragment_text(fragment_html)
+    return hashlib.sha256(repr(canonical).encode('utf-8')).hexdigest()
+
+
+def validate_fragment_structure(fragment_html: str) -> tuple[bool, dict]:
+    """Validate card structure, balanced tags, PIDs, and index references.
+
+    Returns ``(is_valid, parsed_dict)`` where ``is_valid`` is False if any
+    ``.paper-item`` block is unclosed, malformed, duplicated by number, missing
+    a valid arXiv PID, or referenced by a dangling index/highlight link.
+    """
+    text = fragment_html or ''
+    raw_markers = len(_RAW_PAPER_ITEM_DIV_RE.findall(text))
+    spans = iter_paper_item_spans(text)
+    parsed = parse_fragment(text)
+    items = parsed['items']
+
+    if 'paper-item' in text and raw_markers == 0:
+        return (False, parsed)
+    if raw_markers != len(spans) or len(items) != len(spans):
+        return (False, parsed)
+    for num, item in items.items():
+        if int(num or 0) <= 0 or not str(item.get('pid') or '').strip():
+            return (False, parsed)
+    if set(parsed['topics_by_num']) - set(items):
+        return (False, parsed)
+    if set(parsed['highlights_by_num']) - set(items):
+        return (False, parsed)
+    return (True, parsed)
 
 
 def validate_listing_cache_payload(

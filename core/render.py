@@ -17,6 +17,7 @@ from core.fragments import (
     extract_bare_arxiv_id,
     extract_fragment_from_report_html,
     finalize_fragment,
+    hash_digest_revision,
     iter_paper_item_spans,
     load_fragment,
     parse_fragment,
@@ -3914,12 +3915,16 @@ def stage_unsynced_report(
     provider: str,
     papers: list[dict],
     reports_dir: str | None = None,
+    *,
+    base_fragment_sha256: str = '',
 ) -> str:
-    """Persist generated LLM output in an isolated staging dir for zero-LLM recovery."""
+    """Persist generated LLM output with CAS revision hashes for zero-LLM recovery."""
     path = build_staged_report_path(date_str, reports_dir)
     payload = {
         'date': date_str,
         'provider': provider,
+        'fragment_sha256': hash_digest_revision(body_content),
+        'base_fragment_sha256': str(base_fragment_sha256 or ''),
         'body_content': body_content,
         'papers': papers,
     }
@@ -3961,14 +3966,36 @@ def load_staged_unsynced_report(date_str: str, reports_dir: str | None = None) -
         or not isinstance(data.get('papers'), list)
     ):
         return None
+    if not isinstance(data.get('fragment_sha256'), str) or not data.get('fragment_sha256'):
+        data['fragment_sha256'] = hash_digest_revision(data['body_content'])
+    if not isinstance(data.get('base_fragment_sha256'), str):
+        data['base_fragment_sha256'] = ''
     return data
 
 
-def clear_staged_unsynced_report(date_str: str, reports_dir: str | None = None) -> None:
-    """Remove the staged artifact for ``date_str`` once synced and published."""
+def clear_staged_unsynced_report(
+    date_str: str,
+    reports_dir: str | None = None,
+    *,
+    expected_sha256: str | None = None,
+) -> bool:
+    """Remove the staged artifact for ``date_str`` once its revision is published.
+
+    When ``expected_sha256`` is supplied, only removes the staged file if its
+    ``fragment_sha256`` matches so publishing an older live revision never
+    deletes a newer unsynced/unpublished staged draft.
+    """
     path = build_staged_report_path(date_str, reports_dir)
+    if not os.path.isfile(path):
+        return False
+    if expected_sha256 is not None:
+        staged = load_staged_unsynced_report(date_str, reports_dir)
+        if staged is not None and staged.get('fragment_sha256') != expected_sha256:
+            return False
     with suppress(FileNotFoundError):
         os.unlink(path)
+        return True
+    return False
 
 
 def save_html(
@@ -4017,6 +4044,29 @@ def save_html(
     has_real_pids = any(extract_bare_arxiv_id(paper.get('url', '')) for paper in papers)
 
     if strict_sync:
+        existing_frag = load_fragment(date_str, target_dir)
+        if existing_frag is not None:
+            base_frag_sha = hash_digest_revision(existing_frag[0])
+        else:
+            existing_report_path = build_report_path(date_str, target_dir)
+            base_frag_sha = ''
+            if os.path.isfile(existing_report_path):
+                try:
+                    with open(existing_report_path, encoding='utf-8-sig') as f:
+                        extracted, _ = extract_fragment_from_report_html(f.read())
+                    base_frag_sha = hash_digest_revision(extracted)
+                except (OSError, ValueError):
+                    base_frag_sha = ''
+
+        # persist staged draft BEFORE syncing/rendering so any failure leaves zero-LLM recovery intact
+        stage_unsynced_report(
+            date_str,
+            body_content,
+            provider,
+            papers,
+            target_dir,
+            base_fragment_sha256=base_frag_sha,
+        )
         if has_real_pids:
             try:
                 from core import corpus
@@ -4024,7 +4074,6 @@ def save_html(
                 custom_db = resolve_db_path(target_dir)
                 corpus.sync_daily_report(date_str, papers, body_content, db_path=custom_db)
             except (sqlite3.Error, OSError) as exc:
-                stage_unsynced_report(date_str, body_content, provider, papers, target_dir)
                 raise RuntimeError(f'SQLite corpus sync failed for {date_str}: {exc}') from exc
 
         html_layout = render_report_html(
@@ -4038,8 +4087,6 @@ def save_html(
         filename = build_report_path(date_str, target_dir)
         atomic_write_text(filename, html_layout, encoding='utf-8-sig')
         write_starred_html(provider, reports_dir=target_dir)
-        # retain staged copy until publish succeeds so stateless CI runners recover after push outages
-        stage_unsynced_report(date_str, body_content, provider, papers, target_dir)
         print(f'[OK] Daily report generated: {filename}')
         return filename
 

@@ -16,10 +16,12 @@ from core.fragments import (
     extract_display_arxiv_id,
     extract_fragment_from_report_html,
     get_fragments_dir,
+    hash_fragment_text,
     load_fragment,
     migrate_fragment_topics,
     parse_fragment,
     save_fragment,
+    validate_fragment_structure,
     validate_listing_cache_payload,
 )
 from core.io_utils import (
@@ -151,6 +153,21 @@ def connect(db_path: str | None = None) -> sqlite3.Connection:
     cite_cols = {row['name'] for row in conn.execute('PRAGMA table_info(citations)').fetchall()}
     if 'scix_checked_ts' not in cite_cols:
         conn.execute('ALTER TABLE citations ADD COLUMN scix_checked_ts REAL NOT NULL DEFAULT 0')
+    return conn
+
+
+def _connect_readonly(db_path: str | None = None) -> sqlite3.Connection | None:
+    """Open an existing SQLite corpus in strict read-only URI mode, or return None.
+
+    Never creates directories, database files, WAL sidecars, or schema tables.
+    """
+    resolved = db_path or get_default_db_path()
+    if not os.path.isfile(resolved):
+        return None
+    abs_path = os.path.abspath(resolved)
+    uri_path = abs_path.replace('%', '%25').replace('?', '%3F').replace('#', '%23')
+    conn = sqlite3.connect(f'file:{uri_path}?mode=ro', uri=True, timeout=30.0)
+    conn.row_factory = sqlite3.Row
     return conn
 
 
@@ -685,7 +702,7 @@ def upsert_raw_papers(
 
 
 def _hash_fragment_text(fragment_html: str) -> str:
-    return hashlib.sha256((fragment_html or '').encode('utf-8')).hexdigest()
+    return hash_fragment_text(fragment_html)
 
 
 def _hash_raw_papers(papers: list[dict] | None) -> str:
@@ -811,30 +828,37 @@ def sync_daily_report(
         conn.commit()
 
 
-def _load_validated_listing_cache(report_date: str, reports_dir: str) -> list[dict] | None:
+def _load_validated_listing_cache(
+    report_date: str, reports_dir: str
+) -> tuple[list[dict] | None, bool]:
+    """Return ``(validated_papers, is_authoritative_schema_v2)`` for ``report_date``."""
     parsed = parse_iso_date(report_date)
     if parsed is None:
-        return None
+        return (None, False)
     ns = get_cache_namespace_prefix()
     cache_path = os.path.join(reports_dir, '.cache', f'arxiv_{ns}listing_{parsed:%Y%m%d}.json')
     if not os.path.isfile(cache_path):
-        return None
+        return (None, False)
     try:
         with open(cache_path, encoding='utf-8') as f:
             raw = json.load(f)
     except (OSError, json.JSONDecodeError):
-        return None
-    return validate_listing_cache_payload(raw, report_date)
+        return (None, False)
+    papers = validate_listing_cache_payload(raw, report_date)
+    return (papers, bool(papers is not None and isinstance(raw, dict)))
 
 
 def _load_disk_report_fragment(report_date: str, reports_dir: str) -> tuple[str | None, bool]:
     """Return ``(fragment_html, is_empty_stub)`` for ``report_date`` on disk.
 
-    Returns ``(None, False)`` when neither fragment nor report HTML exists or
-    when a non-stub HTML file cannot be parsed.
+    Returns ``(None, False)`` when neither fragment nor report HTML exists,
+    when a saved fragment file is empty/truncated, or when report HTML is
+    malformed or truncated.
     """
     loaded = load_fragment(report_date, reports_dir)
     if loaded is not None:
+        if not loaded[0].strip():
+            return (None, False)
         return (loaded[0], False)
     report_path = build_report_path(report_date, reports_dir)
     if not os.path.isfile(report_path):
@@ -844,13 +868,42 @@ def _load_disk_report_fragment(report_date: str, reports_dir: str) -> tuple[str 
             full_html = f.read()
     except OSError:
         return (None, False)
+    if not full_html.strip():
+        return (None, False)
     try:
         frag_html, _ = extract_fragment_from_report_html(full_html)
         return (frag_html, False)
     except ValueError:
-        if 'paper-item' not in full_html:
-            return ('', True)
-        return (None, False)
+        lower = full_html.lower()
+        if 'paper-item' in lower:
+            return (None, False)
+        if ('<html' in lower or '<body' in lower) and '</html>' not in lower:
+            return (None, False)
+        return ('', True)
+
+
+def _has_reported_rows_readonly(report_date: str, db_path: str | None) -> bool:
+    """Return True if an existing corpus already records reported rows for ``report_date``."""
+    conn = _connect_readonly(db_path)
+    if conn is None:
+        return False
+    try:
+        with closing(conn):
+            tables = {
+                row['name']
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if 'papers' not in tables:
+                return False
+            row = conn.execute(
+                'SELECT 1 FROM papers WHERE report_date = ? AND has_report = 1 LIMIT 1',
+                (report_date,),
+            ).fetchone()
+            return row is not None
+    except sqlite3.Error:
+        return True
 
 
 def verify_report_sync(
@@ -862,16 +915,18 @@ def verify_report_sync(
 ) -> tuple[bool, bool]:
     """Verify (and optionally repair) full SQLite sync integrity for ``report_date``.
 
-    Checks content fingerprint (``report_sync.fragment_sha256``, ``pids_json``,
-    and ``raw_sha256``), forward card membership/numbers/first-report date
-    bounds, and reverse extra rows pointing to ``report_date``.
+    Validates fragment structure (balanced ``.paper-item`` blocks, valid PIDs,
+    no dangling index/highlight links, and cache completeness) before touching
+    SQLite. When ``repair=False``, opens the database in strict read-only URI
+    mode with zero disk writes. When ``repair=True``, verifies repaired rows
+    inside the transaction before committing.
 
     Args:
         report_date: Report date formatted as ``YYYY-MM-DD``.
         reports_dir: Reports directory (defaults to ``config.REPORTS_DIR``).
         db_path: Optional SQLite corpus path override.
         repair: When True, attempt atomic repair from disk fragment and
-            validated listing cache before re-verifying.
+            validated listing cache before re-verifying and committing.
 
     Returns:
         Tuple ``(is_synced, did_repair)``.
@@ -879,27 +934,62 @@ def verify_report_sync(
     target_reports = config.REPORTS_DIR if reports_dir is None else reports_dir
     frag_html, is_empty_stub = _load_disk_report_fragment(report_date, target_reports)
     if is_empty_stub:
+        if _has_reported_rows_readonly(report_date, db_path):
+            return (False, False)
         return (True, False)
     if frag_html is None:
         return (False, False)
 
-    ordered_pairs, nums_by_pid = _extract_ordered_card_pairs(frag_html)
+    is_struct_valid, parsed = validate_fragment_structure(frag_html)
+    if not is_struct_valid:
+        return (False, False)
+
+    ordered_pairs: list[list[object]] = []
+    nums_by_pid: dict[str, set[int]] = {}
+    for item in parsed['items'].values():
+        pid = str(item.get('pid') or '').strip()
+        num = int(item.get('number') or 0)
+        if pid not in nums_by_pid:
+            ordered_pairs.append([pid, num])
+            nums_by_pid[pid] = {num}
+        else:
+            nums_by_pid[pid].add(num)
+
     if not ordered_pairs:
-        if 'paper-item' in frag_html:
+        if not frag_html.strip() or _has_reported_rows_readonly(report_date, db_path):
             return (False, False)
         return (True, False)
 
     expected_pids = {str(pair[0]) for pair in ordered_pairs}
     disk_frag_sha = _hash_fragment_text(frag_html)
     expected_pids_json = json.dumps(ordered_pairs, ensure_ascii=False, separators=(',', ':'))
-    raw_cached = _load_validated_listing_cache(report_date, target_reports)
+    raw_cached, is_schema_v2_cache = _load_validated_listing_cache(report_date, target_reports)
+    if raw_cached and is_schema_v2_cache:
+        cached_pids = {extract_bare_arxiv_id(str(item.get('url') or '')) for item in raw_cached} - {
+            ''
+        }
+        if cached_pids and not (cached_pids <= expected_pids):
+            return (False, False)
     disk_raw_sha = _hash_raw_papers(raw_cached)
 
     def _check_conn(conn: sqlite3.Connection) -> tuple[bool, bool]:
-        sync_row = conn.execute(
-            'SELECT fragment_sha256, pids_json, raw_sha256 FROM report_sync WHERE report_date = ?',
-            (report_date,),
-        ).fetchone()
+        tables = {
+            row['name']
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        if 'papers' not in tables:
+            return (False, False)
+
+        has_sync_table = 'report_sync' in tables
+        sync_row = (
+            conn.execute(
+                'SELECT fragment_sha256, pids_json, raw_sha256 '
+                'FROM report_sync WHERE report_date = ?',
+                (report_date,),
+            ).fetchone()
+            if has_sync_table
+            else None
+        )
         has_sync_row = sync_row is not None
         if sync_row is not None:
             if (
@@ -910,12 +1000,21 @@ def verify_report_sync(
             if disk_raw_sha and str(sync_row['raw_sha256'] or '') != disk_raw_sha:
                 return (False, True)
 
+        paper_cols = {row['name'] for row in conn.execute('PRAGMA table_info(papers)').fetchall()}
+        opt_cols = [
+            col
+            for col in ('question_zh', 'question_en', 'result_zh', 'result_en')
+            if col in paper_cols
+        ]
+        select_cols = ', '.join(
+            ['pid', 'version', 'has_report', 'report_date', 'number', 'summary', *opt_cols]
+        )
+
         found: dict[str, dict] = {}
         for batch in iter_chunks(list(expected_pids), 500):
             placeholders = ','.join('?' for _ in batch)
             rows = conn.execute(
-                f'SELECT pid, version, has_report, report_date, number, summary '
-                f'FROM papers WHERE pid IN ({placeholders})',
+                f'SELECT {select_cols} FROM papers WHERE pid IN ({placeholders})',
                 list(batch),
             ).fetchall()
             for row in rows:
@@ -928,8 +1027,16 @@ def verify_report_sync(
             row_date = str(row.get('report_date') or '')
             if not row_date or row_date > report_date:
                 return (False, has_sync_row)
-            if row_date == report_date and int(row.get('number') or 0) not in valid_nums:
+            row_num = int(row.get('number') or 0)
+            if row_date == report_date and row_num not in valid_nums:
                 return (False, has_sync_row)
+            if not has_sync_row and row_date == report_date:
+                card_item = parsed['items'].get(row_num)
+                if card_item is not None:
+                    for col in opt_cols:
+                        expected_val = str(card_item.get(col) or '').strip()
+                        if expected_val and str(row.get(col) or '').strip() != expected_val:
+                            return (False, False)
 
         # reverse check: no stale reported rows left attached to report_date
         extra_rows = conn.execute(
@@ -940,8 +1047,8 @@ def verify_report_sync(
             if str(row['pid']) not in expected_pids:
                 return (False, has_sync_row)
 
-        # when no report_sync stamp existed yet (legacy DB), also verify raw summary match
-        if not has_sync_row and raw_cached:
+        # always verify raw summary consistency against validated cache when available
+        if raw_cached:
             for item in raw_cached:
                 url = str(item.get('url') or '').strip()
                 pid = extract_bare_arxiv_id(url)
@@ -951,22 +1058,28 @@ def verify_report_sync(
                     db_ver = int(found[pid].get('version') or 1)
                     db_summary = str(found[pid].get('summary') or '').strip()
                     if cached_ver >= db_ver and db_summary != cached_summary:
-                        return (False, False)
+                        return (False, has_sync_row)
 
         return (True, has_sync_row)
 
     try:
+        if not repair:
+            ro_conn = _connect_readonly(db_path)
+            if ro_conn is None:
+                return (False, False)
+            with closing(ro_conn):
+                synced, _ = _check_conn(ro_conn)
+                return (synced, False)
+
         with closing(connect(db_path)) as conn:
             synced, has_sync_row = _check_conn(conn)
             if synced:
-                if not has_sync_row and repair:
+                if not has_sync_row:
                     _record_report_sync_with_conn(
                         conn, report_date, frag_html, raw_papers=raw_cached
                     )
                     conn.commit()
                 return (True, False)
-            if not repair:
-                return (False, False)
 
             # clear stale reverse-extra rows that belonged to an earlier version of this date
             extra_rows = conn.execute(
@@ -986,9 +1099,13 @@ def verify_report_sync(
                 _upsert_raw_with_conn(conn, raw_cached, report_date)
             _apply_digest_with_conn(conn, report_date, frag_html)
             _record_report_sync_with_conn(conn, report_date, frag_html, raw_papers=raw_cached)
-            conn.commit()
+            # verify repaired state inside the transaction before committing
             ok, _ = _check_conn(conn)
-            return (ok, ok)
+            if not ok:
+                conn.rollback()
+                return (False, False)
+            conn.commit()
+            return (True, True)
     except (sqlite3.Error, OSError, ValueError):
         return (False, False)
 
@@ -1053,6 +1170,7 @@ def bootstrap_corpus(
     fragments_extracted = 0
 
     with closing(connect(db_path)) as conn:
+        raw_by_date: dict[str, list[dict]] = {}
         if os.path.isdir(resolved_cache):
             for path in sorted(glob.glob(os.path.join(resolved_cache, '*.json'))):
                 listing_date = infer_listing_date_from_cache_filename(path, active_only=True)
@@ -1066,6 +1184,7 @@ def bootstrap_corpus(
                 cached_items = validate_listing_cache_payload(data, listing_date)
                 if cached_items:
                     _upsert_raw_with_conn(conn, cached_items, listing_date)
+                    raw_by_date[listing_date] = cached_items
                     cache_files += 1
 
         seen_dates: set[str] = set()
@@ -1092,7 +1211,9 @@ def bootstrap_corpus(
                     save_fragment(date_str, frag_html, provider, target_reports)
                     fragments_extracted += 1
             _apply_digest_with_conn(conn, date_str, frag_html)
-            _record_report_sync_with_conn(conn, date_str, frag_html)
+            _record_report_sync_with_conn(
+                conn, date_str, frag_html, raw_papers=raw_by_date.get(date_str)
+            )
             reports += 1
 
         frag_dir = get_fragments_dir(target_reports)
@@ -1104,7 +1225,12 @@ def bootstrap_corpus(
                 loaded = load_fragment(m_f.group(1), target_reports)
                 if loaded is not None:
                     _apply_digest_with_conn(conn, m_f.group(1), loaded[0])
-                    _record_report_sync_with_conn(conn, m_f.group(1), loaded[0])
+                    _record_report_sync_with_conn(
+                        conn,
+                        m_f.group(1),
+                        loaded[0],
+                        raw_papers=raw_by_date.get(m_f.group(1)),
+                    )
                     reports += 1
 
         conn.commit()

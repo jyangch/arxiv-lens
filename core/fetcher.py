@@ -619,8 +619,48 @@ def _build_listing_cache_path(day: datetime.date) -> str:
     return os.path.join(ARXIV_CACHE_DIR, f'arxiv_{ns}listing_{day:%Y%m%d}.json')
 
 
+def _validate_listing_cache_payload(raw: object, expected_day: datetime.date) -> list[dict] | None:
+    """Validate listing cache payload (schema-2 dict or legacy list of dicts).
+
+    Schema-2 dicts must match ``schema == _LISTING_CACHE_SCHEMA``,
+    ``source == 'pastweek'``, ``date == expected_day.isoformat()``, and carry a
+    confirmed ``ids`` list matching the cached ``papers`` bare-ID set.
+    """
+    if isinstance(raw, list):
+        items = [item for item in raw if isinstance(item, dict)]
+        return items if len(items) == len(raw) else None
+    if not isinstance(raw, dict):
+        return None
+    if (
+        raw.get('schema') != _LISTING_CACHE_SCHEMA
+        or raw.get('source') != 'pastweek'
+        or raw.get('date') != expected_day.isoformat()
+    ):
+        return None
+    raw_ids = raw.get('ids')
+    raw_papers = raw.get('papers')
+    if not isinstance(raw_ids, list) or not isinstance(raw_papers, list):
+        return None
+    papers = [item for item in raw_papers if isinstance(item, dict)]
+    if len(papers) != len(raw_papers):
+        return None
+    expected_ids = {
+        extract_bare_arxiv_id(str(raw_id)) or str(raw_id).strip()
+        for raw_id in raw_ids
+        if str(raw_id).strip()
+    }
+    paper_ids = {
+        extract_bare_arxiv_id(str(item.get('url') or ''))
+        for item in papers
+        if extract_bare_arxiv_id(str(item.get('url') or ''))
+    }
+    if expected_ids != paper_ids:
+        return None
+    return papers
+
+
 def _load_listing_cache(day: datetime.date) -> list[dict] | None:
-    """Read cached listing papers for ``day`` (supports schema-2 dict and legacy list)."""
+    """Read and validate cached listing papers for ``day``."""
     cache_path = _build_listing_cache_path(day)
     if not os.path.exists(cache_path):
         return None
@@ -630,12 +670,11 @@ def _load_listing_cache(day: datetime.date) -> list[dict] | None:
     except (json.JSONDecodeError, OSError):
         print(f'⚠️  Corrupt listing cache ignored: {cache_path}')
         return None
-    if isinstance(raw, list):
-        return [item for item in raw if isinstance(item, dict)]
-    if isinstance(raw, dict) and isinstance(raw.get('papers'), list):
-        return [item for item in raw['papers'] if isinstance(item, dict)]
-    print(f'⚠️  Corrupt listing cache ignored: {cache_path}')
-    return None
+    validated = _validate_listing_cache_payload(raw, day)
+    if validated is None:
+        print(f'⚠️  Corrupt listing cache ignored: {cache_path}')
+        return None
+    return validated
 
 
 def _save_listing_cache(day: datetime.date, listed_ids: list[str], papers: list[dict]) -> None:
@@ -730,12 +769,18 @@ def _mark_cooldown() -> None:
     atomic_write_text(ARXIV_COOLDOWN_PATH, str(until))
 
 
-def _fetch_via_api(start_t: datetime.datetime, end_t: datetime.datetime) -> list[dict]:
-    """Fetch papers via arXiv's Atom query API, filtering by submission time.
+def _fetch_via_api(
+    start_t: datetime.datetime,
+    end_t: datetime.datetime,
+    *,
+    _min_split_window: timedelta = timedelta(hours=1),
+) -> list[dict]:
+    """Fetch papers via arXiv's Atom query API, splitting windows on cap hits.
 
-    Fail-fast: a single 429 propagates immediately so the caller can fall back
-    to RSS within seconds rather than spending minutes on retries that almost
-    never clear the rolling rate-limit window anyway.
+    Fail-fast on 429 so the caller can fall back to RSS within seconds. If the
+    query hits ``ARXIV_MAX_RESULTS``, recursively bisects ``[start_t, end_t)``
+    down to ``_min_split_window`` and deduplicates by bare ID rather than
+    returning (and caching) a silently truncated result.
     """
     cat_query = build_arxiv_query()
     query = (
@@ -753,7 +798,9 @@ def _fetch_via_api(start_t: datetime.datetime, end_t: datetime.datetime) -> list
     )
 
     papers = []
+    raw_count = 0
     for result in arxiv_client.results(search):
+        raw_count += 1
         pub_et = result.published.astimezone(ARXIV_TZ)
         if start_t <= pub_et < end_t:
             papers.append(
@@ -769,11 +816,30 @@ def _fetch_via_api(start_t: datetime.datetime, end_t: datetime.datetime) -> list
                     'doi': result.doi or '',
                 }
             )
-    if len(papers) >= ARXIV_MAX_RESULTS:
+    if raw_count >= ARXIV_MAX_RESULTS:
+        span = end_t - start_t
+        if span <= _min_split_window:
+            raise RuntimeError(
+                f'arXiv Atom API hit {ARXIV_MAX_RESULTS}-paper cap inside '
+                f'{start_t} -> {end_t}; refusing to return truncated results.'
+            )
+        mid_t = start_t + span / 2
         print(
-            f'⚠️  arXiv Atom API returned {len(papers)} papers (cap {ARXIV_MAX_RESULTS}); '
-            'results may be truncated.'
+            f'⚠️  arXiv Atom API hit {ARXIV_MAX_RESULTS}-paper cap for '
+            f'{start_t} -> {end_t}; bisecting window at {mid_t}...'
         )
+        left = _fetch_via_api(start_t, mid_t, _min_split_window=_min_split_window)
+        right = _fetch_via_api(mid_t, end_t, _min_split_window=_min_split_window)
+        merged: list[dict] = []
+        seen_pids: set[str] = set()
+        for item in (*left, *right):
+            bare = extract_bare_arxiv_id(str(item.get('url') or '')) or str(item.get('url') or '')
+            if bare and bare in seen_pids:
+                continue
+            if bare:
+                seen_pids.add(bare)
+            merged.append(item)
+        return merged
     return papers
 
 

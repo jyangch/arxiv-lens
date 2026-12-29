@@ -277,26 +277,50 @@ def store_paper_updates(
                     (clean_pid,),
                 ).fetchone()
 
-                if existing:
-                    old_ver = max(base_ver, int(existing['latest_version'] or 1))
-                    if old_ver > incoming_ver:
+                existing_ver = int(existing['latest_version'] or 1) if existing else 0
+                floor_ver = max(base_ver, existing_ver)
+
+                if incoming_ver < floor_ver:
+                    if existing and existing_ver >= base_ver:
+                        # strictly older API payload: keep existing version-coherent bundle intact
                         conn.execute(
                             'UPDATE paper_updates SET checked_ts = ? WHERE pid = ?',
                             (now_ts, clean_pid),
                         )
                         updated += 1
                         continue
-
+                    # papers table has a strictly newer version than both paper_updates and incoming:
+                    # synthesize a coherent bundle from papers instead of mixing stale incoming fields
+                    eff_ver = base_ver
+                    eff_id = base_id
+                    eff_comment = base_comment
+                    eff_jref = base_jref
+                    eff_doi = base_doi
+                    eff_status = base_status
+                    eff_label = base_label
+                    eff_withdrawn = 0
+                    eff_updated_at = str(existing['updated_at'] or '') if existing else ''
+                    prev_ver_cmp = existing_ver if existing else base_ver
+                    prev_status_cmp = (
+                        str(existing['pub_status'] or 'submitted') if existing else base_status
+                    )
+                    prev_label_cmp = (
+                        normalize_status_label(str(existing['status_label'] or ''))
+                        if existing
+                        else base_label
+                    )
+                elif existing:
                     eff_ver = incoming_ver
+                    # bump displayed ID whenever incoming version advances past paper_updates
                     eff_id = (
                         incoming_id
-                        if incoming_ver > old_ver
+                        if incoming_ver > existing_ver
                         else (existing['latest_arxiv_id'] or incoming_id)
                     )
                     eff_comment = incoming_comment or str(existing['comment'] or '') or base_comment
                     eff_jref = incoming_jref or str(existing['journal_ref'] or '') or base_jref
                     eff_doi = incoming_doi or str(existing['doi'] or '') or base_doi
-                    allow_unwithdraw = bool(incoming_ver > old_ver and not incoming_withdrawn)
+                    allow_unwithdraw = bool(incoming_ver > existing_ver and not incoming_withdrawn)
                     prev_status_cmp = str(existing['pub_status'] or 'submitted')
                     prev_label_cmp = normalize_status_label(str(existing['status_label'] or ''))
                     eff_status, eff_label = merge_pub_status(
@@ -306,7 +330,6 @@ def store_paper_updates(
                         'Withdrawn' if incoming_withdrawn else incoming_label,
                         allow_unwithdraw=allow_unwithdraw,
                     )
-                    # also ensure we never regress below the archived papers table status
                     if eff_status != 'withdrawn':
                         eff_status, eff_label = merge_pub_status(
                             base_status,
@@ -316,14 +339,10 @@ def store_paper_updates(
                         )
                     eff_withdrawn = 1 if eff_status == 'withdrawn' else 0
                     eff_updated_at = incoming_updated_at or str(existing['updated_at'] or '')
-                    prev_ver_cmp = old_ver
+                    prev_ver_cmp = existing_ver
                 else:
-                    if incoming_ver < base_ver:
-                        eff_ver = base_ver
-                        eff_id = base_id
-                    else:
-                        eff_ver = incoming_ver
-                        eff_id = incoming_id
+                    eff_ver = incoming_ver
+                    eff_id = incoming_id
                     eff_comment = incoming_comment or base_comment
                     eff_jref = incoming_jref or base_jref
                     eff_doi = incoming_doi or base_doi

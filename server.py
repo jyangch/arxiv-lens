@@ -515,6 +515,7 @@ def _run_generation_task(task_id: str, as_of: datetime.datetime, date_str: str) 
             task['messages'].append(f'Provider: {provider}')
             task['report_path'] = save_html(papers, report, provider, as_of=as_of)
             task['messages'].append(f'Output: {task["report_path"]}')
+            publisher.mark_publish_pending(date_str, app_config.REPORTS_DIR)
             if app_config.AUTO_PUBLISH_SITE:
                 try:
                     publisher.schedule_background_publish(

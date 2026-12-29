@@ -1,7 +1,7 @@
 """Privacy-audited single-snapshot static site publisher for GitHub Pages."""
 
 from collections.abc import Callable, Sequence
-from contextlib import closing
+from contextlib import closing, suppress
 import datetime
 import glob
 import json
@@ -14,6 +14,7 @@ import threading
 import warnings
 
 from core import citations, config, corpus, fragments, site_builder
+from core.fragments import extract_bare_arxiv_id
 from core.io_utils import (
     ANY_REPORT_FILENAME_RE,
     ISO_DATE_RE,
@@ -25,6 +26,7 @@ from core.io_utils import (
     get_report_filename_re,
     resolve_db_path,
 )
+from core.pub_status import normalize_status_label
 
 _ROOT_ALLOWED_FILES = frozenset(
     {
@@ -309,76 +311,207 @@ def _get_remote_branch_sha(remote_url: str, branch: str) -> str:
     return line.split()[0] if line else ''
 
 
-def _export_backfill_budget(target_reports: str, stage_dir: str) -> bool:
-    """Copy sanitized daily backfill budget dates into ``stage_dir`` for CI persistence."""
+def build_publish_pending_path(reports_dir: str | None = None) -> str:
+    """Return the namespaced pending-publish marker path under ``<reports_dir>/.cache``."""
+    target_dir = config.REPORTS_DIR if reports_dir is None else reports_dir
     ns = get_cache_namespace_prefix()
-    budget_path = os.path.join(target_reports, '.cache', f'backfill_budget_{ns}state.json')
-    if not os.path.isfile(budget_path) or os.path.islink(budget_path):
-        return False
+    return os.path.join(target_dir, '.cache', f'publish_pending_{ns}state.json')
+
+
+def list_publish_pending_dates(reports_dir: str | None = None) -> list[str]:
+    """Return sorted ISO report dates queued for publication."""
+    path = build_publish_pending_path(reports_dir)
     try:
-        with open(budget_path, encoding='utf-8') as f:
-            raw = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return False
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return []
+    if not isinstance(data, dict) or not isinstance(data.get('dates'), list):
+        return []
+    return [
+        str(item).strip()
+        for item in data['dates']
+        if isinstance(item, str) and ISO_DATE_RE.fullmatch(item.strip())
+    ]
+
+
+def has_publish_pending(reports_dir: str | None = None) -> bool:
+    """Return True if at least one newly generated report has not been published yet."""
+    return bool(list_publish_pending_dates(reports_dir))
+
+
+def mark_publish_pending(date_iso: str, reports_dir: str | None = None) -> None:
+    """Record ``date_iso`` as pending publication until a push succeeds."""
+    clean_date = str(date_iso or '').strip()
+    if not ISO_DATE_RE.fullmatch(clean_date):
+        return
+    dates = list_publish_pending_dates(reports_dir)
+    if clean_date not in dates:
+        dates.append(clean_date)
+    atomic_write_text(
+        build_publish_pending_path(reports_dir),
+        json.dumps({'dates': dates}, indent=2),
+        encoding='utf-8',
+    )
+
+
+def clear_publish_pending(reports_dir: str | None = None) -> None:
+    """Clear the pending-publish marker after a successful static site push."""
+    path = build_publish_pending_path(reports_dir)
+    with suppress(FileNotFoundError):
+        os.unlink(path)
+
+
+def _build_restore_baseline_path(reports_dir: str | None = None) -> str:
+    target_dir = config.REPORTS_DIR if reports_dir is None else reports_dir
+    ns = get_cache_namespace_prefix()
+    return os.path.join(target_dir, '.cache', f'restore_baseline_{ns}state.json')
+
+
+def _read_restore_baseline(target_reports: str, branch: str) -> dict | None:
+    path = _build_restore_baseline_path(target_reports)
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return None
+    if not isinstance(data, dict) or data.get('branch') != branch:
+        return None
+    return data
+
+
+def _write_restore_baseline(
+    target_reports: str,
+    *,
+    branch: str,
+    remote_sha: str,
+    pid_count: int,
+    budgets_by_category: dict[str, dict],
+) -> None:
+    payload = {
+        'branch': branch,
+        'remote_sha': str(remote_sha or ''),
+        'pid_count': max(0, int(pid_count)),
+        'budgets_by_category': budgets_by_category,
+    }
+    atomic_write_text(
+        _build_restore_baseline_path(target_reports),
+        json.dumps(payload, indent=2),
+        encoding='utf-8',
+    )
+
+
+def _sanitize_budget_entry(raw: object) -> dict | None:
     if not isinstance(raw, dict):
-        return False
+        return None
     day = str(raw.get('day') or '').strip()
     if not ISO_DATE_RE.fullmatch(day):
-        return False
+        return None
     raw_dates = raw.get('backfilled')
     if not isinstance(raw_dates, list):
-        return False
+        return None
     clean_dates = [
         str(item).strip()
         for item in raw_dates
         if isinstance(item, str) and ISO_DATE_RE.fullmatch(item.strip())
     ]
-    payload = {
-        'category_ns': ns,
-        'day': day,
-        'backfilled': list(dict.fromkeys(clean_dates)),
-    }
+    return {'day': day, 'backfilled': list(dict.fromkeys(clean_dates))}
+
+
+def _parse_remote_budgets(raw: object) -> dict[str, dict]:
+    """Parse sanitized per-category budgets from ``backfill_budget.json``."""
+    if not isinstance(raw, dict):
+        return {}
+    by_cat_raw = raw.get('by_category')
+    if isinstance(by_cat_raw, dict):
+        out: dict[str, dict] = {}
+        for cat_ns, entry in by_cat_raw.items():
+            if not isinstance(cat_ns, str):
+                continue
+            clean = _sanitize_budget_entry(entry)
+            if clean is not None:
+                out[cat_ns] = clean
+        return out
+    # backward compatibility with legacy single-category backfill_budget.json
+    clean = _sanitize_budget_entry(raw)
+    if clean is not None and isinstance(raw.get('category_ns'), str):
+        return {str(raw['category_ns']): clean}
+    return {}
+
+
+def _merge_budget_entries(base_entry: dict | None, local_entry: dict | None) -> dict | None:
+    if local_entry is None:
+        return base_entry
+    if base_entry is None:
+        return local_entry
+    if local_entry['day'] > base_entry['day']:
+        return local_entry
+    if local_entry['day'] < base_entry['day']:
+        return base_entry
+    merged_dates = list(dict.fromkeys([*base_entry['backfilled'], *local_entry['backfilled']]))
+    return {'day': local_entry['day'], 'backfilled': merged_dates}
+
+
+def _export_backfill_budget(
+    target_reports: str,
+    stage_dir: str,
+    *,
+    baseline_budgets: dict[str, dict] | None = None,
+) -> dict[str, dict]:
+    """Merge and export sanitized per-category daily backfill budgets into ``stage_dir``."""
+    merged: dict[str, dict] = {}
+    if isinstance(baseline_budgets, dict):
+        for cat_ns, entry in baseline_budgets.items():
+            clean = _sanitize_budget_entry(entry)
+            if isinstance(cat_ns, str) and clean is not None:
+                merged[cat_ns] = clean
+
+    ns = get_cache_namespace_prefix()
+    budget_path = os.path.join(target_reports, '.cache', f'backfill_budget_{ns}state.json')
+    if os.path.isfile(budget_path) and not os.path.islink(budget_path):
+        try:
+            with open(budget_path, encoding='utf-8') as f:
+                local_entry = _sanitize_budget_entry(json.load(f))
+        except (OSError, json.JSONDecodeError):
+            local_entry = None
+        if local_entry is not None:
+            combined = _merge_budget_entries(merged.get(ns), local_entry)
+            if combined is not None:
+                merged[ns] = combined
+
+    if not merged:
+        return {}
+
+    payload = {'by_category': merged}
     atomic_write_text(
         os.path.join(stage_dir, 'backfill_budget.json'),
         json.dumps(payload, indent=2),
         encoding='utf-8',
     )
-    return True
+    return merged
 
 
-def _restore_backfill_budget(clone_dir: str, target_reports: str) -> bool:
-    """Restore matching-category daily backfill budget from a cloned ``gh-pages`` snapshot."""
+def _restore_backfill_budget(clone_dir: str, target_reports: str) -> dict[str, dict]:
+    """Restore matching-category daily backfill budget and return all parsed category budgets."""
     src_path = os.path.join(clone_dir, 'backfill_budget.json')
     if not os.path.isfile(src_path) or os.path.islink(src_path):
-        return False
+        return {}
     try:
         with open(src_path, encoding='utf-8') as f:
-            raw = json.load(f)
+            all_budgets = _parse_remote_budgets(json.load(f))
     except (OSError, json.JSONDecodeError):
-        return False
-    if not isinstance(raw, dict):
-        return False
+        return {}
+
     ns = get_cache_namespace_prefix()
-    if str(raw.get('category_ns', '')) != ns:
-        return False
-    day = str(raw.get('day') or '').strip()
-    if not ISO_DATE_RE.fullmatch(day):
-        return False
-    raw_dates = raw.get('backfilled')
-    if not isinstance(raw_dates, list):
-        return False
-    clean_dates = [
-        str(item).strip()
-        for item in raw_dates
-        if isinstance(item, str) and ISO_DATE_RE.fullmatch(item.strip())
-    ]
-    dest_path = os.path.join(target_reports, '.cache', f'backfill_budget_{ns}state.json')
-    atomic_write_text(
-        dest_path,
-        json.dumps({'day': day, 'backfilled': list(dict.fromkeys(clean_dates))}, indent=2),
-        encoding='utf-8',
-    )
-    return True
+    entry = all_budgets.get(ns)
+    if entry is not None:
+        dest_path = os.path.join(target_reports, '.cache', f'backfill_budget_{ns}state.json')
+        atomic_write_text(
+            dest_path,
+            json.dumps(entry, indent=2),
+            encoding='utf-8',
+        )
+    return all_budgets
 
 
 def push_static_snapshot(
@@ -503,12 +636,15 @@ def publish_static_site(
     refresh_citations: bool | None = None,
     dry_run: bool = False,
     repo_dir: str | None = None,
+    allow_corpus_shrink: bool = False,
 ) -> dict:
     """Build, privacy-audit, and optionally publish the static site snapshot.
 
-    Runs serially under an in-process lock, builds into an isolated temporary
-    staging directory so stale files in ``./dist/site`` never leak into the
-    published bundle, and refuses to publish an empty site.
+    Runs serially under in-process and cross-process locks, builds into an
+    isolated temporary staging directory so stale files never leak into the
+    published bundle, refuses to publish an empty or unexpectedly shrunk
+    corpus, and binds ``--force-with-lease`` to the restored baseline commit
+    SHA when publishing after ``restore_reports_from_branch``.
 
     Args:
         reports_dir: Source directory containing reports and fragments.
@@ -521,6 +657,8 @@ def publish_static_site(
             Defaults to ``config.PUBLISH_REFRESH_CITATIONS``.
         dry_run: When True, run build and privacy audit without pushing.
         repo_dir: Optional git repository path used to resolve ``remote``.
+        allow_corpus_shrink: Permit publishing fewer indexed papers than the
+            restored baseline count (default ``False``).
 
     Returns:
         Summary dictionary combining ``build_static_site`` counts with
@@ -528,8 +666,10 @@ def publish_static_site(
 
     Raises:
         ValueError: If target branch is protected, exported site has zero days,
-            or the privacy audit fails.
-        RuntimeError: If git remote resolution or push fails.
+            corpus unexpectedly shrank below the restored baseline, or the
+            privacy audit fails.
+        RuntimeError: If git remote resolution or push fails (including lease
+            rejection when the remote branch moved since restore).
     """
     target_reports = config.REPORTS_DIR if reports_dir is None else reports_dir
     target_remote = (config.PUBLISH_REMOTE if remote is None else remote).strip()
@@ -545,11 +685,16 @@ def publish_static_site(
 
     publish_lock = build_lock_path('publish', target_reports)
     with _PUBLISH_LOCK, acquire_file_lock(publish_lock, blocking=True):
+        baseline = _read_restore_baseline(target_reports, target_branch)
         remote_url = ''
         expected_remote_sha: str | None = None
         if not dry_run:
             remote_url = resolve_remote_url(target_remote, repo_dir=repo_dir)
-            expected_remote_sha = _get_remote_branch_sha(remote_url, target_branch)
+            if baseline is not None:
+                # pin lease to the exact commit SHA that was restored so concurrent pushes cannot be clobbered
+                expected_remote_sha = str(baseline.get('remote_sha') or '')
+            else:
+                expected_remote_sha = _get_remote_branch_sha(remote_url, target_branch)
 
         if do_refresh:
             try:
@@ -575,7 +720,24 @@ def publish_static_site(
                     f'refusing to publish empty static site (0 report days in {target_reports!r})'
                 )
 
-            _export_backfill_budget(target_reports, stage_dir)
+            baseline_pid_count = int(baseline.get('pid_count') or 0) if baseline else 0
+            indexed_papers = int(summary.get('indexed_papers') or 0)
+            if (
+                not allow_corpus_shrink
+                and baseline_pid_count > 0
+                and indexed_papers < baseline_pid_count
+            ):
+                raise ValueError(
+                    f'refusing to publish shrunk corpus: export has {indexed_papers} papers '
+                    f'vs restored baseline {baseline_pid_count} '
+                    '(pass allow_corpus_shrink=True only for intentional deletions)'
+                )
+
+            merged_budgets = _export_backfill_budget(
+                target_reports,
+                stage_dir,
+                baseline_budgets=baseline.get('budgets_by_category') if baseline else None,
+            )
             audit = validate_static_bundle(stage_dir)
             commit_sha: str | None = None
             if not dry_run:
@@ -588,6 +750,15 @@ def publish_static_site(
                     author_email=author_email,
                     expected_remote_sha=expected_remote_sha,
                 )
+                clear_publish_pending(target_reports)
+                if baseline is not None:
+                    _write_restore_baseline(
+                        target_reports,
+                        branch=target_branch,
+                        remote_sha=commit_sha,
+                        pid_count=indexed_papers,
+                        budgets_by_category=merged_budgets,
+                    )
 
     return {
         **summary,
@@ -597,6 +768,94 @@ def publish_static_site(
         'commit': commit_sha,
         'dry_run': bool(dry_run),
     }
+
+
+def _restore_raw_papers_from_search_index(index_path: str, db_path: str) -> int:
+    """Restore raw-only corpus papers and missing abstracts from ``search_index.json``.
+
+    Preserves public corpus papers that exist in ``search_index.json`` without
+    a daily digest HTML card (``has_report = 0``), and backfills empty English
+    abstracts (``summary``) on digested papers restored from HTML fragments so
+    stateless CI runners never shrink the published search index.
+    """
+    if not os.path.isfile(index_path) or os.path.islink(index_path):
+        return 0
+    try:
+        with open(index_path, encoding='utf-8') as f:
+            entries = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return 0
+    if not isinstance(entries, list):
+        return 0
+
+    restored_raw = 0
+    now_ts = datetime.datetime.now(datetime.UTC).timestamp()
+    with closing(corpus.connect(db_path)) as conn:
+        existing_rows = {
+            row['pid']: str(row['summary'] or '')
+            for row in conn.execute('SELECT pid, summary FROM papers').fetchall()
+        }
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            raw_pid = str(entry.get('pid') or '').strip()
+            pid = extract_bare_arxiv_id(raw_pid) or raw_pid
+            if not pid:
+                continue
+            summary = str(entry.get('sum') or '').strip()
+            if pid in existing_rows:
+                if summary and not existing_rows[pid].strip():
+                    conn.execute(
+                        'UPDATE papers SET summary = ? WHERE pid = ? AND summary = ""',
+                        (summary, pid),
+                    )
+                continue
+
+            disp_id = str(entry.get('arxiv_id') or pid).strip()
+            ver_match = re.search(r'v(\d+)$', disp_id, re.IGNORECASE)
+            version = int(ver_match.group(1)) if ver_match else 1
+            title = str(entry.get('title') or '').strip()
+            authors = str(entry.get('authors') or '').strip()
+            raw_status = str(entry.get('status') or 'submitted').strip().lower()
+            pub_status = (
+                raw_status if raw_status in ('submitted', 'accepted', 'published') else 'submitted'
+            )
+            status_label = normalize_status_label(str(entry.get('status_label') or ''))
+            url = str(entry.get('url') or '').strip() or f'https://arxiv.org/abs/{disp_id}'
+            pdf_url = f'https://arxiv.org/pdf/{disp_id}'
+            raw_date = str(entry.get('date') or '').strip()
+            report_date = raw_date if ISO_DATE_RE.fullmatch(raw_date) else ''
+            slugs = entry.get('topics') if isinstance(entry.get('topics'), list) else []
+            objs = entry.get('objects') if isinstance(entry.get('objects'), list) else []
+
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO papers (
+                    pid, arxiv_id, version, title, authors, summary,
+                    topic_slugs_json, objects_json, pub_status, status_label,
+                    url, pdf_url, report_date, number, has_report, updated_ts
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+                """,
+                (
+                    pid,
+                    disp_id,
+                    version,
+                    title,
+                    authors,
+                    summary,
+                    json.dumps([str(s) for s in slugs if s], ensure_ascii=False),
+                    json.dumps([str(o) for o in objs if o], ensure_ascii=False),
+                    pub_status,
+                    status_label,
+                    url,
+                    pdf_url,
+                    report_date,
+                    now_ts,
+                ),
+            )
+            restored_raw += 1
+        conn.commit()
+    return restored_raw
 
 
 def _restore_citations_from_search_index(index_path: str, db_path: str) -> int:
@@ -689,19 +948,32 @@ def restore_reports_from_branch(
 
     ls_out = _run_git(['ls-remote', '--heads', '--', remote_url, f'refs/heads/{target_branch}'])
     if not ls_out.strip():
+        os.makedirs(target_reports, exist_ok=True)
+        _write_restore_baseline(
+            target_reports,
+            branch=target_branch,
+            remote_sha='',
+            pid_count=0,
+            budgets_by_category={},
+        )
         return {
             'branch_exists': False,
             'restored': 0,
+            'raw_restored': 0,
             'citations_restored': 0,
             'total_papers': 0,
             'digest_papers': 0,
+            'remote_sha': '',
         }
 
     os.makedirs(target_reports, exist_ok=True)
     resolved_db = resolve_db_path(target_reports, db_path)
     name_re = get_report_filename_re()
     restored = 0
+    raw_restored = 0
     citations_restored = 0
+    restored_sha = ''
+    all_budgets: dict[str, dict] = {}
 
     with tempfile.TemporaryDirectory(prefix='arxiv-lens-restore-') as tmp_root:
         clone_dir = os.path.join(tmp_root, 'pages')
@@ -718,6 +990,7 @@ def restore_reports_from_branch(
                 clone_dir,
             ]
         )
+        restored_sha = _run_git(['-C', clone_dir, 'rev-parse', 'HEAD'])
         for fname in sorted(os.listdir(clone_dir)):
             if not name_re.fullmatch(fname):
                 continue
@@ -733,18 +1006,34 @@ def restore_reports_from_branch(
             else {'total_papers': 0, 'digest_papers': 0}
         )
         if restored > 0:
+            search_index_path = os.path.join(clone_dir, 'search_index.json')
+            raw_restored = _restore_raw_papers_from_search_index(search_index_path, resolved_db)
             citations_restored = _restore_citations_from_search_index(
-                os.path.join(clone_dir, 'search_index.json'),
+                search_index_path,
                 resolved_db,
             )
-        _restore_backfill_budget(clone_dir, target_reports)
+            with closing(corpus.connect(resolved_db)) as conn:
+                boot['total_papers'] = int(
+                    conn.execute('SELECT COUNT(*) FROM papers').fetchone()[0]
+                )
+        all_budgets = _restore_backfill_budget(clone_dir, target_reports)
+
+    _write_restore_baseline(
+        target_reports,
+        branch=target_branch,
+        remote_sha=restored_sha,
+        pid_count=int(boot['total_papers']),
+        budgets_by_category=all_budgets,
+    )
 
     return {
         'branch_exists': True,
         'restored': restored,
+        'raw_restored': raw_restored,
         'citations_restored': citations_restored,
         'total_papers': boot['total_papers'],
         'digest_papers': boot['digest_papers'],
+        'remote_sha': restored_sha,
     }
 
 

@@ -76,13 +76,14 @@ jobs:
       - name: Restore archived daily reports from gh-pages
         run: python pages.py restore --branch gh-pages
 
-      - name: Generate daily digest
+      - name: Generate and publish daily digest
         id: generate
         shell: bash
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+          SCIX_API_TOKEN: ${{ secrets.SCIX_API_TOKEN }}
           INPUT_DATE: ${{ inputs.date }}
           INPUT_FORCE: ${{ inputs.force }}
         run: |
@@ -90,11 +91,7 @@ jobs:
             echo "Error: configure at least one Actions secret: GEMINI_API_KEY, OPENAI_API_KEY, or CLAUDE_API_KEY." >&2
             exit 1
           fi
-          sig() {
-            python -c "import os; from core.io_utils import build_report_path, list_report_dates; from core import config; ds = list_report_dates(config.REPORTS_DIR); print([(d, os.stat(build_report_path(d, config.REPORTS_DIR)).st_mtime_ns) for d in ds])"
-          }
-          before_sig=$(sig)
-          args=(--allow-not-ready --skip-empty)
+          args=(--allow-not-ready --skip-empty --publish)
           if [ "$INPUT_FORCE" != "true" ]; then
             args+=(--skip-existing)
           fi
@@ -104,16 +101,15 @@ jobs:
             args+=(--catch-up)
           fi
           python report.py "${args[@]}"
-          after_sig=$(sig)
-          after_count=$(python -c "from core.io_utils import list_report_dates; from core import config; print(len(list_report_dates(config.REPORTS_DIR)))")
-          if [ "$after_count" -gt 0 ] && { [ "$after_sig" != "$before_sig" ] || [ "$INPUT_FORCE" = "true" ]; }; then
-            echo "should_publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_publish=false" >> "$GITHUB_OUTPUT"
-          fi
 
-      - name: Publish static site to gh-pages
-        if: steps.generate.outputs.should_publish == 'true'
+      - name: Retry pending publish once on transient push failure
+        if: failure()
+        shell: bash
         env:
           SCIX_API_TOKEN: ${{ secrets.SCIX_API_TOKEN }}
-        run: python pages.py publish
+        run: |
+          if python -c "import sys; from core import publisher; sys.exit(0 if publisher.has_publish_pending() else 1)"; then
+            echo "Pending publish detected after error; retrying static site publish once..."
+            sleep 5
+            python pages.py publish
+          fi

@@ -3902,6 +3902,8 @@ def save_html(
     report: str,
     provider: str,
     as_of: datetime.datetime | None = None,
+    *,
+    strict_sync: bool = False,
 ) -> str:
     """Wrap the LLM-generated body in a styled HTML shell and write it to disk.
 
@@ -3916,6 +3918,8 @@ def save_html(
         provider: Provider slug shown in the report header.
         as_of: Reference timestamp for the filename and header date; defaults
             to the active arXiv announcement date in US Eastern Time.
+        strict_sync: When True, raise ``RuntimeError`` if SQLite corpus sync
+            fails (after the HTML and fragment are safely written to disk).
 
     Returns:
         The path the file was written to.
@@ -3951,6 +3955,8 @@ def save_html(
             custom_db = resolve_db_path(target_dir)
             corpus.sync_daily_report(date_str, papers, body_content, db_path=custom_db)
         except (sqlite3.Error, OSError) as exc:
+            if strict_sync:
+                raise RuntimeError(f'SQLite corpus sync failed for {date_str}: {exc}') from exc
             warnings.warn(
                 f'corpus sync failed for {date_str}: {exc}',
                 UserWarning,

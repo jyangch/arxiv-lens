@@ -451,18 +451,30 @@ def _apply_digest_with_conn(
             )
         )
         if has_arxiv_meta:
-            raw_st, status_label = classify_pub_status(
+            raw_st, raw_label = classify_pub_status(
                 existing['comment'] or '',
                 existing['journal_ref'] or '',
                 existing['doi'] or '',
             )
-            pub_status = 'submitted' if raw_st == 'preprint' else raw_st
+            classified_status = 'submitted' if raw_st == 'preprint' else raw_st
+            pub_status, status_label = merge_pub_status(
+                str(existing['pub_status'] or 'submitted'),
+                str(existing['status_label'] or ''),
+                classified_status,
+                raw_label,
+            )
         else:
-            pub_status = item['status']
-            status_label = normalize_status_label(item['status_label'])
-            if existing and not status_label and existing['status_label']:
-                pub_status = existing['pub_status']
-                status_label = normalize_status_label(existing['status_label'])
+            item_status = item['status']
+            item_label = normalize_status_label(item['status_label'])
+            if existing:
+                pub_status, status_label = merge_pub_status(
+                    str(existing['pub_status'] or 'submitted'),
+                    str(existing['status_label'] or ''),
+                    item_status,
+                    item_label,
+                )
+            else:
+                pub_status, status_label = item_status, item_label
 
         question_en = item.get('question_en', '')
         method_en = item.get('method_en', '')
@@ -739,12 +751,31 @@ def bootstrap_corpus(
                         data = json.load(f)
                 except (OSError, json.JSONDecodeError):
                     continue
-                cached_items = (
-                    data
-                    if isinstance(data, list)
-                    else (data.get('papers') if isinstance(data, dict) else None)
-                )
-                if isinstance(cached_items, list) and cached_items:
+                cached_items: list[dict] | None = None
+                if isinstance(data, list):
+                    cached_items = [item for item in data if isinstance(item, dict)]
+                elif (
+                    isinstance(data, dict)
+                    and data.get('schema') == 2
+                    and data.get('source') == 'pastweek'
+                    and data.get('date') == listing_date
+                    and isinstance(data.get('ids'), list)
+                    and isinstance(data.get('papers'), list)
+                ):
+                    candidate_papers = [item for item in data['papers'] if isinstance(item, dict)]
+                    expected_ids = {
+                        extract_bare_arxiv_id(str(raw_id)) or str(raw_id).strip()
+                        for raw_id in data['ids']
+                        if str(raw_id).strip()
+                    }
+                    paper_ids = {
+                        extract_bare_arxiv_id(str(item.get('url') or ''))
+                        for item in candidate_papers
+                        if extract_bare_arxiv_id(str(item.get('url') or ''))
+                    }
+                    if len(candidate_papers) == len(data['papers']) and expected_ids == paper_ids:
+                        cached_items = candidate_papers
+                if cached_items:
                     _upsert_raw_with_conn(conn, cached_items, listing_date)
                     cache_files += 1
 

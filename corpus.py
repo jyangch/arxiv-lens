@@ -258,7 +258,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(
             f'Tracked papers: {res["tracked"]} | stale={res["stale"]} | '
-            f'queried={res["queried"]} in {res["requests"]} reqs | '
+            f'attempted={res["attempted"]}, queried={res["queried"]}, missing={res["missing"]} '
+            f'in {res["requests"]} reqs | '
             f'updated={res["updated"]}, version_bumped={res["version_bumped"]}, '
             f'status_changed={res["status_changed"]}, withdrawn={res["withdrawn"]}, '
             f'remaining={res["remaining"]}' + (' (rate limited)' if res['rate_limited'] else '')

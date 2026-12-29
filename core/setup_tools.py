@@ -853,39 +853,62 @@ def install_schedule(
                             f'{(proc.stderr or proc.stdout).strip()}'
                         )
                     loaded_new.append(path)
-            except (FileNotFoundError, subprocess.TimeoutExpired, RuntimeError) as exc:
+            except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
+                rollback_errors: list[str] = []
                 for loaded_path in reversed(loaded_new):
-                    with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
-                        subprocess.run(
+                    try:
+                        rb = subprocess.run(
                             ['launchctl', 'unload', loaded_path],
                             capture_output=True,
+                            text=True,
                             timeout=_SUBPROCESS_TIMEOUT_SECONDS,
                             check=False,
                         )
+                        if rb.returncode != 0:
+                            rollback_errors.append(
+                                f'unload {loaded_path}: {(rb.stderr or rb.stdout).strip()}'
+                            )
+                    except (OSError, subprocess.TimeoutExpired) as rb_exc:
+                        rollback_errors.append(f'unload {loaded_path}: {rb_exc}')
                 for path, prev_content in previous_contents.items():
-                    if prev_content is None:
-                        with contextlib.suppress(OSError):
-                            os.unlink(path)
-                    else:
-                        io_utils.atomic_write_text(path, prev_content, encoding='utf-8')
-                        with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
-                            subprocess.run(
+                    try:
+                        if prev_content is None:
+                            with contextlib.suppress(FileNotFoundError):
+                                os.unlink(path)
+                        else:
+                            io_utils.atomic_write_text(path, prev_content, encoding='utf-8')
+                            rb = subprocess.run(
                                 ['launchctl', 'load', path],
                                 capture_output=True,
+                                text=True,
                                 timeout=_SUBPROCESS_TIMEOUT_SECONDS,
                                 check=False,
                             )
+                            if rb.returncode != 0:
+                                rollback_errors.append(
+                                    f'reload {path}: {(rb.stderr or rb.stdout).strip()}'
+                                )
+                    except (OSError, subprocess.TimeoutExpired) as rb_exc:
+                        rollback_errors.append(f'restore {path}: {rb_exc}')
                 for legacy_path in legacy_unloaded:
-                    with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
-                        subprocess.run(
+                    try:
+                        rb = subprocess.run(
                             ['launchctl', 'load', legacy_path],
                             capture_output=True,
+                            text=True,
                             timeout=_SUBPROCESS_TIMEOUT_SECONDS,
                             check=False,
                         )
-                if isinstance(exc, RuntimeError):
-                    raise
-                raise RuntimeError(f'launchctl failed: {exc}') from exc
+                        if rb.returncode != 0:
+                            rollback_errors.append(
+                                f'reload {legacy_path}: {(rb.stderr or rb.stdout).strip()}'
+                            )
+                    except (OSError, subprocess.TimeoutExpired) as rb_exc:
+                        rollback_errors.append(f'reload {legacy_path}: {rb_exc}')
+                suffix = (
+                    f' (rollback issues: {"; ".join(rollback_errors)})' if rollback_errors else ''
+                )
+                raise RuntimeError(f'{exc}{suffix}') from exc
 
             for legacy_path in legacy_unloaded:
                 with contextlib.suppress(FileNotFoundError):

@@ -2,14 +2,14 @@
 
 import argparse
 from collections.abc import Iterator
-from contextlib import closing, contextmanager, suppress
+from contextlib import closing, contextmanager
 import datetime
 import json
 import os
 import sqlite3
 import sys
 
-from core import config, corpus, fragments, paper_updates, publisher
+from core import config, corpus, fetcher, fragments, paper_updates, publisher
 from core.fetcher import (
     ARXIV_TZ,
     ListingPendingError,
@@ -24,6 +24,7 @@ from core.io_utils import (
     build_lock_path,
     build_report_path,
     get_cache_namespace_prefix,
+    iter_chunks,
     list_report_dates,
     parse_iso_date,
     resolve_db_path,
@@ -90,82 +91,140 @@ def _record_daily_backfill(
     )
 
 
-def _build_publish_pending_path(reports_dir: str | None = None) -> str:
-    root = config.REPORTS_DIR if reports_dir is None else reports_dir
-    ns = get_cache_namespace_prefix()
-    return os.path.join(root, '.cache', f'publish_pending_{ns}state.json')
-
-
 def _has_publish_pending(reports_dir: str | None = None) -> bool:
-    path = _build_publish_pending_path(reports_dir)
-    try:
-        with open(path, encoding='utf-8') as f:
-            data = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        return False
-    return bool(isinstance(data, dict) and data.get('dates'))
+    return publisher.has_publish_pending(reports_dir)
 
 
 def _mark_publish_pending(date_iso: str, reports_dir: str | None = None) -> None:
-    path = _build_publish_pending_path(reports_dir)
-    existing: list[str] = []
-    try:
-        with open(path, encoding='utf-8') as f:
-            data = json.load(f)
-        if isinstance(data, dict) and isinstance(data.get('dates'), list):
-            existing = [str(item) for item in data['dates'] if item]
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        existing = []
-    if date_iso not in existing:
-        existing.append(date_iso)
-    atomic_write_text(
-        path,
-        json.dumps({'dates': existing}, indent=2),
-        encoding='utf-8',
-    )
+    publisher.mark_publish_pending(date_iso, reports_dir)
 
 
 def _clear_publish_pending(reports_dir: str | None = None) -> None:
-    path = _build_publish_pending_path(reports_dir)
-    with suppress(FileNotFoundError):
-        os.unlink(path)
+    publisher.clear_publish_pending(reports_dir)
 
 
-def _ensure_report_synced(date_str: str, reports_dir: str) -> bool:
-    """Re-sync an existing HTML report into SQLite if a prior sync failed.
+def _load_cached_raw_for_date(date_str: str, reports_dir: str) -> list[dict] | None:
+    """Load validated raw listing cache papers for ``date_str`` under ``reports_dir/.cache``."""
+    parsed = parse_iso_date(date_str)
+    if parsed is None:
+        return None
+    ns = get_cache_namespace_prefix()
+    cache_path = os.path.join(reports_dir, '.cache', f'arxiv_{ns}listing_{parsed:%Y%m%d}.json')
+    if not os.path.isfile(cache_path):
+        return None
+    try:
+        with open(cache_path, encoding='utf-8') as f:
+            raw = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return fetcher._validate_listing_cache_payload(raw, parsed)
 
-    Returns True if a missing corpus sync was repaired, False otherwise.
+
+def _check_cards_synced_in_db(
+    date_str: str,
+    expected_cards: dict[str, dict],
+    db_path: str,
+    *,
+    require_summary: bool,
+) -> bool:
+    """Return True only if every card PID in ``expected_cards`` is synced coherently in SQLite."""
+    if not expected_cards:
+        return True
+    pids = list(expected_cards)
+    found: dict[str, dict] = {}
+    with closing(corpus.connect(db_path)) as conn:
+        for batch in iter_chunks(pids, 500):
+            placeholders = ','.join('?' for _ in batch)
+            rows = conn.execute(
+                f'SELECT pid, has_report, report_date, number, summary '
+                f'FROM papers WHERE pid IN ({placeholders})',
+                list(batch),
+            ).fetchall()
+            for row in rows:
+                found[str(row['pid'])] = dict(row)
+
+    for pid, item in expected_cards.items():
+        row = found.get(pid)
+        if row is None or int(row.get('has_report') or 0) != 1:
+            return False
+        if row.get('report_date') == date_str and int(row.get('number') or 0) != int(
+            item.get('number') or 0
+        ):
+            return False
+        if require_summary and not str(row.get('summary') or '').strip():
+            return False
+    return True
+
+
+def _ensure_report_synced(date_str: str, reports_dir: str) -> tuple[bool, bool]:
+    """Verify full card-level SQLite sync for ``date_str`` and repair from disk if needed.
+
+    Compares every card PID and number in the report fragment/HTML against
+    SQLite (and restores missing raw abstracts from the validated listing cache
+    when available).
+
+    Returns:
+        Tuple ``(is_complete, did_repair)``. ``is_complete`` is False when
+        verification or repair failed so callers can block publishing stale data.
     """
     report_path = build_report_path(date_str, reports_dir)
     if not os.path.isfile(report_path):
-        return False
+        return (True, False)
     db_path = resolve_db_path(reports_dir)
     try:
-        with closing(corpus.connect(db_path)) as conn:
-            row = conn.execute(
-                'SELECT 1 FROM papers WHERE report_date = ? AND has_report = 1 LIMIT 1',
-                (date_str,),
-            ).fetchone()
-        if row is not None:
-            return False
-
         loaded = fragments.load_fragment(date_str, reports_dir)
         if loaded is not None:
             frag_html, _ = loaded
         else:
             with open(report_path, encoding='utf-8-sig') as f:
                 full_html = f.read()
-            frag_html, _ = fragments.extract_fragment_from_report_html(full_html)
-        synced = corpus.apply_report_digest(date_str, frag_html, db_path=db_path)
-        if synced > 0:
+            try:
+                frag_html, _ = fragments.extract_fragment_from_report_html(full_html)
+            except ValueError:
+                if 'paper-item' not in full_html:
+                    return (True, False)
+                raise
+
+        parsed = fragments.parse_fragment(frag_html)
+        expected_cards: dict[str, dict] = {}
+        for item in parsed['items'].values():
+            pid = str(item.get('pid') or '').strip()
+            if pid and pid not in expected_cards:
+                expected_cards[pid] = item
+        if not expected_cards:
+            return (True, False)
+
+        raw_cached = _load_cached_raw_for_date(date_str, reports_dir)
+        has_raw_summary = bool(
+            raw_cached and any(str(item.get('summary') or '').strip() for item in raw_cached)
+        )
+        if _check_cards_synced_in_db(
+            date_str, expected_cards, db_path, require_summary=has_raw_summary
+        ):
+            return (True, False)
+
+        if raw_cached:
+            corpus.upsert_raw_papers(raw_cached, date_str, db_path=db_path)
+        corpus.apply_report_digest(date_str, frag_html, db_path=db_path)
+
+        ok = _check_cards_synced_in_db(
+            date_str, expected_cards, db_path, require_summary=has_raw_summary
+        )
+        if ok:
             print(
-                f'[SYNC] Repaired missing SQLite corpus entries for {date_str} ({synced} papers).'
+                f'[SYNC] Repaired SQLite corpus entries for {date_str} '
+                f'({len(expected_cards)} papers).'
             )
             _mark_publish_pending(date_str, reports_dir)
-            return True
+            return (True, True)
+        print(
+            f'[ERR] SQLite corpus sync verification still incomplete for {date_str}.',
+            file=sys.stderr,
+        )
+        return (False, False)
     except (sqlite3.Error, OSError, ValueError) as exc:
-        print(f'[WARN] Deferred SQLite sync check skipped for {date_str}: {exc}')
-    return False
+        print(f'[ERR] SQLite sync check/repair failed for {date_str}: {exc}', file=sys.stderr)
+        return (False, False)
 
 
 def plan_catchup_dates(
@@ -240,7 +299,9 @@ def _generate_for_date(
     date_str = as_of.strftime('%Y-%m-%d')
 
     if skip_existing and os.path.exists(build_report_path(date_str, config.REPORTS_DIR)):
-        _ensure_report_synced(date_str, config.REPORTS_DIR)
+        sync_ok, _ = _ensure_report_synced(date_str, config.REPORTS_DIR)
+        if not sync_ok:
+            return (1, False)
         print(f'[SKIP] Report for {date_str} already exists; skipping.')
         return (0, False)
 
@@ -266,7 +327,16 @@ def _generate_for_date(
         print(f'[ERR] Report generation failed for {date_str}: {error}', file=sys.stderr)
         return (1, False)
 
-    save_html(papers, report, provider, as_of=as_of)
+    try:
+        save_html(papers, report, provider, as_of=as_of, strict_sync=True)
+    except RuntimeError as exc:
+        # HTML and fragment are safely on disk; next run repairs SQLite without re-calling LLM
+        print(f'[ERR] {exc}', file=sys.stderr)
+        return (1, False)
+
+    sync_ok, _ = _ensure_report_synced(date_str, config.REPORTS_DIR)
+    if not sync_ok:
+        return (1, False)
     _mark_publish_pending(date_str, config.REPORTS_DIR)
     return (0, True)
 
@@ -286,8 +356,17 @@ def _run_optional_update_refresh() -> None:
 
 
 def _run_optional_publish(reports_dir: str | None = None) -> int:
-    """Publish static site snapshot once and clear the pending-publish marker on success."""
+    """Verify full SQLite sync for pending reports, then publish the static snapshot once."""
     target_reports = config.REPORTS_DIR if reports_dir is None else reports_dir
+    for pending_date in publisher.list_publish_pending_dates(target_reports):
+        sync_ok, _ = _ensure_report_synced(pending_date, target_reports)
+        if not sync_ok:
+            print(
+                f'[ERR] Refusing to publish while SQLite sync is incomplete for {pending_date}.',
+                file=sys.stderr,
+            )
+            return 1
+
     try:
         res = publisher.publish_static_site()
     except (ValueError, RuntimeError, OSError) as exc:
@@ -419,11 +498,14 @@ def main(argv: list[str] | None = None) -> int:
                 day for day in all_days if classify_listing_day(day, by_category)[0] == 'listed'
             ]
             existing_dates = list_report_dates(config.REPORTS_DIR)
-            # repair any previously written HTML in pastweek whose SQLite sync had failed
+            first_error_rc = 0
+            # verify/repair card-level SQLite sync for existing pastweek reports
             for existing_day in confirmed_days:
                 existing_iso = existing_day.isoformat()
                 if existing_iso in existing_dates:
-                    _ensure_report_synced(existing_iso, config.REPORTS_DIR)
+                    sync_ok, _ = _ensure_report_synced(existing_iso, config.REPORTS_DIR)
+                    if not sync_ok and first_error_rc == 0:
+                        first_error_rc = 1
 
             today_iso = datetime.date.today().isoformat()
             used_today = _read_daily_backfill_used(today_iso, config.REPORTS_DIR)
@@ -435,7 +517,6 @@ def main(argv: list[str] | None = None) -> int:
                 remaining_daily_budget=remaining_budget,
             )
 
-            first_error_rc = 0
             if not latest_days and not backfill_days:
                 if used_today >= args.max_daily_backfill and args.max_daily_backfill > 0:
                     print(
@@ -507,8 +588,6 @@ def main(argv: list[str] | None = None) -> int:
             allow_api_fallback=args.allow_api_fallback,
         )
         if rc != 0:
-            if args.publish and _has_publish_pending(config.REPORTS_DIR):
-                _run_optional_publish(config.REPORTS_DIR)
             return rc
         if args.refresh_updates:
             _run_optional_update_refresh()

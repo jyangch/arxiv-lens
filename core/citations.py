@@ -137,9 +137,6 @@ def _fetch_json(
         raise CitationError(f'{provider_label} request failed: {exc}') from exc
 
 
-_http_get_json = _fetch_json
-
-
 def query_scix_batch(pids: list[str], token: str) -> dict[str, dict]:
     """Query NASA SciX / ADS API for up to ``_SCIX_CHUNK`` bare arXiv IDs.
 

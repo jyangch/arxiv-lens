@@ -319,11 +319,6 @@ def _parse_listing_details(html: str) -> dict[datetime.date, dict]:
     return listings
 
 
-def _parse_listing(html: str) -> dict[datetime.date, list[str]]:
-    """Map each announcement date on a pastweek page to its arXiv ids, in page order."""
-    return {day: entry['ids'] for day, entry in _parse_listing_details(html).items()}
-
-
 def fetch_listings_by_category() -> dict[str, dict[datetime.date, dict]] | None:
     """Return per-category pastweek listing metadata, or ``None`` if unreachable.
 

@@ -107,10 +107,6 @@ def _mark_publish_pending(date_iso: str, reports_dir: str | None = None) -> None
     publisher.mark_publish_pending(date_iso, reports_dir)
 
 
-def _clear_publish_pending(reports_dir: str | None = None) -> None:
-    publisher.clear_publish_pending(reports_dir)
-
-
 def _ensure_report_synced(date_str: str, reports_dir: str) -> tuple[bool, bool]:
     """Verify and repair card-level SQLite sync using ``corpus.verify_report_sync``."""
     db_path = resolve_db_path(reports_dir)

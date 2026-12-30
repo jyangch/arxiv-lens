@@ -307,9 +307,6 @@ def resolve_agy_cli() -> str:
     return 'agy'
 
 
-_resolve_agy_cli = resolve_agy_cli
-
-
 def _generate_with_gemini_api(prompt: str) -> str:
     """Generate text via the official Google GenAI SDK."""
     if not config.GEMINI_API_KEY:
@@ -499,9 +496,6 @@ def resolve_codex_cli() -> str:
     if path:
         return path
     return 'codex'
-
-
-_resolve_codex_cli = resolve_codex_cli
 
 
 def _build_codex_env(codex_cli: str) -> dict[str, str]:

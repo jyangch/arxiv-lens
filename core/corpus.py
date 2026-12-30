@@ -712,10 +712,6 @@ def upsert_raw_papers(
     return count
 
 
-def _hash_fragment_text(fragment_html: str) -> str:
-    return hash_fragment_text(fragment_html)
-
-
 def _hash_raw_papers(papers: list[dict] | None) -> str:
     if not papers:
         return ''
@@ -770,7 +766,7 @@ def _record_report_sync_with_conn(
 ) -> None:
     """Persist the synced fragment/raw content fingerprint for ``report_date``."""
     ordered_pairs, _ = _extract_ordered_card_pairs(fragment_html)
-    frag_sha = _hash_fragment_text(fragment_html)
+    frag_sha = hash_fragment_text(fragment_html)
     raw_sha = _hash_raw_papers(raw_papers)
     now_ts = time.time()
     conn.execute(
@@ -994,7 +990,7 @@ def verify_report_sync(
         return (True, False)
 
     expected_pids = {str(pair[0]) for pair in ordered_pairs}
-    disk_frag_sha = _hash_fragment_text(frag_html)
+    disk_frag_sha = hash_fragment_text(frag_html)
     expected_pids_json = json.dumps(ordered_pairs, ensure_ascii=False, separators=(',', ':'))
     raw_cached, is_schema_v2_cache = _load_validated_listing_cache(report_date, target_reports)
     if raw_cached and is_schema_v2_cache:

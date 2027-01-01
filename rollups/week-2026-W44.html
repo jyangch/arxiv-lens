@@ -1,0 +1,1977 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Oct 26 – Nov 1, 2026 · Week Rollup · arXiv Lens</title>
+  <script>
+    (function() {
+      try {
+        if (window.self !== window.top) document.documentElement.classList.add('in-frame');
+      } catch (_e) {
+        document.documentElement.classList.add('in-frame');
+      }
+      var defaultLang = 'zh';
+      window.__ARXIV_DEFAULT_LANG__ = defaultLang;
+      try {
+        var lang = localStorage.getItem('arxiv-report:lang');
+        var normLang = (lang === 'en' || lang === 'zh') ? lang : defaultLang;
+        document.documentElement.dataset.lang = normLang;
+        document.documentElement.lang = normLang === 'en' ? 'en' : 'zh-CN';
+      } catch (_e) {
+        document.documentElement.dataset.lang = defaultLang;
+        document.documentElement.lang = defaultLang === 'en' ? 'en' : 'zh-CN';
+      }
+      var meta = document.querySelector ? document.querySelector('meta[name="color-scheme"]') : null;
+      try {
+        var t = localStorage.getItem('arxiv-report:theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.dataset.theme = t;
+          if (meta) meta.setAttribute('content', t);
+          return;
+        }
+      } catch (_e) {}
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.dataset.theme = 'dark';
+      } else {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=a66c7b4a" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Outfit:wght@400..600&display=swap" />
+  <link rel="stylesheet" href="../style.css?v=ab237cd2" />
+  <style>.card-topic-pill[data-topic="grb"] { --dot: #b45309; }
+.card-topic-pill[data-topic="efxt"] { --dot: #c2410c; }
+.card-topic-pill[data-topic="frb"] { --dot: #be185d; }
+.card-topic-pill[data-topic="sne_kn"] { --dot: #b91c1c; }
+.card-topic-pill[data-topic="tde_qpe"] { --dot: #9f1239; }
+.card-topic-pill[data-topic="ns_psr"] { --dot: #0f766e; }
+.card-topic-pill[data-topic="xrb_wd"] { --dot: #0369a1; }
+.card-topic-pill[data-topic="gw"] { --dot: #6d28d9; }
+.card-topic-pill[data-topic="bh_gr"] { --dot: #1d4ed8; }
+.card-topic-pill[data-topic="agn"] { --dot: #4338ca; }
+.card-topic-pill[data-topic="snr_icm"] { --dot: #4d7c0f; }
+.card-topic-pill[data-topic="vhe"] { --dot: #047857; }
+.card-topic-pill[data-topic="cr_nu"] { --dot: #15803d; }
+.card-topic-pill[data-topic="dm_alp"] { --dot: #7e22ce; }
+.card-topic-pill[data-topic="plasma"] { --dot: #0e7490; }
+.card-topic-pill[data-topic="inst_ml"] { --dot: #475569; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="grb"] { --dot: #fbbf24; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="efxt"] { --dot: #fb923c; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="frb"] { --dot: #f472b6; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="sne_kn"] { --dot: #f87171; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="tde_qpe"] { --dot: #fda4af; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="ns_psr"] { --dot: #5eead4; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="xrb_wd"] { --dot: #7dd3fc; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="gw"] { --dot: #c4b5fd; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="bh_gr"] { --dot: #93c5fd; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="agn"] { --dot: #a5b4fc; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="snr_icm"] { --dot: #bef264; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="vhe"] { --dot: #6ee7b7; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="cr_nu"] { --dot: #86efac; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="dm_alp"] { --dot: #d8b4fe; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="plasma"] { --dot: #67e8f9; }
+:root[data-theme="dark"] .card-topic-pill[data-topic="inst_ml"] { --dot: #cbd5e1; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="grb"] { --dot: #fbbf24; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="efxt"] { --dot: #fb923c; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="frb"] { --dot: #f472b6; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="sne_kn"] { --dot: #f87171; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="tde_qpe"] { --dot: #fda4af; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="ns_psr"] { --dot: #5eead4; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="xrb_wd"] { --dot: #7dd3fc; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="gw"] { --dot: #c4b5fd; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="bh_gr"] { --dot: #93c5fd; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="agn"] { --dot: #a5b4fc; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="snr_icm"] { --dot: #bef264; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="vhe"] { --dot: #6ee7b7; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="cr_nu"] { --dot: #86efac; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="dm_alp"] { --dot: #d8b4fe; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="plasma"] { --dot: #67e8f9; }
+  :root:not([data-theme="light"]) .card-topic-pill[data-topic="inst_ml"] { --dot: #cbd5e1; }
+}</style>
+  <script>
+    window.__ARXIV_CAN_WRITE__ = false;
+    window.__ARXIV_STATIC_SITE__ = true;
+    window.__ARXIV_NAV__ = {};
+  </script>
+  
+  <script src="../ui_shell.js?v=16d611bf" defer></script>
+  <script src="../corpus_cards.js?v=94bde5df" defer></script>
+</head>
+<body class="standalone-rollup-body">
+  <div class="corpus-page rollup-page">
+  <header class="corpus-header">
+    <div class="page-heading">
+      <span class="page-head-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19V11M10 19V5M16 19v-8M20 19H4"/></svg>
+      </span>
+      <div class="page-head-titles">
+        <h2>Oct 26 – Nov 1, 2026</h2>
+        <span class="page-head-sep" aria-hidden="true"></span>
+        <p class="page-head-sub">Week rollup</p>
+      </div>
+    </div>
+    <div class="header-right">
+      <p class="corpus-stats-line">
+        <span>129 papers</span>
+        <span class="ui-sep" aria-hidden="true"></span>
+        <span>4 digest days</span>
+      </p>
+      
+        <div class="standalone-controls">
+          <button id="lang-toggle" type="button" class="lang-toggle-btn" title="Switch content language (中文 / EN)" aria-label="Switch content language">
+            <span class="lang-opt" data-lang-opt="zh">中</span><span class="lang-opt" data-lang-opt="en">EN</span>
+          </button>
+          <button id="theme-toggle" type="button" class="theme-toggle-btn" title="Toggle theme" aria-label="Toggle color theme">
+            <svg class="ico-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8" />
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+            <svg class="ico-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M20.2 14.5A8.5 8.5 0 0 1 9.5 3.8a8.5 8.5 0 1 0 10.7 10.7z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      
+    </div>
+  </header>
+
+  <div class="rollup-tab-bar" data-rollup-tabs>
+    <div class="seg-group rollup-seg-group" role="tablist" aria-label="Rollup sections">
+      <button type="button"
+              id="rollup-tab-overview"
+              class="seg-item is-active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="rollup-panel-overview"
+              data-rollup-tab="overview">Overview</button>
+      <button type="button"
+              id="rollup-tab-highlights"
+              class="seg-item"
+              role="tab"
+              aria-selected="false"
+              aria-controls="rollup-panel-highlights"
+              data-rollup-tab="highlights"
+              tabindex="-1">Period Highlights</button>
+      
+    </div>
+    
+  </div>
+
+  <div id="rollup-panel-overview"
+       class="rollup-tabpanel"
+       role="tabpanel"
+       aria-labelledby="rollup-tab-overview"
+       data-rollup-panel="overview">
+    
+      <section class="rollup-card matrix-card">
+        <div class="rollup-section-head">
+          <h3>Topic-Time Matrix</h3>
+          <span class="rollup-muted"><span>16 active topics</span><span class="ui-sep" aria-hidden="true"></span><span>4 periods</span></span>
+        </div>
+        <div class="matrix-scroll" tabindex="0" role="region" aria-label="Topic by time matrix">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th scope="col" class="matrix-topic-col">Topic</th>
+                
+                  <th scope="col"><a href="../index.html#day/2026-10-26" target="_top">10-26 Mon</a></th>
+                
+                  <th scope="col"><a href="../index.html#day/2026-10-27" target="_top">10-27 Tue</a></th>
+                
+                  <th scope="col"><a href="../index.html#day/2026-10-28" target="_top">10-28 Wed</a></th>
+                
+                  <th scope="col"><a href="../index.html#day/2026-10-30" target="_top">10-30 Fri</a></th>
+                
+                <th scope="col" class="matrix-tot-col">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=ns_psr" target="_top" title="Neutron Stars, Pulsars &amp; Magnetars (NS / PSR)">
+                      <span class="card-topic-pill" data-topic="ns_psr">NS/PSR</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">中子星、脉冲星与磁星（NS / Pulsar / Magnetar）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">Neutron Stars, Pulsars &amp; Magnetars (NS / PSR)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-1">2</td>
+                  
+                    <td class="heat-2">6</td>
+                  
+                    <td class="heat-2">9</td>
+                  
+                    <td class="heat-3">10</td>
+                  
+                  <td class="matrix-tot-cell">27</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=gw" target="_top" title="Gravitational Waves &amp; Mergers (GW)">
+                      <span class="card-topic-pill" data-topic="gw">GW</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">致密双星并合与引力波（GW / Mergers）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">Gravitational Waves &amp; Mergers (GW)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-1">3</td>
+                  
+                    <td class="heat-1">2</td>
+                  
+                    <td class="heat-2">5</td>
+                  
+                    <td class="heat-4">15</td>
+                  
+                  <td class="matrix-tot-cell">25</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=agn" target="_top" title="AGN, Blazars &amp; Relativistic Jets (AGN)">
+                      <span class="card-topic-pill" data-topic="agn">AGN</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">活动星系核、耀变体与喷流（AGN / Blazar / Jets）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">AGN, Blazars &amp; Relativistic Jets (AGN)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-1">4</td>
+                  
+                    <td class="heat-1">4</td>
+                  
+                    <td class="heat-1">3</td>
+                  
+                    <td class="heat-2">6</td>
+                  
+                  <td class="matrix-tot-cell">17</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=sne_kn" target="_top" title="Supernovae &amp; Kilonovae (SNe / KN)">
+                      <span class="card-topic-pill" data-topic="sne_kn">SNe/KN</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">超新星与千新星（SNe / Kilonova / FBOT）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">Supernovae &amp; Kilonovae (SNe / KN)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-1">3</td>
+                  
+                    <td class="heat-1">4</td>
+                  
+                    <td class="heat-1">4</td>
+                  
+                    <td class="heat-1">4</td>
+                  
+                  <td class="matrix-tot-cell">15</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=xrb_wd" target="_top" title="X-ray Binaries, ULXs &amp; Accreting WDs (XRB / WD)">
+                      <span class="card-topic-pill" data-topic="xrb_wd">XRB/WD</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">X 射线双星、白矮星新星与恒星耀发（XRB / ULX / CV / Nova）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">X-ray Binaries, ULXs &amp; Accreting WDs (XRB / WD)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-1">2</td>
+                  
+                    <td class="heat-2">5</td>
+                  
+                    <td class="heat-1">4</td>
+                  
+                    <td class="heat-1">4</td>
+                  
+                  <td class="matrix-tot-cell">15</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=inst_ml" target="_top" title="Instrumentation, Missions &amp; Methods (Inst / ML)">
+                      <span class="card-topic-pill" data-topic="inst_ml">Inst/ML</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">高能仪器载荷、标定管线与统计机器学习（Instrumentation / Pipelines / ML）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">Instrumentation, Missions &amp; Methods (Inst / ML)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-0">·</td>
+                  
+                    <td class="heat-1">2</td>
+                  
+                    <td class="heat-2">5</td>
+                  
+                    <td class="heat-2">5</td>
+                  
+                  <td class="matrix-tot-cell">12</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=cr_nu" target="_top" title="Cosmic Rays &amp; High-Energy Neutrinos (CR / ν)">
+                      <span class="card-topic-pill" data-topic="cr_nu">CR/ν</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">宇宙射线与高能中微子（CR / UHECR / HE ν）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">Cosmic Rays &amp; High-Energy Neutrinos (CR / ν)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-1">4</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                    <td class="heat-1">3</td>
+                  
+                    <td class="heat-1">3</td>
+                  
+                  <td class="matrix-tot-cell">11</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=snr_icm" target="_top" title="SNRs, Diffuse ISM &amp; Galaxy Clusters (SNR / ICM)">
+                      <span class="card-topic-pill" data-topic="snr_icm">SNR/ICM</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">超新星遗迹、银盘扩散辐射与星系团（SNR / ISM / ICM）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">SNRs, Diffuse ISM &amp; Galaxy Clusters (SNR / ICM)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-1">2</td>
+                  
+                    <td class="heat-1">4</td>
+                  
+                    <td class="heat-1">2</td>
+                  
+                    <td class="heat-1">2</td>
+                  
+                  <td class="matrix-tot-cell">10</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=bh_gr" target="_top" title="Black Hole Physics &amp; Strong Gravity (BH / GR)">
+                      <span class="card-topic-pill" data-topic="bh_gr">BH/GR</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">黑洞强场引力与视界物理（BH / Strong Gravity / EHT / Sgr A*）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">Black Hole Physics &amp; Strong Gravity (BH / GR)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-1">2</td>
+                  
+                    <td class="heat-0">·</td>
+                  
+                    <td class="heat-1">2</td>
+                  
+                    <td class="heat-1">4</td>
+                  
+                  <td class="matrix-tot-cell">8</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=dm_alp" target="_top" title="Dark Matter, Axions &amp; New Physics (DM / ALP)">
+                      <span class="card-topic-pill" data-topic="dm_alp">DM/ALP</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">暗物质、轴子与天体粒子新物理（DM / ALP / PBH / New Physics）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">Dark Matter, Axions &amp; New Physics (DM / ALP)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-0">·</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                    <td class="heat-1">3</td>
+                  
+                    <td class="heat-1">4</td>
+                  
+                  <td class="matrix-tot-cell">8</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=grb" target="_top" title="Gamma-Ray Bursts (GRB)">
+                      <span class="card-topic-pill" data-topic="grb">GRB</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">伽马射线暴（GRB）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">Gamma-Ray Bursts (GRB)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-1">3</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                  <td class="matrix-tot-cell">6</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=frb" target="_top" title="Fast Radio Bursts (FRB)">
+                      <span class="card-topic-pill" data-topic="frb">FRB</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">快速射电暴（FRB）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">Fast Radio Bursts (FRB)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-0">·</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                    <td class="heat-1">3</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                  <td class="matrix-tot-cell">5</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=tde_qpe" target="_top" title="TDEs &amp; Nuclear Transients (TDE / QPE)">
+                      <span class="card-topic-pill" data-topic="tde_qpe">TDE/QPE</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">潮汐瓦解与核区暂现源（TDE / QPE）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">TDEs &amp; Nuclear Transients (TDE / QPE)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-1">1</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                    <td class="heat-0">·</td>
+                  
+                    <td class="heat-1">3</td>
+                  
+                  <td class="matrix-tot-cell">5</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=efxt" target="_top" title="Fast X-ray Transients (FXT / EP)">
+                      <span class="card-topic-pill" data-topic="efxt">FXT/EP</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">快 X 射线暂现源（FXT / EP）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">Fast X-ray Transients (FXT / EP)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-1">1</td>
+                  
+                    <td class="heat-1">2</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                    <td class="heat-0">·</td>
+                  
+                  <td class="matrix-tot-cell">4</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=plasma" target="_top" title="High-Energy Plasma, Shocks &amp; Radiation (Plasma)">
+                      <span class="card-topic-pill" data-topic="plasma">Plasma</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">高能等离子体、激波与辐射机制（Plasma / MHD / Shocks / Radiation）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">High-Energy Plasma, Shocks &amp; Radiation (Plasma)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-0">·</td>
+                  
+                    <td class="heat-0">·</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                    <td class="heat-1">3</td>
+                  
+                  <td class="matrix-tot-cell">4</td>
+                </tr>
+              
+                <tr>
+                  <th scope="row">
+                    <a class="matrix-topic-link" href="../index.html#search/?topic=vhe" target="_top" title="TeV-PeV Gamma-Ray Astronomy (VHE)">
+                      <span class="card-topic-pill" data-topic="vhe">VHE</span>
+                      
+                        <span class="matrix-topic-name corpus-lang-zh has-en-pair">甚高能与超高能伽马天文（VHE / PeVatron）</span>
+                        <span class="matrix-topic-name corpus-lang-en has-zh-pair">TeV-PeV Gamma-Ray Astronomy (VHE)</span>
+                      
+                    </a>
+                  </th>
+                  
+                    <td class="heat-0">·</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                    <td class="heat-0">·</td>
+                  
+                    <td class="heat-1">1</td>
+                  
+                  <td class="matrix-tot-cell">2</td>
+                </tr>
+              
+            </tbody>
+          </table>
+        </div>
+      </section>
+    
+
+    <section class="rollup-grid">
+      <article class="rollup-card">
+        <h3>Topic Breakdown</h3>
+        
+          <div class="topic-bars">
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=ns_psr" target="_top" title="Neutron Stars, Pulsars &amp; Magnetars (NS / PSR)">
+                <span class="card-topic-pill" data-topic="ns_psr">NS/PSR</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="ns_psr" style="width: 100.0%;"></span>
+                </span>
+                <span class="topic-bar-val">27</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=gw" target="_top" title="Gravitational Waves &amp; Mergers (GW)">
+                <span class="card-topic-pill" data-topic="gw">GW</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="gw" style="width: 92.6%;"></span>
+                </span>
+                <span class="topic-bar-val">25</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=agn" target="_top" title="AGN, Blazars &amp; Relativistic Jets (AGN)">
+                <span class="card-topic-pill" data-topic="agn">AGN</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="agn" style="width: 63.0%;"></span>
+                </span>
+                <span class="topic-bar-val">17</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=sne_kn" target="_top" title="Supernovae &amp; Kilonovae (SNe / KN)">
+                <span class="card-topic-pill" data-topic="sne_kn">SNe/KN</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="sne_kn" style="width: 55.6%;"></span>
+                </span>
+                <span class="topic-bar-val">15</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=xrb_wd" target="_top" title="X-ray Binaries, ULXs &amp; Accreting WDs (XRB / WD)">
+                <span class="card-topic-pill" data-topic="xrb_wd">XRB/WD</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="xrb_wd" style="width: 55.6%;"></span>
+                </span>
+                <span class="topic-bar-val">15</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=inst_ml" target="_top" title="Instrumentation, Missions &amp; Methods (Inst / ML)">
+                <span class="card-topic-pill" data-topic="inst_ml">Inst/ML</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="inst_ml" style="width: 44.4%;"></span>
+                </span>
+                <span class="topic-bar-val">12</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=cr_nu" target="_top" title="Cosmic Rays &amp; High-Energy Neutrinos (CR / ν)">
+                <span class="card-topic-pill" data-topic="cr_nu">CR/ν</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="cr_nu" style="width: 40.7%;"></span>
+                </span>
+                <span class="topic-bar-val">11</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=snr_icm" target="_top" title="SNRs, Diffuse ISM &amp; Galaxy Clusters (SNR / ICM)">
+                <span class="card-topic-pill" data-topic="snr_icm">SNR/ICM</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="snr_icm" style="width: 37.0%;"></span>
+                </span>
+                <span class="topic-bar-val">10</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=bh_gr" target="_top" title="Black Hole Physics &amp; Strong Gravity (BH / GR)">
+                <span class="card-topic-pill" data-topic="bh_gr">BH/GR</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="bh_gr" style="width: 29.6%;"></span>
+                </span>
+                <span class="topic-bar-val">8</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=dm_alp" target="_top" title="Dark Matter, Axions &amp; New Physics (DM / ALP)">
+                <span class="card-topic-pill" data-topic="dm_alp">DM/ALP</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="dm_alp" style="width: 29.6%;"></span>
+                </span>
+                <span class="topic-bar-val">8</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=grb" target="_top" title="Gamma-Ray Bursts (GRB)">
+                <span class="card-topic-pill" data-topic="grb">GRB</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="grb" style="width: 22.2%;"></span>
+                </span>
+                <span class="topic-bar-val">6</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=frb" target="_top" title="Fast Radio Bursts (FRB)">
+                <span class="card-topic-pill" data-topic="frb">FRB</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="frb" style="width: 18.5%;"></span>
+                </span>
+                <span class="topic-bar-val">5</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=tde_qpe" target="_top" title="TDEs &amp; Nuclear Transients (TDE / QPE)">
+                <span class="card-topic-pill" data-topic="tde_qpe">TDE/QPE</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="tde_qpe" style="width: 18.5%;"></span>
+                </span>
+                <span class="topic-bar-val">5</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=efxt" target="_top" title="Fast X-ray Transients (FXT / EP)">
+                <span class="card-topic-pill" data-topic="efxt">FXT/EP</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="efxt" style="width: 14.8%;"></span>
+                </span>
+                <span class="topic-bar-val">4</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=plasma" target="_top" title="High-Energy Plasma, Shocks &amp; Radiation (Plasma)">
+                <span class="card-topic-pill" data-topic="plasma">Plasma</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="plasma" style="width: 14.8%;"></span>
+                </span>
+                <span class="topic-bar-val">4</span>
+              </a>
+            
+              <a class="topic-bar-row" href="../index.html#search/?topic=vhe" target="_top" title="TeV-PeV Gamma-Ray Astronomy (VHE)">
+                <span class="card-topic-pill" data-topic="vhe">VHE</span>
+                <span class="topic-bar-track">
+                  <span class="topic-bar-fill" data-topic="vhe" style="width: 7.4%;"></span>
+                </span>
+                <span class="topic-bar-val">2</span>
+              </a>
+            
+          </div>
+        
+      </article>
+
+      <article class="rollup-card">
+        <h3>Publishing Timeline</h3>
+        
+          <div class="timeline-bars">
+            
+              <a class="timeline-bar-col"
+                 href="../index.html#day/2026-10-26" target="_top"
+                 title="10-26 Mon: 20 papers (20 digested)">
+                <span class="timeline-bar-num">20</span>
+                <span class="timeline-bar-track">
+                  <span class="timeline-bar-fill has-digest"
+                        style="height: 41.7%;"></span>
+                </span>
+                
+                
+                
+                <span class="timeline-bar-lbl">
+                  <span class="timeline-bar-date">10-26</span>
+                  <span class="timeline-bar-sub">Mon</span>
+                </span>
+              </a>
+            
+              <a class="timeline-bar-col"
+                 href="../index.html#day/2026-10-27" target="_top"
+                 title="10-27 Tue: 28 papers (28 digested)">
+                <span class="timeline-bar-num">28</span>
+                <span class="timeline-bar-track">
+                  <span class="timeline-bar-fill has-digest"
+                        style="height: 58.3%;"></span>
+                </span>
+                
+                
+                
+                <span class="timeline-bar-lbl">
+                  <span class="timeline-bar-date">10-27</span>
+                  <span class="timeline-bar-sub">Tue</span>
+                </span>
+              </a>
+            
+              <a class="timeline-bar-col"
+                 href="../index.html#day/2026-10-28" target="_top"
+                 title="10-28 Wed: 33 papers (33 digested)">
+                <span class="timeline-bar-num">33</span>
+                <span class="timeline-bar-track">
+                  <span class="timeline-bar-fill has-digest"
+                        style="height: 68.8%;"></span>
+                </span>
+                
+                
+                
+                <span class="timeline-bar-lbl">
+                  <span class="timeline-bar-date">10-28</span>
+                  <span class="timeline-bar-sub">Wed</span>
+                </span>
+              </a>
+            
+              <a class="timeline-bar-col"
+                 href="../index.html#day/2026-10-30" target="_top"
+                 title="10-30 Fri: 48 papers (48 digested)">
+                <span class="timeline-bar-num">48</span>
+                <span class="timeline-bar-track">
+                  <span class="timeline-bar-fill has-digest"
+                        style="height: 100.0%;"></span>
+                </span>
+                
+                
+                
+                <span class="timeline-bar-lbl">
+                  <span class="timeline-bar-date">10-30</span>
+                  <span class="timeline-bar-sub">Fri</span>
+                </span>
+              </a>
+            
+          </div>
+        
+
+        
+          <h3 class="rollup-subhead">Research Methods</h3>
+          <div class="rollup-chips-row">
+            
+              <a class="obj-tag is-plain" href="../index.html#search/?method=Observation" target="_top"><span>Observation</span><span class="ui-sep" aria-hidden="true"></span><span>32 (24.8%)</span></a>
+            
+              <a class="obj-tag is-plain" href="../index.html#search/?method=Modeling" target="_top"><span>Modeling</span><span class="ui-sep" aria-hidden="true"></span><span>47 (36.4%)</span></a>
+            
+              <a class="obj-tag is-plain" href="../index.html#search/?method=Simulation" target="_top"><span>Simulation</span><span class="ui-sep" aria-hidden="true"></span><span>28 (21.7%)</span></a>
+            
+              <a class="obj-tag is-plain" href="../index.html#search/?method=Theory" target="_top"><span>Theory</span><span class="ui-sep" aria-hidden="true"></span><span>22 (17.1%)</span></a>
+            
+          </div>
+        
+
+        
+          <h3 class="rollup-subhead">Top Astrophysical Objects</h3>
+          <div class="rollup-chips-row">
+            
+              <a class="obj-tag" href="../index.html#search/GW170817" target="_top">GW170817 (3)</a>
+            
+              <a class="obj-tag" href="../index.html#search/GRB%20221009A" target="_top">GRB 221009A (3)</a>
+            
+              <a class="obj-tag" href="../index.html#search/GW200105" target="_top">GW200105 (2)</a>
+            
+              <a class="obj-tag" href="../index.html#search/PSR%20J0740%2B6620" target="_top">PSR J0740+6620 (2)</a>
+            
+              <a class="obj-tag" href="../index.html#search/Her%20X-1" target="_top">Her X-1 (2)</a>
+            
+              <a class="obj-tag" href="../index.html#search/FRB%2020240209A" target="_top">FRB 20240209A (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/3C%20279" target="_top">3C 279 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/GW200115" target="_top">GW200115 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/GW230529" target="_top">GW230529 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/SN%202024afav" target="_top">SN 2024afav (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/GRB%20910711" target="_top">GRB 910711 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/GRB%20200415A" target="_top">GRB 200415A (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/SN%202026dyr" target="_top">SN 2026dyr (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/Swift%20J0243.6%2B6124" target="_top">Swift J0243.6+6124 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/PSR%20J0835-4510" target="_top">PSR J0835-4510 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/GW230518_125908" target="_top">GW230518_125908 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/GW230529_181500" target="_top">GW230529_181500 (1)</a>
+            
+              <a class="obj-tag" href="../index.html#search/GW200105_162426" target="_top">GW200105_162426 (1)</a>
+            
+          </div>
+        
+      </article>
+    </section>
+  </div>
+
+  <div id="rollup-panel-highlights"
+       class="rollup-tabpanel"
+       role="tabpanel"
+       aria-labelledby="rollup-tab-highlights"
+       data-rollup-panel="highlights"
+       hidden>
+    
+    
+    
+    
+  <div class="corpus-list">
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.39240v1", "authors": "Joseph R. Farah, Logan J. Prust, Hang Yu", "caveat": "\u53ea\u6709\u5355\u4e2a\u4e8b\u4ef6\uff0c\u5468\u671f\u8bef\u5dee\u8fbe \u00b14\u20138 d\uff0c\u5bf9\u5173\u7cfb\u5f62\u5f0f\u7684\u68c0\u9a8c\u7cbe\u5ea6\u6709\u9650\u3002\u53ef\u5728 LSST \u4e0e ZTF \u7684 SLSN \u6837\u672c\u4e2d\u7cfb\u7edf\u641c\u7d22\u5468\u671f\u6027\u8c03\u5236\uff0c\u68c0\u9a8c\u666e\u9002\u5173\u7cfb\u5728\u4e0d\u540c\u81ea\u8f6c\u51cf\u6162\u65f6\u6807\u4e0b\u662f\u5426\u90fd\u6210\u7acb\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u7531\u8fdb\u52a8\u76d8\u6a21\u578b\u63a8\u5bfc\u5468\u671f\u5bfc\u6570\u4e0e\u5149\u53d8\u53d8\u6697\u7387\u4e4b\u95f4\u7684\u666e\u9002\u5173\u7cfb\u3002\u5229\u7528\u672a\u8c03\u5236\u5149\u53d8\u6d4b\u5f97\u7684\u81ea\u8f6c\u51cf\u6162\u65f6\u6807\u5916\u63a8 chirp \u6f14\u5316\uff0c\u518d\u7528\u6301\u7eed\u540e\u968f\u6d4b\u5149\u68c0\u9a8c\u3002", "methodEn": "", "methodTag": "Modeling", "number": 13, "objects": ["SN 2024afav"], "question": "\"\u8fdb\u52a8\u76d8\u843d\u5411\u53d8\u6697\u78c1\u661f\"\u6a21\u578b\u80fd\u5426\u7ed9\u51fa\u4e0e\u5f52\u4e00\u5316\u65e0\u5173\u7684\u53ef\u8bc1\u4f2a\u9884\u8a00\uff1f\u5177\u4f53\u68c0\u9a8c SN 2024afav \u5149\u53d8\u8c03\u5236\u7684\u9891\u7387\u4e0a\u5347\uff08chirp\uff09\u662f\u5426\u4f1a\u6309\u9884\u8a00\u505c\u6b62\u5e76\u53cd\u8f6c\u3002", "questionEn": "", "reportDate": "2026-10-30", "reportHref": "index.html#day/2026-10-30/p13", "result": "\u5df2\u53d1\u8868\u7684 chirp \u4ece P(99 d) ~ 39 \u00b1 8 d \u7f29\u77ed\u5230 P(166 d) ~ 17 \u00b1 5 d\u3002\u666e\u9002\u5173\u7cfb\u9884\u8a00 chirp \u5e94\u5728 t \u2248 150 d \u9644\u8fd1\u505c\u6b62\u5e76\u53cd\u8f6c\u3002\u540e\u968f\u89c2\u6d4b\u65b0\u53d1\u73b0 5 \u4e2a\u8c03\u5236\uff0cchirp \u5728 t = 147 \u00b1 3 d \u53cd\u8f6c\uff0c\u5468\u671f\u4ece P(177 d) ~ 24 \u00b1 4 d \u589e\u957f\u5230 P(208 d) ~ 38 \u00b1 2 d\uff0c\u4e0e\u9884\u8a00\u4e00\u81f4\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.39240/abstract", "status": "submitted", "statusLabel": "", "summary": "Superluminous supernovae, among the brightest stellar explosions, are thought to be powered by newborn magnetars. One such event, SN 2024afav, ``chirped\u0027\u0027, displaying sinusoidal, increasing-frequency ($P(99\\textrm{ d})\\sim39\\pm8$ d to $P(166\\textrm{ d})\\sim17\\pm5$ d) light-curve modulations. The model explaining this chirp, a precessing disk falling onto the dimming magnetar, generalizes to a normalization-independent universal relation between the period derivative and the dimming rate of the light curve. Applied to the published chirp alone, with the spin-down time measured from the unmodulated light curve, the relation predicts that the chirp must halt near $t \\approx 150$ d and reverse. With continued follow-up of SN 2024afav, we report the discovery of five new modulations in which the chirp reverses ($P(177\\textrm{ d})\\sim24\\pm4$ d to $P(208\\textrm{ d})\\sim38\\pm2$ d) at $t=147\\pm3$ d, as predicted. Applied to chirping events from upcoming surveys, the relation could identify the precession mechanism and disk physics of each engine.", "titleEn": "A universal relation predicts the observed reversal of a supernova chirp", "titleZh": "\u4e00\u6761\u666e\u9002\u5173\u7cfb\u9884\u8a00\u5e76\u88ab\u89c2\u6d4b\u8bc1\u5b9e\u7684\u8d85\u65b0\u661f chirp \u53cd\u8f6c", "topics": ["sne_kn"], "url": "http://arxiv.org/abs/2610.39240v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#1</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-30/p13" target="_top">2026-10-30 #13</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.39240v1" target="_blank" rel="noopener noreferrer">2610.39240v1</a>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.39240" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">一条普适关系预言并被观测证实的超新星 chirp 反转</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">A universal relation predicts the observed reversal of a supernova chirp</p>
+        
+        
+          <p class="corpus-authors">Joseph R. Farah, Logan J. Prust, Hang Yu</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>&#34;进动盘落向变暗磁星&#34;模型能否给出与归一化无关的可证伪预言？具体检验 SN 2024afav 光变调制的频率上升（chirp）是否会按预言停止并反转。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Modeling]</span>由进动盘模型推导周期导数与光变变暗率之间的普适关系。利用未调制光变测得的自转减慢时标外推 chirp 演化，再用持续后随测光检验。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>已发表的 chirp 从 P(99 d) ~ 39 ± 8 d 缩短到 P(166 d) ~ 17 ± 5 d。普适关系预言 chirp 应在 t ≈ 150 d 附近停止并反转。后随观测新发现 5 个调制，chirp 在 t = 147 ± 3 d 反转，周期从 P(177 d) ~ 24 ± 4 d 增长到 P(208 d) ~ 38 ± 2 d，与预言一致。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>只有单个事件，周期误差达 ±4–8 d，对关系形式的检验精度有限。可在 LSST 与 ZTF 的 SLSN 样本中系统搜索周期性调制，检验普适关系在不同自转减慢时标下是否都成立。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> Superluminous supernovae, among the brightest stellar explosions, are thought to be powered by newborn magnetars. One such event, SN 2024afav, ``chirped&#39;&#39;, displaying sinusoidal, increasing-frequency ($P(99\textrm{ d})\sim39\pm8$ d to $P(166\textrm{ d})\sim17\pm5$ d) light-curve modulations. The model explaining this chirp, a precessing disk falling onto the dimming magnetar, generalizes to a normalization-independent universal relation between the period derivative and the dimming rate of the light curve. Applied to the published chirp alone, with the spin-down time measured from the unmodulated light curve, the relation predicts that the chirp must halt near $t \approx 150$ d and reverse. With continued follow-up of SN 2024afav, we report the discovery of five new modulations in which the chirp reverses ($P(177\textrm{ d})\sim24\pm4$ d to $P(208\textrm{ d})\sim38\pm2$ d) at $t=147\pm3$ d, as predicted. Applied to chirping events from upcoming surveys, the relation could identify the precession mechanism and disk physics of each engine.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="sne_kn" href="../index.html#search/?topic=sne_kn" target="_top">SNe/KN</a>
+            
+            
+              
+                <a class="obj-tag" href="../index.html#search/SN%202024afav" target="_top">SN 2024afav</a>
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.39240/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.39130v1", "authors": "Run-Chao Chen, Ore Gottlieb, Bin-Bin Zhang, Yuri Levin, Dong Lai, Jun Yang, Yi-Han Iris Yin, Suo-Ning Wang", "caveat": "\u53ea\u6709 2 \u4e2a\u4e8b\u4ef6\uff0c\u8c10\u6ce2\u7ed3\u6784\u88ab\u8868\u8ff0\u4e3a\"\u53ef\u80fd\"\u7684\u8bc1\u636e\uff0c\u663e\u8457\u6027\u8fd8\u6709\u5f85\u66f4\u591a\u6837\u672c\u786e\u8ba4\u3002\u53ef\u5bf9 Fermi-GBM \u548c GECAM \u4e2d\u5b9a\u4f4d\u5230\u8fd1\u90bb\u661f\u7cfb\u7684\u77ed\u66b4\u505a\u7cfb\u7edf\u7684 kHz \u65f6\u53d8\u641c\u7d22\uff0c\u628a\u8c10\u6ce2\u5224\u636e\u4e0e\u5b9a\u4f4d\u5224\u636e\u7ed3\u5408\u8d77\u6765\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u91cd\u65b0\u5206\u6790\u4e24\u4e2a\u62a5\u9053\u8fc7 kHz QPO \u7684\u77ed GRB\uff08GRB 910711 \u548c GRB 200415A\uff09\uff0c\u5728\u9891\u57df\u641c\u7d22\u8c10\u6ce2\u7ec4\u7ec7\uff0c\u5e76\u6bd4\u8f83\u4e24\u8005\u7684\u65f6\u95f4\u4e0e\u80fd\u8c31\u6027\u8d28\u3002", "methodEn": "", "methodTag": "Observation", "number": 15, "objects": ["GRB 910711", "GRB 200415A"], "question": "\u5c11\u6570\u77ed GRB \u4e2d\u51fa\u73b0\u7684 kHz QPO \u8d77\u6e90\u4e0d\u660e\u3002\u68c0\u9a8c GRB 910711 \u7684\u65f6\u53d8\u7ed3\u6784\u662f\u5426\u4e0e\u5df2\u786e\u8ba4\u7684\u78c1\u661f\u5de8\u8000\u53d1\uff08MGF\uff09GRB 200415A \u540c\u6e90\uff0c\u4ece\u800c\u5224\u65ad GRB 910711 \u662f\u5426\u4e5f\u662f MGF \u800c\u975e\u5e76\u5408\u4e8b\u4ef6\u3002", "questionEn": "", "reportDate": "2026-10-30", "reportHref": "index.html#day/2026-10-30/p15", "result": "\u4e24\u66b4\u90fd\u663e\u793a\u56f4\u7ed5\u7ea6 360 Hz \u7279\u5f81\u9891\u7387\u7684\u7c7b\u8c10\u6ce2\u7ec4\u7ec7\uff0c\u7279\u5f81\u5ef6\u4f38\u5230 4 kHz \u4ee5\u4e0a\uff0c\u9891\u7387\u5c3a\u5ea6\u4e0e\u78c1\u661f\u632f\u8361\u6a21\u5f0f\u76f8\u7b26\u3002\u4e24\u8005\u65f6\u95f4\u4e0e\u80fd\u8c31\u7279\u5f81\u76f8\u4f3c\uff0c\u800c\u5e76\u5408\u6a21\u578b\u96be\u4ee5\u89e3\u91ca\u8fd9\u4e9b\u7279\u5f81\uff0c\u56e0\u6b64\u652f\u6301 GRB 910711 \u5c5e\u4e8e MGF \u7c7b\u4e8b\u4ef6\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.39130/abstract", "status": "published", "statusLabel": "Published (Science Advances)", "summary": "Kilohertz quasi-periodic oscillations (QPOs) have been observed in a few rare gamma-ray bursts (GRBs), but their physical origin remains uncertain. We reanalyze the two short GRBs with reported kilohertz QPOs, GRB 910711 and GRB 200415A, and find evidence for possible harmonic-like organization around a characteristic frequency scale near 360 hertz. The similar harmonic-like pattern in GRB 910711 and in the confirmed magnetar giant flare (MGF) event GRB 200415A, including features extending above 4 kilohertz, points to timing phenomenology on frequency scales relevant to magnetar oscillation modes. The temporal and spectral similarities between the two events and the difficulty of explaining these features in merger-driven scenarios favor an MGF-like interpretation of GRB 910711. This timing phenomenology may therefore provide an additional observational handle, complementary to spectral, temporal, and localization information, for distinguishing rare MGF-like transients from merger-driven GRBs.", "titleEn": "Harmonic brightness oscillations point to magnetar giant flares in rare short gamma-ray bursts", "titleZh": "\u8c10\u6ce2\u4eae\u5ea6\u632f\u8361\u6307\u5411\u7f55\u89c1\u77ed\u4f3d\u9a6c\u66b4\u4e2d\u7684\u78c1\u661f\u5de8\u8000\u53d1", "topics": ["grb", "ns_psr"], "url": "http://arxiv.org/abs/2610.39130v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#2</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-30/p15" target="_top">2026-10-30 #15</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.39130v1" target="_blank" rel="noopener noreferrer">2610.39130v1</a>
+            
+              <span class="ledger-status status-published">Published (Science Advances)</span>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.39130" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">谐波亮度振荡指向罕见短伽马暴中的磁星巨耀发</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">Harmonic brightness oscillations point to magnetar giant flares in rare short gamma-ray bursts</p>
+        
+        
+          <p class="corpus-authors">Run-Chao Chen, Ore Gottlieb, Bin-Bin Zhang, Yuri Levin, Dong Lai, Jun Yang, Yi-Han Iris Yin, Suo-Ning Wang</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>少数短 GRB 中出现的 kHz QPO 起源不明。检验 GRB 910711 的时变结构是否与已确认的磁星巨耀发（MGF）GRB 200415A 同源，从而判断 GRB 910711 是否也是 MGF 而非并合事件。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Observation]</span>重新分析两个报道过 kHz QPO 的短 GRB（GRB 910711 和 GRB 200415A），在频域搜索谐波组织，并比较两者的时间与能谱性质。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>两暴都显示围绕约 360 Hz 特征频率的类谐波组织，特征延伸到 4 kHz 以上，频率尺度与磁星振荡模式相符。两者时间与能谱特征相似，而并合模型难以解释这些特征，因此支持 GRB 910711 属于 MGF 类事件。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>只有 2 个事件，谐波结构被表述为&#34;可能&#34;的证据，显著性还有待更多样本确认。可对 Fermi-GBM 和 GECAM 中定位到近邻星系的短暴做系统的 kHz 时变搜索，把谐波判据与定位判据结合起来。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> Kilohertz quasi-periodic oscillations (QPOs) have been observed in a few rare gamma-ray bursts (GRBs), but their physical origin remains uncertain. We reanalyze the two short GRBs with reported kilohertz QPOs, GRB 910711 and GRB 200415A, and find evidence for possible harmonic-like organization around a characteristic frequency scale near 360 hertz. The similar harmonic-like pattern in GRB 910711 and in the confirmed magnetar giant flare (MGF) event GRB 200415A, including features extending above 4 kilohertz, points to timing phenomenology on frequency scales relevant to magnetar oscillation modes. The temporal and spectral similarities between the two events and the difficulty of explaining these features in merger-driven scenarios favor an MGF-like interpretation of GRB 910711. This timing phenomenology may therefore provide an additional observational handle, complementary to spectral, temporal, and localization information, for distinguishing rare MGF-like transients from merger-driven GRBs.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="grb" href="../index.html#search/?topic=grb" target="_top">GRB</a>
+            
+              <a class="card-topic-pill" data-topic="ns_psr" href="../index.html#search/?topic=ns_psr" target="_top">NS/PSR</a>
+            
+            
+              
+                <a class="obj-tag" href="../index.html#search/GRB%20910711" target="_top">GRB 910711</a>
+              
+                <a class="obj-tag" href="../index.html#search/GRB%20200415A" target="_top">GRB 200415A</a>
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.39130/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.38107v1", "authors": "Valentin Skoutnev, Andrei Beloborodov", "caveat": "\u5168\u5c40\u6a21\u62df\u80fd\u8fbe\u5230\u7684 Elsasser \u6570\u4e0e\u8f6c\u52a8\u53c2\u6570\u8ddd\u771f\u5b9e\u6052\u661f\u5185\u90e8\u4ecd\u6709\u8ddd\u79bb\uff0c\u9971\u548c\u6807\u5ea6\u5916\u63a8\u5230\u771f\u5b9e\u6052\u661f\u53ef\u80fd\u5b58\u5728\u4e0d\u786e\u5b9a\u6027\u3002\u53ef\u5c06\u78c1\u9759\u6ce2\u5206\u652f\u7684\u9971\u548c\u5904\u65b9\u690d\u5165 MESA\uff0c\u8ba1\u7b97\u7ea2\u5de8\u661f\u6838\u5fc3\u81ea\u8f6c\u7387\uff0c\u518d\u4e0e Kepler \u661f\u9707\u6d4b\u5f97\u7684\u6838\u5fc3\u81ea\u8f6c\u5bf9\u6bd4\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u7528\u5168\u5c40\u6a21\u62df\u9a8c\u8bc1\u6700\u8fd1\u5b8c\u6210\u7684 Tayler \u4e0d\u7a33\u5b9a\u6027\u7ebf\u6027\u7406\u8bba\uff0c\u5e76\u8ffd\u8e2a\u78c1\u9759\u6ce2\u548c\u60ef\u6027\u6ce2\u4e24\u4e2a\u5206\u652f\u7684\u975e\u7ebf\u6027\u9971\u548c\u4e0e\u73af\u5411\u573a\u8017\u6563\u3002", "methodEn": "", "methodTag": "Simulation", "number": 47, "objects": [], "question": "Tayler \u4e0d\u7a33\u5b9a\u6027\u7684\u975e\u7ebf\u6027\u9971\u548c\u662f Tayler\u2013Spruit \u53d1\u7535\u673a\u95ed\u73af\u7684\u5173\u952e\uff0c\u4f46\u81f3\u4eca\u4e0d\u6e05\u695a\u3002\u95ee\u9898\u662f\u5b83\u4ee5\u5927\u632f\u5e45\uff08Spruit 2002\uff09\u8fd8\u662f\u5c0f\u632f\u5e45\uff08Fuller et al. 2019\uff09\u9971\u548c\uff0c\u8fd9\u51b3\u5b9a\u4e86\u6052\u661f\u5185\u90e8\u7684\u89d2\u52a8\u91cf\u8f93\u8fd0\u3002", "questionEn": "", "reportDate": "2026-10-30", "reportHref": "index.html#day/2026-10-30/p47", "result": "\u6a21\u62df\u8bc1\u5b9e\u4e86\u78c1\u9759\u6ce2\u4e0e\u60ef\u6027\u6ce2\u7684\u8fc7\u7a33\u5b9a\u56fe\u50cf\uff0c\u4e24\u8005\u589e\u957f\u65f6\u6807\u76f8\u8fd1\u4f46\u632f\u8361\u9891\u7387\u4e0d\u540c\u3002\u78c1\u9759\u6ce2\u4ee5 \u03b4B/B ~ 1 \u7684\u5927\u632f\u5e45\u9971\u548c\uff0c\u5728\u78c1\u9759\u65f6\u6807\u4e0a\u8017\u6563\u73af\u5411\u573a\uff0c\u5e76\u80fd\u901a\u8fc7\u975e\u7ebf\u6027\u8026\u5408\u6709\u6548\u518d\u751f\u8f74\u5bf9\u79f0\u6781\u5411\u573a\u3002\u60ef\u6027\u6ce2\u4ee5 \u03b4B/B \u226a 1 \u9971\u548c\uff0c\u4fb5\u8680\u73af\u5411\u573a\u6162\u5f97\u591a\uff0c\u4e5f\u4e0d\u80fd\u518d\u751f\u6781\u5411\u573a\u3002\u56e0\u6b64 Tayler\u2013Spruit \u53d1\u7535\u673a\u53ea\u80fd\u901a\u8fc7\u78c1\u9759\u6ce2\u5206\u652f\u8fd0\u884c\uff0c\u6392\u9664\u4e86 Fuller et al. (2019) \u7684\u5c0f\u632f\u5e45\u9971\u548c\u60c5\u666f\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.38107/abstract", "status": "submitted", "statusLabel": "Submitted (ApJ)", "summary": "In stably stratified regions of rotating stars, magnetic instabilities play a key role by enabling dynamo and angular momentum transport. In particular, the Tayler instability of wound-up toroidal fields has long been considered to drive the Tayler-Spruit dynamo. However, the nonlinear saturation of the instability is poorly understood, despite its central role in the dynamo loop. In this paper, we use global simulations to verify the recently completed linear theory of the Tayler instability and determine its saturation. We confirm the picture of overstability of magnetostrophic and inertial waves, which grow on similar magnetostrophic timescales but oscillate with different frequencies. We find that magnetostrophic waves saturate with large amplitudes $\\delta B/B\\sim 1$ and dissipate the toroidal field on magnetostrophic timescales, while inertial waves saturate with $\\delta B/B\\ll 1$ and erode the toroidal field over much longer timescales. Moreover, magnetostrophic waves efficiently regenerate axisymmetric poloidal fields through nonlinear couplings while inertial waves do not. Our results indicate that the Tayler-Spruit dynamo can operate only through the magnetostrophic wave branch and that its steady-state may follow the scenario proposed by \\cite{spruit2002dynamo}, ruling out the small-amplitude saturation scenario proposed by \\cite{fuller2019slowing}. Implications for angular momentum transport and magnetic field amplification in evolving stars and nascent neutron stars are discussed.", "titleEn": "Tayler Instability and Its Saturation in Rotating Stars", "titleZh": "\u8f6c\u52a8\u6052\u661f\u4e2d\u7684 Tayler \u4e0d\u7a33\u5b9a\u6027\u53ca\u5176\u9971\u548c", "topics": ["ns_psr"], "url": "http://arxiv.org/abs/2610.38107v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#3</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-30/p47" target="_top">2026-10-30 #47</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.38107v1" target="_blank" rel="noopener noreferrer">2610.38107v1</a>
+            
+              <span class="ledger-status status-submitted">Submitted (ApJ)</span>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.38107" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">转动恒星中的 Tayler 不稳定性及其饱和</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">Tayler Instability and Its Saturation in Rotating Stars</p>
+        
+        
+          <p class="corpus-authors">Valentin Skoutnev, Andrei Beloborodov</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>Tayler 不稳定性的非线性饱和是 Tayler–Spruit 发电机闭环的关键，但至今不清楚。问题是它以大振幅（Spruit 2002）还是小振幅（Fuller et al. 2019）饱和，这决定了恒星内部的角动量输运。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Simulation]</span>用全局模拟验证最近完成的 Tayler 不稳定性线性理论，并追踪磁静波和惯性波两个分支的非线性饱和与环向场耗散。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>模拟证实了磁静波与惯性波的过稳定图像，两者增长时标相近但振荡频率不同。磁静波以 δB/B ~ 1 的大振幅饱和，在磁静时标上耗散环向场，并能通过非线性耦合有效再生轴对称极向场。惯性波以 δB/B ≪ 1 饱和，侵蚀环向场慢得多，也不能再生极向场。因此 Tayler–Spruit 发电机只能通过磁静波分支运行，排除了 Fuller et al. (2019) 的小振幅饱和情景。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>全局模拟能达到的 Elsasser 数与转动参数距真实恒星内部仍有距离，饱和标度外推到真实恒星可能存在不确定性。可将磁静波分支的饱和处方植入 MESA，计算红巨星核心自转率，再与 Kepler 星震测得的核心自转对比。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> In stably stratified regions of rotating stars, magnetic instabilities play a key role by enabling dynamo and angular momentum transport. In particular, the Tayler instability of wound-up toroidal fields has long been considered to drive the Tayler-Spruit dynamo. However, the nonlinear saturation of the instability is poorly understood, despite its central role in the dynamo loop. In this paper, we use global simulations to verify the recently completed linear theory of the Tayler instability and determine its saturation. We confirm the picture of overstability of magnetostrophic and inertial waves, which grow on similar magnetostrophic timescales but oscillate with different frequencies. We find that magnetostrophic waves saturate with large amplitudes $\delta B/B\sim 1$ and dissipate the toroidal field on magnetostrophic timescales, while inertial waves saturate with $\delta B/B\ll 1$ and erode the toroidal field over much longer timescales. Moreover, magnetostrophic waves efficiently regenerate axisymmetric poloidal fields through nonlinear couplings while inertial waves do not. Our results indicate that the Tayler-Spruit dynamo can operate only through the magnetostrophic wave branch and that its steady-state may follow the scenario proposed by \cite{spruit2002dynamo}, ruling out the small-amplitude saturation scenario proposed by \cite{fuller2019slowing}. Implications for angular momentum transport and magnetic field amplification in evolving stars and nascent neutron stars are discussed.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="ns_psr" href="../index.html#search/?topic=ns_psr" target="_top">NS/PSR</a>
+            
+            
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.38107/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.37638v1", "authors": "Rodrigo Vicente, Francisco Duque, Theophanes K. Karydas, Gianfranco Bertone", "caveat": "\u9884\u6d4b\u4f9d\u8d56\"\u8db3\u591f\u81f4\u5bc6\u7684\u6697\u7269\u8d28\u5c16\u5cf0\"\u5728\u4e3b\u9ed1\u6d1e\u5468\u56f4\u957f\u671f\u5b58\u6d3b\u8fd9\u4e00\u524d\u63d0\uff0c\u5c16\u5cf0\u53ef\u80fd\u88ab\u5e76\u5408\u5386\u53f2\u6216\u6052\u661f\u6563\u5c04\u524a\u5f31\uff0c\u53ef\u6d4b\u53c2\u6570\u7a7a\u95f4\u56e0\u800c\u53ef\u80fd\u504f\u4e50\u89c2\u3002\u53ef\u5728\u63a8\u65ad\u4e2d\u52a0\u5165\u5c16\u5cf0\u5e42\u5f8b\u6307\u6570\u968f\u5f62\u6210\u5386\u53f2\u7684\u5148\u9a8c\u5206\u5e03\uff0c\u5e76\u4e0e\u771f\u7a7a EMRI \u6a21\u578b\u505a Bayes \u56e0\u5b50\u6bd4\u8f83\uff0c\u91cf\u5316 LISA \u533a\u5206\"\u6709\u6697\u7269\u8d28\u5c16\u5cf0\"\u4e0e\"\u65e0\u5c16\u5cf0\"\u5047\u8bbe\u7684\u6700\u4f4e\u5c16\u5cf0\u5bc6\u5ea6\u9608\u503c\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u5728\u4e3b\u9ed1\u6d1e\u5468\u56f4\u7684\u65e0\u78b0\u649e\u6697\u7269\u8d28\u5bc6\u5ea6\u5c16\u5cf0\u4e2d\uff0c\u628a\u4f9d\u8d56\u6ce2\u52a8\u6027\u7684\u5438\u79ef\u4e0e\u52a8\u529b\u5b66\u6469\u64e6\u5f15\u5165\u76f8\u5bf9\u8bba\u6027\u65cb\u8fd1\u6ce2\u5f62\u3002\u968f\u540e\u5bf9\u6a21\u62df LISA \u4fe1\u53f7\u8054\u5408\u63a8\u65ad\u6697\u7269\u8d28\u7c92\u5b50\u8d28\u91cf\u3001\u5c16\u5cf0\u5f52\u4e00\u5316\u548c\u53cc\u661f\u53c2\u6570\u3002", "methodEn": "", "methodTag": "Modeling", "number": 1, "objects": [], "question": "\u6697\u7269\u8d28\u8868\u73b0\u4e3a\u65e0\u78b0\u649e\u7269\u8d28\u65f6\uff0c\u5176\u7c92\u5b50\u8d28\u91cf\u662f\u5426\u771f\u7684\u65e0\u6cd5\u4ece\u5f15\u529b\u6548\u5e94\u4e2d\u63d0\u53d6\uff1fEMRI \u4e2d\u7684\u4e24\u79cd\u5c3a\u5ea6\u5206\u79bb\u80fd\u5426\u4fdd\u7559\u8d85\u8f7b\u6697\u7269\u8d28\u7684\u6ce2\u52a8\u6548\u5e94\uff0c\u4ece\u800c\u6253\u7834\u8fd9\u4e00\u7b80\u5e76\uff1f", "questionEn": "", "reportDate": "2026-10-28", "reportHref": "index.html#day/2026-10-28/p1", "result": "LISA \u79cd\u7fa4\u4f4e\u8d28\u91cf\u7aef\uff08M ~ 10\u2075 M\u2299\uff09\u7684\u5927\u8d28\u91cf\u9ed1\u6d1e\u5468\u56f4\uff0c\u82e5\u6697\u7269\u8d28\u5c16\u5cf0\u8db3\u591f\u81f4\u5bc6\uff0c\u7c92\u5b50\u8d28\u91cf 10\u207b\u00b9\u2074\u201310\u207b\u00b9\u00b9 eV \u53ef\u88ab\u6d4b\u5b9a\u5230\u4e00\u4e2a\u6570\u91cf\u7ea7\u4ee5\u5185\u3002\u8fd9\u8868\u660e\u6beb\u8d6b\u5179\u5f15\u529b\u6ce2\u53ef\u4ee5\u76f4\u63a5\u7ea6\u675f\u8d85\u8f7b\u6697\u7269\u8d28\u7684\u7c92\u5b50\u8d28\u91cf\uff0c\u800c\u4e0d\u4ec5\u662f\u5176\u5bc6\u5ea6\u5206\u5e03\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.37638/abstract", "status": "submitted", "statusLabel": "", "summary": "It is commonly assumed that the mass of dark matter particles cannot be determined from their gravitational effects when dark matter behaves as collisionless matter. Here we show that extreme-mass-ratio inspirals observable by millihertz gravitational-wave observatories such as the Laser Interferometer Space Antenna (LISA) could measure the mass of ultralight dark matter particles in sufficiently dense dark matter spikes. The separation of scales between the two black holes allows ultralight dark matter to form a collisionless density spike around the massive primary while retaining wave effects in its interaction with the stellar-mass companion. We incorporate wave-dependent accretion and dynamical friction into relativistic inspiral waveforms and jointly infer the dark matter particle mass, spike normalisation and binary parameters from simulated LISA signals. For massive black holes at the low-mass end of the LISA population ($M\\sim 10^5 M_\\odot$), our forecasts show that particle masses spanning $10^{-14}-10^{-11}\\,\\mathrm{eV}$ could be measured to within an order of magnitude.", "titleEn": "Weighing dark matter particles with gravitational waves", "titleZh": "\u7528\u5f15\u529b\u6ce2\u79f0\u91cf\u6697\u7269\u8d28\u7c92\u5b50\u8d28\u91cf", "topics": ["gw", "dm_alp"], "url": "http://arxiv.org/abs/2610.37638v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#4</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-28/p1" target="_top">2026-10-28 #1</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.37638v1" target="_blank" rel="noopener noreferrer">2610.37638v1</a>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.37638" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">用引力波称量暗物质粒子质量</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">Weighing dark matter particles with gravitational waves</p>
+        
+        
+          <p class="corpus-authors">Rodrigo Vicente, Francisco Duque, Theophanes K. Karydas, Gianfranco Bertone</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>暗物质表现为无碰撞物质时，其粒子质量是否真的无法从引力效应中提取？EMRI 中的两种尺度分离能否保留超轻暗物质的波动效应，从而打破这一简并？</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Modeling]</span>在主黑洞周围的无碰撞暗物质密度尖峰中，把依赖波动性的吸积与动力学摩擦引入相对论性旋近波形。随后对模拟 LISA 信号联合推断暗物质粒子质量、尖峰归一化和双星参数。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>LISA 种群低质量端（M ~ 10⁵ M⊙）的大质量黑洞周围，若暗物质尖峰足够致密，粒子质量 10⁻¹⁴–10⁻¹¹ eV 可被测定到一个数量级以内。这表明毫赫兹引力波可以直接约束超轻暗物质的粒子质量，而不仅是其密度分布。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>预测依赖&#34;足够致密的暗物质尖峰&#34;在主黑洞周围长期存活这一前提，尖峰可能被并合历史或恒星散射削弱，可测参数空间因而可能偏乐观。可在推断中加入尖峰幂律指数随形成历史的先验分布，并与真空 EMRI 模型做 Bayes 因子比较，量化 LISA 区分&#34;有暗物质尖峰&#34;与&#34;无尖峰&#34;假设的最低尖峰密度阈值。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> It is commonly assumed that the mass of dark matter particles cannot be determined from their gravitational effects when dark matter behaves as collisionless matter. Here we show that extreme-mass-ratio inspirals observable by millihertz gravitational-wave observatories such as the Laser Interferometer Space Antenna (LISA) could measure the mass of ultralight dark matter particles in sufficiently dense dark matter spikes. The separation of scales between the two black holes allows ultralight dark matter to form a collisionless density spike around the massive primary while retaining wave effects in its interaction with the stellar-mass companion. We incorporate wave-dependent accretion and dynamical friction into relativistic inspiral waveforms and jointly infer the dark matter particle mass, spike normalisation and binary parameters from simulated LISA signals. For massive black holes at the low-mass end of the LISA population ($M\sim 10^5 M_\odot$), our forecasts show that particle masses spanning $10^{-14}-10^{-11}\,\mathrm{eV}$ could be measured to within an order of magnitude.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="gw" href="../index.html#search/?topic=gw" target="_top">GW</a>
+            
+              <a class="card-topic-pill" data-topic="dm_alp" href="../index.html#search/?topic=dm_alp" target="_top">DM/ALP</a>
+            
+            
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.37638/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.37414v1", "authors": "Michael W. Healy-Kalesh, Sara Saeedi, Manami Sasaki, Matthew J. Darnley, Michael M. Shara, Werner Becker, Martin G. F. Mayer, Federico Zangrandi", "caveat": "\u8bc1\u8ba4\u4e3b\u8981\u57fa\u4e8e\u5f62\u6001\u3001\u5c3a\u5bf8\u4e0e\u5f84\u5411\u8f6e\u5ed3\u7684\u76f8\u4f3c\u6027\uff0c\u6458\u8981\u672a\u7ed9\u51fa\u58f3\u5c42\u7684 X \u5c04\u7ebf\u8c31\u6e29\u5ea6\u6216\u4e30\u5ea6\uff0c\u6fc0\u6ce2\u52a0\u70ed\u8d77\u6e90\u6709\u5f85\u5149\u8c31\u786e\u8ba4\u3002\u53ef\u7528 XMM-Newton \u6df1\u66dd\u5149\u83b7\u53d6\u58f3\u5c42\u8c31\uff0c\u6d4b\u5b9a kT \u4e0e\u53d1\u5c04\u6d4b\u5ea6\uff0c\u5e76\u4ee5 H\u03b1/[S II] \u7a84\u5e26\u6210\u50cf\u68c0\u9a8c\u662f\u5426\u5b58\u5728\u5bf9\u5e94\u7684\u5149\u5b66\u58f3\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u5728 SRG/eROSITA \u5de1\u5929\u6570\u636e\u4e2d\u641c\u5bfb V745 Sco \u5468\u56f4\u7684\u5ef6\u5c55 X \u5c04\u7ebf\u7ed3\u6784\u3002\u5c06\u5176\u5f84\u5411\u8f6e\u5ed3\u4e0e M31N 2008-12a \u7684\u5df2\u8bc1\u8ba4\u8d85\u9057\u8ff9\u53ca\u6a21\u62df\u8d85\u9057\u8ff9\u7684\u5408\u6210 X \u5c04\u7ebf\u73af\u6bd4\u8f83\uff0c\u5e76\u7ed3\u5408\u7ea2\u5916\u7a7a\u8154\u4e0e\u5176\u4ed6\u5019\u9009\u8d77\u6e90\u505a\u6392\u9664\u8bba\u8bc1\u3002", "methodEn": "", "methodTag": "Observation", "number": 7, "objects": [], "question": "\u6a21\u62df\u9884\u8a00\uff0c\u65b0\u661f\u629b\u5c04\u7269\u649e\u51fb\u8d85\u9057\u8ff9\u58f3\u5185\u8fb9\u754c\u53ca\u629b\u5c04\u7269\u95f4\u7684\u6fc0\u6ce2\u5e94\u4ea7\u751f\u5ef6\u5c55\u7684 X \u5c04\u7ebf\u58f3\u5c42\u3002\u80fd\u5426\u5728\u94f6\u6cb3\u7cfb\u518d\u53d1\u65b0\u661f\u5468\u56f4\u76f4\u63a5\u63a2\u6d4b\u5230\u8fd9\u4e00 X \u5c04\u7ebf\u8d85\u9057\u8ff9\uff1f", "questionEn": "", "reportDate": "2026-10-28", "reportHref": "index.html#day/2026-10-28/p7", "result": "\u5728 V745 Sco \u5904\u53d1\u73b0\u4e00\u4e2a\u4e0e\u65b0\u661f\u4f4d\u7f6e\u5bf9\u4e2d\u7684 X \u5c04\u7ebf\u58f3\u5c42\uff0c\u5c3a\u5bf8\u4e0e\u5df2\u77e5\u8d85\u9057\u8ff9\u4e00\u81f4\uff0c\u5f84\u5411\u8f6e\u5ed3\u4e0e M31N 2008-12a \u8d85\u9057\u8ff9\u53ca\u6a21\u62df\u5408\u6210 X \u5c04\u7ebf\u73af\u76f8\u4f3c\uff0c\u5e76\u6709\u5bf9\u5e94\u7684\u7ea2\u5916\u7a7a\u8154\u3002\u8fd9\u662f\u7ee7 KT Eri\u3001RS Oph\u3001T CrB\u3001LMCN 1971-08a \u548c M31N 2008-12a \u4e4b\u540e\u7684\u7b2c 6 \u4e2a\u65b0\u661f\u8d85\u9057\u8ff9\uff0c\u4e5f\u662f\u9996\u4e2a\u901a\u8fc7 X \u5c04\u7ebf\u53d1\u5c04\u88ab\u53d1\u73b0\u7684\u8d85\u9057\u8ff9\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.37414/abstract", "status": "accepted", "statusLabel": "Accepted (A\u0026A)", "summary": "Nova super-remnants (NSRs) are vast shell-like structures encompassing recurrent novae (RNe), created through the excavation of large amounts of local interstellar medium by repeated nova eruptions. Simulations predict that such NSRs should surround all novae. Indeed, NSRs have now been discovered around the Galactic RNe KT Eridani, RS Ophiuchi and T Coronae Borealis, and the Large Magellanic Cloud RN LMCN 1971-08a, to place alongside the prototypical NSR in M31, associated with the extreme RN, M31N 2008-12a. Highly energetic novae ejecta impacting the inner boundary of the NSR shell alongside inter-ejecta shocks are predicted to generate high levels of X-ray emission in the form of an extended shell-like structure. A search for X-ray emission from a present NSR surrounding the Galactic RN, V745 Scorpii, using observations from the extended Roentgen Survey with an Imaging Telescope Array (eROSITA) on board Spektrum-Roentgen-Gamma (Spektr-RG, SRG) led to the identification of a shell coincident with the nova. Based on (i) the structure being aligned with the location of the central nova; (ii) its size being consistent with the sizes of other known NSRs; (iii) the similarity between the emission radial profiles of the X-ray structure and the confirmed NSR around M31N 2008-12a; (vi) the presence of a corresponding infrared cavity; (v) the resemblance of the radial profile of the synthetic X-ray ring derived from a modelled NSR structure with the radial profile of the observed ring; and (vi) the lack of other sources capable of creating such a large structure, we propose this X-ray structure to be another Galactic NSR to be uncovered, and the first NSR to be captured through its X-ray emission.", "titleEn": "Evidence for a nova super-remnant surrounding the recurrent nova V745 Scorpii using eROSITA", "titleZh": "\u5229\u7528 eROSITA \u53d1\u73b0\u518d\u53d1\u65b0\u661f V745 Scorpii \u5468\u56f4\u65b0\u661f\u8d85\u9057\u8ff9\u7684\u8bc1\u636e", "topics": ["xrb_wd", "snr_icm"], "url": "http://arxiv.org/abs/2610.37414v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#5</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-28/p7" target="_top">2026-10-28 #7</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.37414v1" target="_blank" rel="noopener noreferrer">2610.37414v1</a>
+            
+              <span class="ledger-status status-accepted">Accepted (A&amp;A)</span>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.37414" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">利用 eROSITA 发现再发新星 V745 Scorpii 周围新星超遗迹的证据</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">Evidence for a nova super-remnant surrounding the recurrent nova V745 Scorpii using eROSITA</p>
+        
+        
+          <p class="corpus-authors">Michael W. Healy-Kalesh, Sara Saeedi, Manami Sasaki, Matthew J. Darnley, Michael M. Shara, Werner Becker, Martin G. F. Mayer, Federico Zangrandi</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>模拟预言，新星抛射物撞击超遗迹壳内边界及抛射物间的激波应产生延展的 X 射线壳层。能否在银河系再发新星周围直接探测到这一 X 射线超遗迹？</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Observation]</span>在 SRG/eROSITA 巡天数据中搜寻 V745 Sco 周围的延展 X 射线结构。将其径向轮廓与 M31N 2008-12a 的已证认超遗迹及模拟超遗迹的合成 X 射线环比较，并结合红外空腔与其他候选起源做排除论证。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>在 V745 Sco 处发现一个与新星位置对中的 X 射线壳层，尺寸与已知超遗迹一致，径向轮廓与 M31N 2008-12a 超遗迹及模拟合成 X 射线环相似，并有对应的红外空腔。这是继 KT Eri、RS Oph、T CrB、LMCN 1971-08a 和 M31N 2008-12a 之后的第 6 个新星超遗迹，也是首个通过 X 射线发射被发现的超遗迹。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>证认主要基于形态、尺寸与径向轮廓的相似性，摘要未给出壳层的 X 射线谱温度或丰度，激波加热起源有待光谱确认。可用 XMM-Newton 深曝光获取壳层谱，测定 kT 与发射测度，并以 Hα/[S II] 窄带成像检验是否存在对应的光学壳。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> Nova super-remnants (NSRs) are vast shell-like structures encompassing recurrent novae (RNe), created through the excavation of large amounts of local interstellar medium by repeated nova eruptions. Simulations predict that such NSRs should surround all novae. Indeed, NSRs have now been discovered around the Galactic RNe KT Eridani, RS Ophiuchi and T Coronae Borealis, and the Large Magellanic Cloud RN LMCN 1971-08a, to place alongside the prototypical NSR in M31, associated with the extreme RN, M31N 2008-12a. Highly energetic novae ejecta impacting the inner boundary of the NSR shell alongside inter-ejecta shocks are predicted to generate high levels of X-ray emission in the form of an extended shell-like structure. A search for X-ray emission from a present NSR surrounding the Galactic RN, V745 Scorpii, using observations from the extended Roentgen Survey with an Imaging Telescope Array (eROSITA) on board Spektrum-Roentgen-Gamma (Spektr-RG, SRG) led to the identification of a shell coincident with the nova. Based on (i) the structure being aligned with the location of the central nova; (ii) its size being consistent with the sizes of other known NSRs; (iii) the similarity between the emission radial profiles of the X-ray structure and the confirmed NSR around M31N 2008-12a; (vi) the presence of a corresponding infrared cavity; (v) the resemblance of the radial profile of the synthetic X-ray ring derived from a modelled NSR structure with the radial profile of the observed ring; and (vi) the lack of other sources capable of creating such a large structure, we propose this X-ray structure to be another Galactic NSR to be uncovered, and the first NSR to be captured through its X-ray emission.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="xrb_wd" href="../index.html#search/?topic=xrb_wd" target="_top">XRB/WD</a>
+            
+              <a class="card-topic-pill" data-topic="snr_icm" href="../index.html#search/?topic=snr_icm" target="_top">SNR/ICM</a>
+            
+            
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.37414/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.36103v1", "authors": "Ashwin Devaraj, Rahul Sharma, Ketan Rikame, Biswajit Paul", "caveat": "\u65b9\u6cd5\u53ea\u626b\u63cf ax sin i \u5355\u4e00\u53c2\u6570\uff0c\u9690\u542b\u5706\u8f68\u9053\u548c\u5df2\u77e5\u8f68\u9053\u5468\u671f/\u76f8\u4f4d\u7684\u5047\u8bbe\uff0c\u504f\u5fc3\u7387\u53ef\u80fd\u4f7f\u4f34\u661f\u8d28\u91cf\u533a\u95f4\u504f\u79fb\u3002\u53ef\u5bf9\u8d85\u5de8\u661f\u4f34\u661f\u505a\u8fd1\u7ea2\u5916\u5f84\u5411\u901f\u5ea6\u6d4b\u91cf\uff0c\u8054\u5408 X \u5c04\u7ebf ax sin i \u5f97\u5230\u53cc\u661f\u8d28\u91cf\u5b8c\u6574\u89e3\uff0c\u5e76\u5c06\u8be5\u65b9\u6cd5\u63a8\u5e7f\u5230 IGR J18483\u22120311 \u7b49\u6709\u8109\u52a8\u7684 SFXT\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u5206\u6790 148 ks NuSTAR \u89c2\u6d4b\u4e0e\u5b58\u6863 RXTE \u6570\u636e\uff0c\u5728\u4e00\u7cfb\u5217\u8bd5\u9a8c ax sin i \u503c\u4e0b\u4fee\u6b63\u5149\u5b50\u5230\u8fbe\u65f6\u95f4\u540e\u505a epoch folding \u641c\u5bfb\u8109\u52a8\u3002\u7528\u591a\u79cd\u8fde\u7eed\u8c31\u6a21\u578b\u505a\u76f8\u4f4d\u5e73\u5747\u80fd\u8c31\u62df\u5408\u3002", "methodEn": "", "methodTag": "Observation", "number": 30, "objects": [], "question": "SFXT \u8109\u51b2\u8f6e\u5ed3\u591a\u53d8\uff0c\u4f20\u7edf\u8109\u51b2\u5230\u8fbe\u65f6\u95f4\u5efa\u6a21\u96be\u4ee5\u5b9e\u65bd\u3002\u80fd\u5426\u901a\u8fc7\u641c\u7d22\u6700\u4f18\u8f68\u9053\u4fee\u6b63\u76f4\u63a5\u5f97\u5230\u4e2d\u5b50\u661f\u8f68\u9053\u53c2\u6570\u4e0e\u4f34\u661f\u8d28\u91cf\uff0c\u5e76\u786e\u8ba4\u5019\u9009\u56de\u65cb\u5438\u6536\u7ebf\uff1f", "questionEn": "", "reportDate": "2026-10-28", "reportHref": "index.html#day/2026-10-28/p30", "result": "\u63a2\u6d4b\u5230\u76f8\u5e72\u8109\u52a8\uff0cPspin = 1208.67 \u00b1 0.04 s\uff08NuSTAR\uff09\u548c 1209.4178 \u00b1 0.0084 s\uff08RXTE/PCA\uff09\u3002\u8109\u51b2\u663e\u8457\u6027\u5728 ax sin i = 55.1 \u00b1 3.5 lt-s\uff08NuSTAR\uff09\u548c 51.3 \u00b1 2.6 lt-s\uff08RXTE\uff09\u5904\u6700\u9ad8\uff0c\u7531\u6b64\u7ea6\u675f\u4f34\u661f\u8d28\u91cf ~12\u201318 M\u2299\u3001\u534a\u5f84 ~13\u201316 R\u2299\uff0c\u8fd9\u662f\u9996\u6b21\u7531\u4e2d\u5b50\u661f\u8f68\u9053\u8fd0\u52a8\u5f97\u5230 SFXT \u8d28\u91cf\u51fd\u6570\u3002\u80fd\u8c31\u4e2d ~50 keV \u56de\u65cb\u5438\u6536\u7ebf\u4e0e\u8fde\u7eed\u8c31\u6a21\u578b\u65e0\u5173\uff0c\u5bf9\u5e94 B \u2248 5\u00d710\u00b9\u00b2 G\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.36103/abstract", "status": "accepted", "statusLabel": "Accepted (A\u0026A)", "summary": "Supergiant Fast X-ray Transients (SFXTs) show extreme X-ray variability on timescales of minutes to hours, driven by accretion processes that remain poorly understood. IGR J16418-4532 is an intermediate SFXT with detected X-ray pulsations and a candidate cyclotron line, making it a key system for probing neutron-star accretion and magnetic fields in this class. We analysed a 148 ks NuSTAR observation and archival RXTE observations, using epoch folding to search for pulsations while correcting photon arrival times for a range of trial $a_x \\sin i$ values, and performed phase-averaged spectroscopy with several continuum models. We detect coherent pulsations at $P_{\\rm spin} = 1208.67 \\pm 0.04$ s (NuSTAR) and $1209.4178 \\pm 0.0084$ s (RXTE/PCA). The pulse detection depends clearly on the assumed projected semi-major axis and is most significant for $a_x \\sin i = 55.1 \\pm 3.5$ lt-s (NuSTAR) and $51.3 \\pm 2.6$ lt-s (RXTE/PCA). Sliding-window pulse profiles show the orbital delay in the uncorrected data, which is fully removed after orbital correction. The inferred orbital parameters constrain the companion mass and radius to $\\sim$12-18 $M_\\odot$ and $\\sim$13-16 $R_\\odot$. This is the first constraint on the binary mass function of an SFXT obtained from the orbital motion of the neutron star. The spectrum shows a robust cyclotron absorption line at $\\sim$50 keV, independent of the continuum model, implying $B \\approx 5 \\times 10^{12}$ G. Optimising pulse detection with trial $a_x \\sin i$ corrections, rather than modelling pulse arrival-time delays, offers a route to dynamical mass measurements in other SFXTs whose variable pulse profiles limit conventional timing techniques.", "titleEn": "Dynamical constraints on the companion mass from pulsar timing and cyclotron line confirmation in the SFXT IGR J16418-4532", "titleZh": "SFXT IGR J16418\u22124532\uff1a\u8109\u51b2\u661f\u8ba1\u65f6\u5bf9\u4f34\u661f\u8d28\u91cf\u7684\u52a8\u529b\u5b66\u7ea6\u675f\u4e0e\u56de\u65cb\u7ebf\u786e\u8ba4", "topics": ["efxt", "ns_psr"], "url": "http://arxiv.org/abs/2610.36103v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#6</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-28/p30" target="_top">2026-10-28 #30</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.36103v1" target="_blank" rel="noopener noreferrer">2610.36103v1</a>
+            
+              <span class="ledger-status status-accepted">Accepted (A&amp;A)</span>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.36103" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">SFXT IGR J16418−4532：脉冲星计时对伴星质量的动力学约束与回旋线确认</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">Dynamical constraints on the companion mass from pulsar timing and cyclotron line confirmation in the SFXT IGR J16418-4532</p>
+        
+        
+          <p class="corpus-authors">Ashwin Devaraj, Rahul Sharma, Ketan Rikame, Biswajit Paul</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>SFXT 脉冲轮廓多变，传统脉冲到达时间建模难以实施。能否通过搜索最优轨道修正直接得到中子星轨道参数与伴星质量，并确认候选回旋吸收线？</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Observation]</span>分析 148 ks NuSTAR 观测与存档 RXTE 数据，在一系列试验 ax sin i 值下修正光子到达时间后做 epoch folding 搜寻脉动。用多种连续谱模型做相位平均能谱拟合。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>探测到相干脉动，Pspin = 1208.67 ± 0.04 s（NuSTAR）和 1209.4178 ± 0.0084 s（RXTE/PCA）。脉冲显著性在 ax sin i = 55.1 ± 3.5 lt-s（NuSTAR）和 51.3 ± 2.6 lt-s（RXTE）处最高，由此约束伴星质量 ~12–18 M⊙、半径 ~13–16 R⊙，这是首次由中子星轨道运动得到 SFXT 质量函数。能谱中 ~50 keV 回旋吸收线与连续谱模型无关，对应 B ≈ 5×10¹² G。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>方法只扫描 ax sin i 单一参数，隐含圆轨道和已知轨道周期/相位的假设，偏心率可能使伴星质量区间偏移。可对超巨星伴星做近红外径向速度测量，联合 X 射线 ax sin i 得到双星质量完整解，并将该方法推广到 IGR J18483−0311 等有脉动的 SFXT。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> Supergiant Fast X-ray Transients (SFXTs) show extreme X-ray variability on timescales of minutes to hours, driven by accretion processes that remain poorly understood. IGR J16418-4532 is an intermediate SFXT with detected X-ray pulsations and a candidate cyclotron line, making it a key system for probing neutron-star accretion and magnetic fields in this class. We analysed a 148 ks NuSTAR observation and archival RXTE observations, using epoch folding to search for pulsations while correcting photon arrival times for a range of trial $a_x \sin i$ values, and performed phase-averaged spectroscopy with several continuum models. We detect coherent pulsations at $P_{\rm spin} = 1208.67 \pm 0.04$ s (NuSTAR) and $1209.4178 \pm 0.0084$ s (RXTE/PCA). The pulse detection depends clearly on the assumed projected semi-major axis and is most significant for $a_x \sin i = 55.1 \pm 3.5$ lt-s (NuSTAR) and $51.3 \pm 2.6$ lt-s (RXTE/PCA). Sliding-window pulse profiles show the orbital delay in the uncorrected data, which is fully removed after orbital correction. The inferred orbital parameters constrain the companion mass and radius to $\sim$12-18 $M_\odot$ and $\sim$13-16 $R_\odot$. This is the first constraint on the binary mass function of an SFXT obtained from the orbital motion of the neutron star. The spectrum shows a robust cyclotron absorption line at $\sim$50 keV, independent of the continuum model, implying $B \approx 5 \times 10^{12}$ G. Optimising pulse detection with trial $a_x \sin i$ corrections, rather than modelling pulse arrival-time delays, offers a route to dynamical mass measurements in other SFXTs whose variable pulse profiles limit conventional timing techniques.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="efxt" href="../index.html#search/?topic=efxt" target="_top">FXT/EP</a>
+            
+              <a class="card-topic-pill" data-topic="ns_psr" href="../index.html#search/?topic=ns_psr" target="_top">NS/PSR</a>
+            
+            
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.36103/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.34478v1", "authors": "Paul A. Draghis, Erin Kara, Ehud Behar, Jon M. Miller, Vera Berger, Joheen Chakraborty, Peter Kosec, Christos Panagiotou, Swati Ravi, Fatima Zaidouni", "caveat": "\u7ed3\u8bba\u6765\u81ea\u5355\u6e90\u3001\u5355\u6b21\u89c2\u6d4b\uff0c\u56e2\u5757\u5c3a\u5ea6\u548c\u9a71\u52a8\u673a\u5236\uff08\u70ed\u9a71\u52a8\u3001\u78c1\u9a71\u52a8\u6216\u8f90\u5c04\u9a71\u52a8\uff09\u5c1a\u65e0\u6cd5\u533a\u5206\u3002\u53ef\u4ee5\u5bf9 XRISM \u5df2\u89c2\u6d4b\u7684 GRS 1915+105\u30014U 1630\u221247 \u7b49\u76d8\u98ce\u6e90\u505a\u540c\u6837\u7684\u77ed\u65f6\u95f4\u5207\u7247\u6e4d\u6d41\u901f\u5ea6\u5206\u6790\uff0c\u68c0\u9a8c\u65f6\u95f4\u5e73\u5747\u504f\u5dee\u662f\u5426\u666e\u904d\u5b58\u5728\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u5229\u7528 XRISM/Resolve \u9ad8\u5206\u8fa8\u7387 X \u5c04\u7ebf\u8c31\uff0c\u8ffd\u8e2a Fe XXV \u548c Fe XXVI \u5438\u6536\u968f\u65f6\u95f4\u7684\u6f14\u5316\u3002\u5728\u4e0d\u540c\u957f\u5ea6\u7684\u5b50\u533a\u95f4\u5185\u505a\u65f6\u95f4\u5206\u8fa8\u8c31\u62df\u5408\uff0c\u6d4b\u91cf\u6e4d\u6d41\u901f\u5ea6\u3002", "methodEn": "", "methodTag": "Observation", "number": 7, "objects": [], "question": "\u6301\u7eed\u9ed1\u6d1e\u5019\u9009\u4f53 4U 1957+115 \u662f\u5426\u5b58\u5728\u672c\u5f81\u76d8\u98ce\uff1f\u957f\u79ef\u5206\u8c31\u4e2d\u7684\u5bbd\u5438\u6536\u7ebf\u53cd\u6620\u7684\u662f\u771f\u5b9e\u7684\u9ad8\u6e4d\u6d41\u901f\u5ea6\uff0c\u8fd8\u662f\u5bf9\u4e00\u4e2a\u4e0d\u65ad\u53d8\u5316\u7684\u975e\u5747\u5300\u5916\u6d41\u505a\u65f6\u95f4\u5e73\u5747\u7684\u7ed3\u679c\uff1f", "questionEn": "", "reportDate": "2026-10-27", "reportHref": "index.html#day/2026-10-27/p7", "result": "\u9996\u6b21\u5728\u8be5\u6e90\u4e2d\u63a2\u6d4b\u5230\u672c\u5f81\u76d8\u98ce\u3002\u6700\u540e\u7ea6 40 ks \u5185\u5438\u6536\u663e\u8457\u589e\u5f3a\uff0c\u6e90\u6d41\u91cf\u5374\u53ea\u4e0b\u964d\u7ea6 5\u201310%\uff0c\u5355\u9760\u7535\u79bb\u53d8\u5316\u65e0\u6cd5\u89e3\u91ca\uff0c\u652f\u6301\u89c6\u7ebf\u65b9\u5411\u6027\u8d28\u4e0d\u65ad\u6f14\u5316\u7684\u975e\u5747\u5300\u5916\u6d41\u3002\u6e4d\u6d41\u901f\u5ea6\u4ece\u957f\u79ef\u5206\u7684\u7ea6 350 km/s \u964d\u5230\u6700\u77ed\u533a\u95f4\u7684 \u227270 km/s\uff0c\u8bf4\u660e\u5bbd\u7ebf\u81f3\u5c11\u90e8\u5206\u6765\u81ea\u65f6\u95f4\u5e73\u5747\u3002\u98ce\u7684\u52a8\u80fd\u53ea\u5360\u8f90\u5c04\u5149\u5ea6\u7684\u4e00\u5c0f\u90e8\u5206\uff0c\u4f46\u8d28\u91cf\u635f\u5931\u7387\u53ef\u80fd\u4ecd\u6709\u52a8\u529b\u5b66\u610f\u4e49\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.34478/abstract", "status": "submitted", "statusLabel": "Submitted (ApJL)", "summary": "We present a high-resolution XRISM/Resolve observation of the persistent black hole candidate 4U 1957+115, revealing the first detection of an intrinsic disk wind in this source. The absorption is dominated by highly ionized Fe XXV and Fe XXVI and varies substantially throughout the observation, becoming prominent during the final $\\sim40$ ks despite a modest decrease of only $\\sim5$--$10\\%$ in source flux. The observed evolution of the absorption cannot be explained solely by ionization changes driven by the modest continuum variability, favoring an inhomogeneous outflow with evolving line-of-sight properties. Time-resolved spectroscopy reveals substantially narrower absorption features in shorter intervals, with the inferred turbulent velocity decreasing from $\\sim350~{\\rm km/s}$ in the longer integration to $\\lesssim70~{\\rm km/s}$ in the shortest selections. This suggests that the broader absorption profiles measured over longer integrations may result, at least in part, from averaging over an evolving wind rather than from intrinsically larger turbulent velocities. Such time averaging can therefore affect the inferred physical properties of the wind and complicate efforts to identify its launching mechanism. Even though the wind carries only a small fraction of the radiative luminosity in kinetic form, its mass-loss rate may remain dynamically relevant. These results highlight the importance of time-resolved, high-resolution X-ray spectroscopy for characterizing the structure and variability of accretion disk winds.", "titleEn": "Resolving a Clumpy Disk Wind in 4U 1957+115 with XRISM", "titleZh": "\u7528 XRISM \u89e3\u6790 4U 1957+115 \u4e2d\u7684\u56e2\u5757\u72b6\u76d8\u98ce", "topics": ["xrb_wd"], "url": "http://arxiv.org/abs/2610.34478v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#7</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-27/p7" target="_top">2026-10-27 #7</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.34478v1" target="_blank" rel="noopener noreferrer">2610.34478v1</a>
+            
+              <span class="ledger-status status-submitted">Submitted (ApJL)</span>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.34478" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">用 XRISM 解析 4U 1957+115 中的团块状盘风</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">Resolving a Clumpy Disk Wind in 4U 1957+115 with XRISM</p>
+        
+        
+          <p class="corpus-authors">Paul A. Draghis, Erin Kara, Ehud Behar, Jon M. Miller, Vera Berger, Joheen Chakraborty, Peter Kosec, Christos Panagiotou, Swati Ravi, Fatima Zaidouni</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>持续黑洞候选体 4U 1957+115 是否存在本征盘风？长积分谱中的宽吸收线反映的是真实的高湍流速度，还是对一个不断变化的非均匀外流做时间平均的结果？</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Observation]</span>利用 XRISM/Resolve 高分辨率 X 射线谱，追踪 Fe XXV 和 Fe XXVI 吸收随时间的演化。在不同长度的子区间内做时间分辨谱拟合，测量湍流速度。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>首次在该源中探测到本征盘风。最后约 40 ks 内吸收显著增强，源流量却只下降约 5–10%，单靠电离变化无法解释，支持视线方向性质不断演化的非均匀外流。湍流速度从长积分的约 350 km/s 降到最短区间的 ≲70 km/s，说明宽线至少部分来自时间平均。风的动能只占辐射光度的一小部分，但质量损失率可能仍有动力学意义。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>结论来自单源、单次观测，团块尺度和驱动机制（热驱动、磁驱动或辐射驱动）尚无法区分。可以对 XRISM 已观测的 GRS 1915+105、4U 1630−47 等盘风源做同样的短时间切片湍流速度分析，检验时间平均偏差是否普遍存在。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> We present a high-resolution XRISM/Resolve observation of the persistent black hole candidate 4U 1957+115, revealing the first detection of an intrinsic disk wind in this source. The absorption is dominated by highly ionized Fe XXV and Fe XXVI and varies substantially throughout the observation, becoming prominent during the final $\sim40$ ks despite a modest decrease of only $\sim5$--$10\%$ in source flux. The observed evolution of the absorption cannot be explained solely by ionization changes driven by the modest continuum variability, favoring an inhomogeneous outflow with evolving line-of-sight properties. Time-resolved spectroscopy reveals substantially narrower absorption features in shorter intervals, with the inferred turbulent velocity decreasing from $\sim350~{\rm km/s}$ in the longer integration to $\lesssim70~{\rm km/s}$ in the shortest selections. This suggests that the broader absorption profiles measured over longer integrations may result, at least in part, from averaging over an evolving wind rather than from intrinsically larger turbulent velocities. Such time averaging can therefore affect the inferred physical properties of the wind and complicate efforts to identify its launching mechanism. Even though the wind carries only a small fraction of the radiative luminosity in kinetic form, its mass-loss rate may remain dynamically relevant. These results highlight the importance of time-resolved, high-resolution X-ray spectroscopy for characterizing the structure and variability of accretion disk winds.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="xrb_wd" href="../index.html#search/?topic=xrb_wd" target="_top">XRB/WD</a>
+            
+            
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.34478/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.34259v1", "authors": "Manja L. Zimmerer, Thomas Siegert, Niklas C. Bauer, Tristan Bouchet, Patrik Ehrmann, Mika A. Gelowicz, Laura Eisenberger, Saurabh Mittal, Tomohiko Oka, Rudi Reinhardt, Manuel R. H. W. Skalka, Dimitris Tsatsis, Hiroki Yoneda, Arianna Vasini", "caveat": "\u4e24\u4e2a\u5206\u91cf\u4e3b\u8981\u9760\u5f84\u5411\u5206\u5e03\u6a21\u677f\u533a\u5206\uff0c\u4e8c\u8005\u5f62\u6001\u53ef\u80fd\u90e8\u5206\u7b80\u5e76\uff0c\u65b0\u661f\u4efd\u989d\u53ef\u80fd\u4f9d\u8d56\u6240\u9009 GCE \u5f84\u5411\u6a21\u578b\u3002\u53ef\u4ee5\u7528 COSI \u7684 1.8 MeV \u89d2\u5206\u8fa8\u80fd\u529b\u89e3\u6790 \u03b3\u00b2 Velorum\u3001Cygnus \u7b49\u5355\u4e2a\u5927\u8d28\u91cf\u661f\u533a\uff0c\u5e76\u4e0e\u65b0\u661f\u96c6\u4e2d\u4e8e\u6838\u7403\u7684\u7a7a\u95f4\u5206\u5e03\u5bf9\u6bd4\uff0c\u4ece\u800c\u6253\u7834\u7b80\u5e76\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u5229\u7528 20 \u5e74 INTEGRAL/SPI \u7684 1.8 MeV \u4f3d\u9a6c\u5c04\u7ebf\u8c31\u7ebf\u6570\u636e\uff0c\u68c0\u9a8c \u00b2\u2076Al \u5f84\u5411\u7ed3\u6784\u7684\u4e0d\u540c\u5047\u8bbe\uff0c\u5f97\u5230 \u00b2\u2076Al \u8d28\u91cf\u968f\u94f6\u5fc3\u8ddd\u7684\u5206\u5e03\u3002\u518d\u4e0e\u4e0d\u540c GCE \u6a21\u578b\u6bd4\u8f83\uff0c\u62df\u5408\u5927\u8d28\u91cf\u661f\u4e0e\u65b0\u661f\u4e24\u4e2a\u5206\u91cf\u7684\u6bd4\u4f8b\u3002", "methodEn": "", "methodTag": "Modeling", "number": 10, "objects": [], "question": "\u82e5\u94f6\u6cb3 \u00b2\u2076Al \u53ea\u6765\u81ea\u5927\u8d28\u91cf\u661f\uff0c\u5c31\u9700\u8981 SFR \u8d85\u8fc7 5 M\u2299 yr\u207b\u00b9\uff0c\u800c GCE \u6a21\u578b\u53c8\u4f1a\u9ad8\u4f30 \u2076\u2070Fe/\u00b2\u2076Al \u6bd4\u3002\u4ee5\u5f80\u8ba4\u4e3a\u7ecf\u5178\u65b0\u661f\u7684\u8d21\u732e\u53ef\u4ee5\u5ffd\u7565\u6216\u4f4e\u4e8e 10%\uff0c\u8fd9\u4e00\u8d21\u732e\u662f\u5426\u88ab\u4e25\u91cd\u4f4e\u4f30\uff1f", "questionEn": "", "reportDate": "2026-10-27", "reportHref": "index.html#day/2026-10-27/p10", "result": "\u57fa\u7ebf\u5206\u6790\u4e2d\uff0c\u6240\u6709\u88ab\u68c0\u9a8c\u7684\u6e90\u6a21\u578b\u90fd\u504f\u597d\u53ef\u89c2\u7684\u65b0\u661f\u8d21\u732e\uff0c\u6700\u4f73\u62df\u5408\u4efd\u989d\u4e3a 77\u201384%\uff0c\u8fdc\u9ad8\u4e8e\u4ee5\u5f80\u4f4e\u4e8e 10% \u7684\u4f30\u8ba1\u3002\u8fd9\u7f13\u89e3\u4e86 \u2076\u2070Fe/\u00b2\u2076Al \u5f20\u529b\uff0c\u5e76\u628a\u7531 \u00b2\u2076Al \u63a8\u5f97\u7684 SFR \u964d\u5230 1\u20132 M\u2299 yr\u207b\u00b9\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.34259/abstract", "status": "accepted", "statusLabel": "Accepted (A\u0026A)", "summary": "The radioactive isotope 26Al is believed to be mainly produced by massive stars and ejected into the interstellar medium through their winds and supernovae. Due to its lifetime of 1.04 Myr, it traces recent nucleosynthesis and star formation. 60Fe is a similarly long-lived (lifetime 3.8 Myr) isotope, and only originating in ccSNe. Stellar evolution models in combination with Galactic Chemical Evolution (GCE) models tend to over-predict the 60Fe/26Al ratio. Population synthesis models that attempt to explain both, the 26Al mass in the Galaxy and its spatial distribution, only match the observational constraints with an enhanced star formation rate (SFR) of \u003e5 Msun/yr. Classical novae may contribute to the 26Al production, potentially lowering the SFR inferred from massive stars and alleviating tension in the 60Fe/26Al ratio. However, previous studies suggest their contribution is negligible or \u003c 10%. In this work we aim to determine the mass distribution of 26Al as a function of Galactocentric radius and estimate the contribution of (very) massive stars and classical novae to the 1.8 MeV signal. We are using 20 yr of INTEGRAL/SPI observations of the gamma-ray line at 1.8 MeV to test different assumptions on the radial structure of 26Al and compare the resulting mass distribution to different GCE models. For our baseline analysis, all tested source models prefer substantial nova contributions, with best-fit fractions of 77-84%. This alleviates tension in the 60Fe/26Al ratio and lowers the SFR from 26Al measurements accordingly to 1-2 Msun/yr. While it is difficult to gauge both contributions directly, next generation MeV telescopes can potentially identify individual massive stars, such as Gamma-2-Velorum.", "titleEn": "Contributions of massive stars and classical novae to Galactic 26Al", "titleZh": "\u5927\u8d28\u91cf\u6052\u661f\u4e0e\u7ecf\u5178\u65b0\u661f\u5bf9\u94f6\u6cb3\u7cfb \u00b2\u2076Al \u7684\u8d21\u732e", "topics": ["snr_icm"], "url": "http://arxiv.org/abs/2610.34259v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#8</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-27/p10" target="_top">2026-10-27 #10</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.34259v1" target="_blank" rel="noopener noreferrer">2610.34259v1</a>
+            
+              <span class="ledger-status status-accepted">Accepted (A&amp;A)</span>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.34259" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">大质量恒星与经典新星对银河系 ²⁶Al 的贡献</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">Contributions of massive stars and classical novae to Galactic 26Al</p>
+        
+        
+          <p class="corpus-authors">Manja L. Zimmerer, Thomas Siegert, Niklas C. Bauer, Tristan Bouchet, Patrik Ehrmann, Mika A. Gelowicz, Laura Eisenberger, Saurabh Mittal, Tomohiko Oka, Rudi Reinhardt, Manuel R. H. W. Skalka, Dimitris Tsatsis, Hiroki Yoneda, Arianna Vasini</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>若银河 ²⁶Al 只来自大质量星，就需要 SFR 超过 5 M⊙ yr⁻¹，而 GCE 模型又会高估 ⁶⁰Fe/²⁶Al 比。以往认为经典新星的贡献可以忽略或低于 10%，这一贡献是否被严重低估？</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Modeling]</span>利用 20 年 INTEGRAL/SPI 的 1.8 MeV 伽马射线谱线数据，检验 ²⁶Al 径向结构的不同假设，得到 ²⁶Al 质量随银心距的分布。再与不同 GCE 模型比较，拟合大质量星与新星两个分量的比例。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>基线分析中，所有被检验的源模型都偏好可观的新星贡献，最佳拟合份额为 77–84%，远高于以往低于 10% 的估计。这缓解了 ⁶⁰Fe/²⁶Al 张力，并把由 ²⁶Al 推得的 SFR 降到 1–2 M⊙ yr⁻¹。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>两个分量主要靠径向分布模板区分，二者形态可能部分简并，新星份额可能依赖所选 GCE 径向模型。可以用 COSI 的 1.8 MeV 角分辨能力解析 γ² Velorum、Cygnus 等单个大质量星区，并与新星集中于核球的空间分布对比，从而打破简并。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> The radioactive isotope 26Al is believed to be mainly produced by massive stars and ejected into the interstellar medium through their winds and supernovae. Due to its lifetime of 1.04 Myr, it traces recent nucleosynthesis and star formation. 60Fe is a similarly long-lived (lifetime 3.8 Myr) isotope, and only originating in ccSNe. Stellar evolution models in combination with Galactic Chemical Evolution (GCE) models tend to over-predict the 60Fe/26Al ratio. Population synthesis models that attempt to explain both, the 26Al mass in the Galaxy and its spatial distribution, only match the observational constraints with an enhanced star formation rate (SFR) of &gt;5 Msun/yr. Classical novae may contribute to the 26Al production, potentially lowering the SFR inferred from massive stars and alleviating tension in the 60Fe/26Al ratio. However, previous studies suggest their contribution is negligible or &lt; 10%. In this work we aim to determine the mass distribution of 26Al as a function of Galactocentric radius and estimate the contribution of (very) massive stars and classical novae to the 1.8 MeV signal. We are using 20 yr of INTEGRAL/SPI observations of the gamma-ray line at 1.8 MeV to test different assumptions on the radial structure of 26Al and compare the resulting mass distribution to different GCE models. For our baseline analysis, all tested source models prefer substantial nova contributions, with best-fit fractions of 77-84%. This alleviates tension in the 60Fe/26Al ratio and lowers the SFR from 26Al measurements accordingly to 1-2 Msun/yr. While it is difficult to gauge both contributions directly, next generation MeV telescopes can potentially identify individual massive stars, such as Gamma-2-Velorum.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="snr_icm" href="../index.html#search/?topic=snr_icm" target="_top">SNR/ICM</a>
+            
+            
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.34259/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.33161v1", "authors": "Conor Larison, Justin D. R. Pierel, Matthew Siebert, Tom Resseguier, Lukas J. Furtak, Masamune Oguri, Gavin S. Farley, Hollis B. Akins, Yoshihisa Asada, Rachel Bezanson, Maru\u0161a Brada\u010d, Gabriel Brammer, John Chisholm, Dan Coe, Pratika Dayal, Henry C. Ferguson, Steven L. Finkelstein, Seiji Fujimoto, Tomokazu Kiyota, Anton M. Koekemoer, Vasily Kokorev, Minami Nakane, Masami Ouchi, Richard Pan, Casey Papovich, Johan Richard, Luke Robbins, Fengwu Sun, Kana Takechi, Tommaso Treu, Chris Willott, Hiroto Yanagisawa, Abdurro\u0027uf, Joseph F. V. Allingham, Ricardo O. Amor\u00edn, Franz E. Bauer, Larry Bradley, Mateusz Bronikowski, Christopher J. Conselice, David A. Coulter, James M. DerKacy, Jos\u00e9 M. Diego, Eiichi Egami, Andreas L. Faisst, Ori D. Fox, Brenda L. Frye, Yoshinobu Fudamoto, Mauro Gonz\u00e1lez-Otero, Massimo Griggio, Nimish P. Hathi, Tiger Yu-Yang Hsiao, Saurabh W. Jha, Y. Jim\u00e9nez-Teja, Jeyhan S. Kartaltepe, Gourav Khullar, Zachary G. Lane, Paulo A. A. Lopes, Ray A. Lucas, Georgios E. Magdis, Matteo Messa, Rohan P. Naidu, Rafael Ortiz, Massimo Pascale, Armin Rest, Massimo Ricotti, Melissa Shahbandeh, William Sheu, Koji Shukawa, Rogier A. Windhorst, Anita Zanella, Yossef Zenati, Adi Zitrin", "caveat": "\u5206\u7c7b\u57fa\u4e8e\u5355\u5386\u5143\u5149\u8c31\u4e0e\u8fd1\u90bb\u6a21\u677f\u7684\u6bd4\u8f83\uff0c70 \u5e74\u5ef6\u8fdf\u548c\u653e\u5927\u7387\u4e5f\u5b8c\u5168\u4f9d\u8d56\u5f53\u524d\u7684\u900f\u955c\u6a21\u578b\u3002\u53ef\u4ee5\u7528 JWST/NIRCam \u591a\u5386\u5143\u6d4b\u5149\u83b7\u53d6\u665a\u671f\u5c3e\u90e8\u5149\u53d8\uff0c\u4e0e SN 1993J\u3001SN 2011dh \u7684\u8870\u51cf\u66f2\u7ebf\u6bd4\u8f83\uff0c\u7ea6\u675f \u2075\u2076Ni \u8d28\u91cf\u548c\u629b\u5c04\u7269\u8d28\u91cf\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u8be5\u8d85\u65b0\u661f\u4f4d\u4e8e MACS J0308.9+2645 \u661f\u7cfb\u56e2\u540e\u65b9\u4e00\u4e2a\u88ab\u4e09\u91cd\u6210\u50cf\u7684\u5927\u8d28\u91cf\u5bbf\u4e3b\u661f\u7cfb\u4e2d\u3002\u7528 JWST/NIRSpec \u83b7\u53d6\u8986\u76d6\u9759\u6b62\u7cfb\u5149\u5b66\u5230\u8fd1\u7ea2\u5916\u7684\u5149\u8c31\uff0c\u4e0e\u8fd1\u90bb CCSN \u7684\u5149\u8c31\u548c\u5149\u53d8\u6bd4\u8f83\u4ee5\u786e\u5b9a\u7c7b\u578b\uff0c\u518d\u7528\u57fa\u4e8e\u6700\u65b0 JWST \u6570\u636e\u7684\u661f\u7cfb\u56e2\u900f\u955c\u6a21\u578b\u9884\u6d4b\u65f6\u95f4\u5ef6\u8fdf\u4e0e\u653e\u5927\u7387\u3002", "methodEn": "", "methodTag": "Observation", "number": 27, "objects": [], "question": "\u80fd\u5426\u5728 z \u003e 1 \u5904\u5bf9\u5265\u79bb\u5305\u5c42\u8d85\u65b0\u661f\u505a\u5149\u8c31\u5b50\u7c7b\u5206\u7c7b\uff1f\u80fd\u5426\u7528\u661f\u7cfb\u56e2\u5f3a\u900f\u955c\u6a21\u578b\u9884\u6d4b\u5176\u672a\u6765\u50cf\u7684\u51fa\u73b0\u65f6\u95f4\u548c\u653e\u5927\u7387\uff1f", "questionEn": "", "reportDate": "2026-10-27", "reportHref": "index.html#day/2026-10-27/p27", "result": "\u5149\u8c31\u7ea2\u79fb zspec = 1.276 \u00b1 0.002\u3002\u5149\u8c31\u68c0\u51fa He 5876 \u00c5\u30017065 \u00c5\u300110830 \u00c5 \u4ee5\u53ca H\u03b1\u3001Pa\u03b2\uff0c\u5206\u7c7b\u4e3a IIb \u578b\uff0c\u662f\u5149\u8c31\u786e\u8ba4\u7684\u6700\u9ad8\u7ea2\u79fb IIb \u578b\u8d85\u65b0\u661f\u3002\u5149\u8c31\u76f8\u4f4d\u7ea6\u4e3a\u653e\u5c04\u6027\u5cf0\u540e 34+10-9 \u9759\u6b62\u7cfb\u5929\uff0c\u5904\u4e8e\u5149\u7403\u665a\u671f\u3002Ares \u662f\u6700\u5148\u5230\u8fbe\u7684\u50cf\uff0c\u53e6\u5916\u4e24\u4e2a\u50cf\u5c06\u5728 \u227370 \u5e74\u540e\u51fa\u73b0\u5728\u661f\u7cfb\u56e2\u4e2d\u5fc3\u9644\u8fd1\uff0c\u9884\u6d4b\u653e\u5927\u7387\u7ea6\u4e3a 5 \u500d\u548c 1.5 \u500d\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.33161/abstract", "status": "submitted", "statusLabel": "Submitted (ApJ)", "summary": "We present the discovery of supernova (SN) Ares, a strongly lensed supernova at $z_{\\rm spec}=1.276\\pm0.002$ in a massive, triply imaged host galaxy behind the MACS J0308.9+2645 galaxy cluster. JWST/NIRSpec spectroscopy spanning the rest-frame optical to NIR of Ares reveals helium features at $5876\\,\\mathring{\\mathrm{A}}$, $7065\\,\\mathring{\\mathrm{A}}$, and $10830\\,\\mathring{\\mathrm{A}}$, as well as H$\u03b1$ and Pa$\u03b2$. A comparison to local core-collapse SN spectra and light curves leads to a classification of SN Ares as a Type IIb supernova, the highest-redshift member of its class spectroscopically identified. A comparison to local SN IIb light curves provides a phase estimate for the spectrum of $34_{-9}^{+10}$ rest-frame days post-radioactive peak, providing a unique view into a high-redshift stripped-envelope supernova in its late-photospheric evolution. A lens model of the cluster constructed using recent JWST data indicates that SN Ares is the first image to arrive and will reappear in two future images near the center of the cluster plane in $\\gtrsim 70$ years, with predicted magnifications of $\\sim5\\times$ and $\\sim1.5\\times$. Planned JWST/NIRSpec Multi-Object Spectroscopy of the cluster will allow for more detailed modeling of the lensed system for tighter constraints on the time delay and magnifications, as well as a template spectrum at the location of SN Ares.", "titleEn": "SN Ares: A Strongly Lensed Type IIb Supernova at $\\mathbf{z=1.276}$ with a Predicted 70-Year Time Delay", "titleZh": "SN Ares\uff1az = 1.276 \u5904\u88ab\u5f3a\u5f15\u529b\u900f\u955c\u7684 IIb \u578b\u8d85\u65b0\u661f\uff0c\u9884\u6d4b\u65f6\u95f4\u5ef6\u8fdf 70 \u5e74", "topics": ["sne_kn"], "url": "http://arxiv.org/abs/2610.33161v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#9</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-27/p27" target="_top">2026-10-27 #27</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.33161v1" target="_blank" rel="noopener noreferrer">2610.33161v1</a>
+            
+              <span class="ledger-status status-submitted">Submitted (ApJ)</span>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.33161" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">SN Ares：z = 1.276 处被强引力透镜的 IIb 型超新星，预测时间延迟 70 年</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">SN Ares: A Strongly Lensed Type IIb Supernova at $\mathbf{z=1.276}$ with a Predicted 70-Year Time Delay</p>
+        
+        
+          <p class="corpus-authors">Conor Larison, Justin D. R. Pierel, Matthew Siebert, Tom Resseguier, Lukas J. Furtak, Masamune Oguri, Gavin S. Farley, Hollis B. Akins, Yoshihisa Asada, Rachel Bezanson, Maruša Bradač, Gabriel Brammer, John Chisholm, Dan Coe, Pratika Dayal, Henry C. Ferguson, Steven L. Finkelstein, Seiji Fujimoto, Tomokazu Kiyota, Anton M. Koekemoer, Vasily Kokorev, Minami Nakane, Masami Ouchi, Richard Pan, Casey Papovich, Johan Richard, Luke Robbins, Fengwu Sun, Kana Takechi, Tommaso Treu, Chris Willott, Hiroto Yanagisawa, Abdurro&#39;uf, Joseph F. V. Allingham, Ricardo O. Amorín, Franz E. Bauer, Larry Bradley, Mateusz Bronikowski, Christopher J. Conselice, David A. Coulter, James M. DerKacy, José M. Diego, Eiichi Egami, Andreas L. Faisst, Ori D. Fox, Brenda L. Frye, Yoshinobu Fudamoto, Mauro González-Otero, Massimo Griggio, Nimish P. Hathi, Tiger Yu-Yang Hsiao, Saurabh W. Jha, Y. Jiménez-Teja, Jeyhan S. Kartaltepe, Gourav Khullar, Zachary G. Lane, Paulo A. A. Lopes, Ray A. Lucas, Georgios E. Magdis, Matteo Messa, Rohan P. Naidu, Rafael Ortiz, Massimo Pascale, Armin Rest, Massimo Ricotti, Melissa Shahbandeh, William Sheu, Koji Shukawa, Rogier A. Windhorst, Anita Zanella, Yossef Zenati, Adi Zitrin</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>能否在 z &gt; 1 处对剥离包层超新星做光谱子类分类？能否用星系团强透镜模型预测其未来像的出现时间和放大率？</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Observation]</span>该超新星位于 MACS J0308.9+2645 星系团后方一个被三重成像的大质量宿主星系中。用 JWST/NIRSpec 获取覆盖静止系光学到近红外的光谱，与近邻 CCSN 的光谱和光变比较以确定类型，再用基于最新 JWST 数据的星系团透镜模型预测时间延迟与放大率。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>光谱红移 zspec = 1.276 ± 0.002。光谱检出 He 5876 Å、7065 Å、10830 Å 以及 Hα、Paβ，分类为 IIb 型，是光谱确认的最高红移 IIb 型超新星。光谱相位约为放射性峰后 34+10-9 静止系天，处于光球晚期。Ares 是最先到达的像，另外两个像将在 ≳70 年后出现在星系团中心附近，预测放大率约为 5 倍和 1.5 倍。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>分类基于单历元光谱与近邻模板的比较，70 年延迟和放大率也完全依赖当前的透镜模型。可以用 JWST/NIRCam 多历元测光获取晚期尾部光变，与 SN 1993J、SN 2011dh 的衰减曲线比较，约束 ⁵⁶Ni 质量和抛射物质量。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> We present the discovery of supernova (SN) Ares, a strongly lensed supernova at $z_{\rm spec}=1.276\pm0.002$ in a massive, triply imaged host galaxy behind the MACS J0308.9+2645 galaxy cluster. JWST/NIRSpec spectroscopy spanning the rest-frame optical to NIR of Ares reveals helium features at $5876\,\mathring{\mathrm{A}}$, $7065\,\mathring{\mathrm{A}}$, and $10830\,\mathring{\mathrm{A}}$, as well as H$α$ and Pa$β$. A comparison to local core-collapse SN spectra and light curves leads to a classification of SN Ares as a Type IIb supernova, the highest-redshift member of its class spectroscopically identified. A comparison to local SN IIb light curves provides a phase estimate for the spectrum of $34_{-9}^{+10}$ rest-frame days post-radioactive peak, providing a unique view into a high-redshift stripped-envelope supernova in its late-photospheric evolution. A lens model of the cluster constructed using recent JWST data indicates that SN Ares is the first image to arrive and will reappear in two future images near the center of the cluster plane in $\gtrsim 70$ years, with predicted magnifications of $\sim5\times$ and $\sim1.5\times$. Planned JWST/NIRSpec Multi-Object Spectroscopy of the cluster will allow for more detailed modeling of the lensed system for tighter constraints on the time delay and magnifications, as well as a template spectrum at the location of SN Ares.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="sne_kn" href="../index.html#search/?topic=sne_kn" target="_top">SNe/KN</a>
+            
+            
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.33161/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.32845v1", "authors": "Isabel S. Sands, Philip F. Hopkins", "caveat": "\u7ed3\u8bba\u57fa\u4e8e\u94f6\u6cb3\u7cfb\u7c7b\u4f3c\u4f53\u800c\u975e\u771f\u5b9e\u94f6\u6cb3\u7cfb\u7684 CR \u4e0e\u6c14\u4f53\u5206\u5e03\uff0c\u201c\u76f8\u4f3c\u201d\u5feb\u7167\u51fa\u73b0\u7684\u9891\u7387\u53ca\u7edf\u8ba1\u663e\u8457\u6027\u5728\u6458\u8981\u4e2d\u5c1a\u672a\u91cf\u5316\u3002\u53ef\u5c06\u6a21\u62df\u6b8b\u5dee\u76f4\u63a5\u6ce8\u5165 Fermi-LAT \u6807\u51c6\u6a21\u677f\u62df\u5408\u6d41\u7a0b\uff0c\u8ba1\u7b97\u51fa\u73b0 GCE \u7ea7\u6b8b\u5dee\u7684 p \u503c\uff0c\u5e76\u5bf9\u6bd4\u6b8b\u5dee\u4e0e GCE \u5728 \u003e10 GeV \u8c31\u5c3e\u53ca\u5357\u5317\u4e0d\u5bf9\u79f0\u6027\u4e0a\u7684\u5dee\u5f02\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u5bf9\u94f6\u6cb3\u7cfb\u7c7b\u4f3c\u661f\u7cfb\u505a\u5168 MHD \u6a21\u62df\uff0c\u5e76\u8026\u5408\u542b\u65f6\u3001\u8c31\u5206\u8fa8\u7684 CR \u8f93\u8fd0\uff0c\u91cd\u5efa\u5f25\u6563 \u03b3 \u8f90\u5c04\u3002\u5c06\u77ac\u65f6\u8f90\u5c04\u4e0e\u65f6\u95f4\u5e73\u5747\u57fa\u7ebf\u76f8\u51cf\uff0c\u5f97\u5230\u6b8b\u5dee\uff0c\u5e76\u6bd4\u8f83\u5176\u80fd\u8c31\u548c\u7a7a\u95f4\u5f62\u6001\u4e0e Fermi GCE \u7684\u5f02\u540c\u3002", "methodEn": "", "methodTag": "Simulation", "number": 4, "objects": [], "question": "Fermi \u94f6\u5fc3 GeV \u8d85\u51fa\uff08GCE\uff09\u662f\u5426\u53ef\u80fd\u5e76\u975e\u6697\u7269\u8d28\u6e6e\u706d\u6216\u6beb\u79d2\u8109\u51b2\u661f\u65cf\u7fa4\uff0c\u800c\u662f\u7a33\u6001\u3001\u8f74\u5bf9\u79f0 CR \u5f25\u6563\u6a21\u677f\u65e0\u6cd5\u523b\u753b\u7684\u3001\u542b\u65f6 CR \u8f93\u8fd0\u5bfc\u81f4\u7684\u77ac\u65f6\u5f25\u6563\u8f90\u5c04\u6da8\u843d\u3002", "questionEn": "", "reportDate": "2026-10-26", "reportHref": "index.html#day/2026-10-26/p4", "result": "\u77ac\u65f6\u51cf\u5e73\u5747\u7684\u6b8b\u5dee\u5e45\u5ea6\u6700\u9ad8\u53ef\u8fbe Fermi GCE \u7684\u6570\u500d\uff0c\u80fd\u8c31\u5f62\u72b6\u548c\u7a7a\u95f4\u5f62\u6001\u591a\u6837\u3002\u5728\u90e8\u5206\u5feb\u7167\u4e2d\uff0c\u6b8b\u5dee\u7684\u80fd\u8c31\u548c\u5f62\u6001\u90fd\u4e0e Fermi GCE \u76f8\u4f3c\uff0c\u8bf4\u660e GCE \u53ef\u80fd\u662f\u6052\u661f\u6e90\u9a71\u52a8\u7684\u5f25\u6563\u8f90\u5c04\u5728\u201c\u4e0d\u5de7\u65f6\u523b\u201d\u88ab\u89c2\u6d4b\u5230\u7684\u201c\u522b\u5904\u6548\u5e94\u201d\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.32845/abstract", "status": "submitted", "statusLabel": "", "summary": "The origin of the excess of GeV gamma-rays in the Milky Way\u0027s galactic center observed by Fermi-LAT has been an open question for nearly two decades. The two leading interpretations of this signal are that it is produced either by annihilating dark matter (DM), or arises from unresolved point sources, such as a novel population of millisecond pulsars. In both scenarios, uncertainties and limitations in the modeling of galactic diffuse gamma-ray emission, such as the steady-state approximation of cosmic ray (CR) propagation and assumption of an axisymmetric distribution of CRs, complicate the interpretation of the galactic center excess (GCE). Simulations with full magnetohydrodynamics (MHD) and CR transport can provide a new avenue for understanding the astrophysical phenomena that drive galactic diffuse gamma-ray emission. We utilize MHD simulations of Milky Way analogs with time-dependent, spectrally-resolved CR transport to reconstruct diffuse gamma-ray emission. Comparing instantaneous emission to a time-averaged baseline, we find residuals up to several times larger than the Fermi GCE, with a wide range of spectral shapes and spatial morphologies. At some simulation snapshots, the spectrum and morphology of the residuals resemble the Fermi GCE. Our results suggest that the Fermi GCE may be a manifestation of the look-elsewhere effect- a transient fluctuation in diffuse emission from stellar sources, observed at an inopportune moment- and motivate the development of new Fermi-LAT analysis templates that account for time-dependent CR transport.", "titleEn": "The Galactic Center Gamma-Ray Excess and the Look-Elsewhere Effect", "titleZh": "\u94f6\u5fc3\u4f3d\u9a6c\u5c04\u7ebf\u8d85\u51fa\u4e0e\u201c\u522b\u5904\u6548\u5e94\u201d", "topics": ["cr_nu"], "url": "http://arxiv.org/abs/2610.32845v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#10</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-26/p4" target="_top">2026-10-26 #4</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.32845v1" target="_blank" rel="noopener noreferrer">2610.32845v1</a>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.32845" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">银心伽马射线超出与“别处效应”</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">The Galactic Center Gamma-Ray Excess and the Look-Elsewhere Effect</p>
+        
+        
+          <p class="corpus-authors">Isabel S. Sands, Philip F. Hopkins</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>Fermi 银心 GeV 超出（GCE）是否可能并非暗物质湮灭或毫秒脉冲星族群，而是稳态、轴对称 CR 弥散模板无法刻画的、含时 CR 输运导致的瞬时弥散辐射涨落。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Simulation]</span>对银河系类似星系做全 MHD 模拟，并耦合含时、谱分辨的 CR 输运，重建弥散 γ 辐射。将瞬时辐射与时间平均基线相减，得到残差，并比较其能谱和空间形态与 Fermi GCE 的异同。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>瞬时减平均的残差幅度最高可达 Fermi GCE 的数倍，能谱形状和空间形态多样。在部分快照中，残差的能谱和形态都与 Fermi GCE 相似，说明 GCE 可能是恒星源驱动的弥散辐射在“不巧时刻”被观测到的“别处效应”。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>结论基于银河系类似体而非真实银河系的 CR 与气体分布，“相似”快照出现的频率及统计显著性在摘要中尚未量化。可将模拟残差直接注入 Fermi-LAT 标准模板拟合流程，计算出现 GCE 级残差的 p 值，并对比残差与 GCE 在 &gt;10 GeV 谱尾及南北不对称性上的差异。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> The origin of the excess of GeV gamma-rays in the Milky Way&#39;s galactic center observed by Fermi-LAT has been an open question for nearly two decades. The two leading interpretations of this signal are that it is produced either by annihilating dark matter (DM), or arises from unresolved point sources, such as a novel population of millisecond pulsars. In both scenarios, uncertainties and limitations in the modeling of galactic diffuse gamma-ray emission, such as the steady-state approximation of cosmic ray (CR) propagation and assumption of an axisymmetric distribution of CRs, complicate the interpretation of the galactic center excess (GCE). Simulations with full magnetohydrodynamics (MHD) and CR transport can provide a new avenue for understanding the astrophysical phenomena that drive galactic diffuse gamma-ray emission. We utilize MHD simulations of Milky Way analogs with time-dependent, spectrally-resolved CR transport to reconstruct diffuse gamma-ray emission. Comparing instantaneous emission to a time-averaged baseline, we find residuals up to several times larger than the Fermi GCE, with a wide range of spectral shapes and spatial morphologies. At some simulation snapshots, the spectrum and morphology of the residuals resemble the Fermi GCE. Our results suggest that the Fermi GCE may be a manifestation of the look-elsewhere effect- a transient fluctuation in diffuse emission from stellar sources, observed at an inopportune moment- and motivate the development of new Fermi-LAT analysis templates that account for time-dependent CR transport.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="cr_nu" href="../index.html#search/?topic=cr_nu" target="_top">CR/ν</a>
+            
+            
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.32845/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.32430v1", "authors": "Shi-Jiang Chen, Jun-Xian Wang, Zhen-Ya Zheng, Ruqiu Lin, Luis C. Ho, Zhen-Yi Cai, Chang-Hao Chen, Zsofi Igo, Jia-Lai Kang, Ruancun Li, Teng Liu, Wenke Ren, Zhen-Bo Su", "caveat": "\u6837\u672c\u4ec5 6 \u4e2a\u6e90\uff0cX-weak \u7ed3\u8bba\u6765\u81ea\u7ea6 3.3\u03c3 \u7684\u53e0\u52a0\uff0c\u4e14\u6458\u8981\u627f\u8ba4\u4fee\u6b63\u540e\u7684\u8d85\u7231\u4e01\u987f\u6216 CT \u53d8\u4f53\u4ecd\u53ef\u80fd\u6210\u7acb\u3002\u53ef\u5bf9 X-weak \u5b50\u6837\u672c\u505a XMM-Newton \u6df1\u66dd\u5149\u6216 NuSTAR \u786c X \u5c04\u7ebf\u89c2\u6d4b\uff0c\u6d4b\u91cf\u5149\u53d8\u4e0e \u003e10 keV \u53cd\u5c04\u6210\u5206\uff0c\u4ee5\u76f4\u63a5\u533a\u5206 Compton-thin \u4e0e CT \u51e0\u4f55\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u7528 Einstein Probe/FXT \u89c2\u6d4b 6 \u4e2a\u201c\u672c\u5730\u5c0f\u7ea2\u70b9\u201d\uff08V \u5f62 SED \u7684\u5bbd\u7ebf green pea \u661f\u7cfb\uff09\uff0c\u6309 X \u5c04\u7ebf\u5f3a\u5f31\u5206\u7ec4\u53e0\u52a0\u3002\u7ed3\u5408\u5149\u5b66\u5149\u53d8\u4e0e\u8fde\u7eed\u8c31\u989c\u8272\uff0c\u6bd4\u8f83\u8d85\u7231\u4e01\u987f\u3001CT \u906e\u6321\u548c\u5f31\u5195 + \u5438\u6536\u7b49\u6a21\u578b\u3002", "methodEn": "", "methodTag": "Observation", "number": 9, "objects": [], "question": "JWST \u5c0f\u7ea2\u70b9\uff08LRD\uff09\u7684 X \u5c04\u7ebf\u5f31\uff0c\u7a76\u7adf\u6e90\u4e8e\u8d85\u7231\u4e01\u987f\u5438\u79ef\u3001\u5185\u7980 X \u5c04\u7ebf\u5f31\uff0c\u8fd8\u662f Compton-thick \u906e\u6321\uff1f\u9ad8 z \u6df1\u573a\u53e0\u52a0\u65e0\u6cd5\u533a\u5206\u8fd9\u4e09\u8005\uff0c\u56e0\u6b64\u6539\u7528 z ~ 0.3 \u7684\u672c\u5730\u7c7b\u6bd4\u4f53\u505a\u8bca\u65ad\u3002", "questionEn": "", "reportDate": "2026-10-26", "reportHref": "index.html#day/2026-10-26/p9", "result": "\u201cX-normal\u201d\u7c7b\u6bd4\u4f53\u7684 X \u5c04\u7ebf\u5149\u5ea6\u548c\u5149\u5b66\u5149\u53d8\u4e0e 1 \u578b AGN \u76f8\u4f3c\u3002\u201cX-weak\u201d\u53e0\u52a0\u4ee5\u7ea6 3.3\u03c3 \u88ab\u63a2\u6d4b\uff0c\u6bd4\u672a\u906e\u6321\u7c7b\u661f\u4f53\u6807\u5ea6\u5173\u7cfb\u4f4e\u7ea6 0.5\u20130.7 dex\uff0c\u4e0e LRD \u53e0\u52a0\u53ca 95% \u7684\u5df2\u53d1\u8868\u4e2a\u6e90\u4e0a\u9650\u76f8\u5bb9\uff1b\u5b83\u4eec\u65e0\u5149\u5b66\u5149\u53d8\u3001\u8fde\u7eed\u8c31\u66f4\u7ea2\u3002\u9759\u6b62\u7cfb\u7ea6 2\u20133 keV \u7684\u7ea6\u675f\u96be\u4ee5\u7528\u5178\u578b\u672a\u906e\u6321\u8d85\u7231\u4e01\u987f\u6a21\u578b\u6216\u672c\u5730 AGN \u5f0f CT \u51e0\u4f55\u89e3\u91ca\uff0c\u6700\u7b80\u89e3\u4e3a \u0394\u03b1ox \u2248 \u22120.1 \u81f3 \u22120.2 \u7684\u5f31\u5195\u53e0\u52a0 NH ~ 1022\u201323 cm\u207b\u00b2 \u7684 Compton-thin \u5438\u6536\uff0c\u4e0e Balmer \u51cf\u7f29/\u8df3\u53d8\u8bca\u65ad\u4e00\u81f4\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.32430/abstract", "status": "accepted", "statusLabel": "Accepted", "summary": "A major question about JWST\u0027s little red dots (LRDs) at $z\\sim4-8$ is the origin of their apparent X-ray weakness. Even deep Chandra stacks yield only tentative detections or broad-band limits and cannot distinguish among super-Eddington accretion, intrinsic X-ray weakness, and Compton-thick (CT) obscuration. Local analogs offer a powerful complementary route. At $z\\sim0.3$, similarly luminous sources require $\\sim10^{3-4}$ less exposure for comparable signal-to-noise, suffer less source confusion, and directly probe the diagnostic rest-frame soft X-rays. Here we present a pilot Einstein Probe/FXT study of six \"local little red dots\" (LLRDs), V-shaped broad-line green pea galaxies selected as low-redshift counterparts of LRDs. These sources show X-ray diversity: \"X-normal\" LLRDs resemble type 1 AGNs in X-ray luminosity and optical variability, whereas the \"X-weak\" stack lies $\\sim0.5-0.7$ dex below standard unobscured-quasar scaling relations while remaining compatible with the representative LRD stack and 95% of published individual limits. The X-weak LLRDs also lack detected optical variability and have redder optical continua than X-normal LLRDs, making their V-shaped SEDs closer to those of high-redshift LRDs. The detection of the X-weak stack at $\\sim3.3\u03c3$ with the soft-X-ray-sensitive EP-FXT provides rest-frame $\\sim2-3$ keV constraints difficult to reconcile with a typical unobscured super-Eddington model or a local-AGN-like CT geometry examined here, although modified variants remain possible. The simplest alternative is a mildly X-ray-weak corona ($\u0394\u03b1_{\\mathrm{ox}}\\sim-0.1$ to $-0.2$) with Compton-thin absorption ($N_{\\mathrm{H}}\\sim10^{22-23}$ cm$^{-2}$), consistent with the independent Balmer decrement/break diagnostics. Together with growing samples of local LRD analogs, our results offer a practical path for testing the physical nature of LRD X-ray weakness.", "titleEn": "Local Analogs of Little Red Dots: Clues to the X-ray Weakness", "titleZh": "\u5c0f\u7ea2\u70b9\u7684\u672c\u5730\u7c7b\u6bd4\u4f53\uff1aX \u5c04\u7ebf\u5f31\u7684\u7ebf\u7d22", "topics": ["efxt", "agn"], "url": "http://arxiv.org/abs/2610.32430v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#11</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-26/p9" target="_top">2026-10-26 #9</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.32430v1" target="_blank" rel="noopener noreferrer">2610.32430v1</a>
+            
+              <span class="ledger-status status-accepted">Accepted</span>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.32430" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">小红点的本地类比体：X 射线弱的线索</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">Local Analogs of Little Red Dots: Clues to the X-ray Weakness</p>
+        
+        
+          <p class="corpus-authors">Shi-Jiang Chen, Jun-Xian Wang, Zhen-Ya Zheng, Ruqiu Lin, Luis C. Ho, Zhen-Yi Cai, Chang-Hao Chen, Zsofi Igo, Jia-Lai Kang, Ruancun Li, Teng Liu, Wenke Ren, Zhen-Bo Su</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>JWST 小红点（LRD）的 X 射线弱，究竟源于超爱丁顿吸积、内禀 X 射线弱，还是 Compton-thick 遮挡？高 z 深场叠加无法区分这三者，因此改用 z ~ 0.3 的本地类比体做诊断。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Observation]</span>用 Einstein Probe/FXT 观测 6 个“本地小红点”（V 形 SED 的宽线 green pea 星系），按 X 射线强弱分组叠加。结合光学光变与连续谱颜色，比较超爱丁顿、CT 遮挡和弱冕 + 吸收等模型。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>“X-normal”类比体的 X 射线光度和光学光变与 1 型 AGN 相似。“X-weak”叠加以约 3.3σ 被探测，比未遮挡类星体标度关系低约 0.5–0.7 dex，与 LRD 叠加及 95% 的已发表个源上限相容；它们无光学光变、连续谱更红。静止系约 2–3 keV 的约束难以用典型未遮挡超爱丁顿模型或本地 AGN 式 CT 几何解释，最简解为 Δαox ≈ −0.1 至 −0.2 的弱冕叠加 NH ~ 1022–23 cm⁻² 的 Compton-thin 吸收，与 Balmer 减缩/跳变诊断一致。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>样本仅 6 个源，X-weak 结论来自约 3.3σ 的叠加，且摘要承认修正后的超爱丁顿或 CT 变体仍可能成立。可对 X-weak 子样本做 XMM-Newton 深曝光或 NuSTAR 硬 X 射线观测，测量光变与 &gt;10 keV 反射成分，以直接区分 Compton-thin 与 CT 几何。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> A major question about JWST&#39;s little red dots (LRDs) at $z\sim4-8$ is the origin of their apparent X-ray weakness. Even deep Chandra stacks yield only tentative detections or broad-band limits and cannot distinguish among super-Eddington accretion, intrinsic X-ray weakness, and Compton-thick (CT) obscuration. Local analogs offer a powerful complementary route. At $z\sim0.3$, similarly luminous sources require $\sim10^{3-4}$ less exposure for comparable signal-to-noise, suffer less source confusion, and directly probe the diagnostic rest-frame soft X-rays. Here we present a pilot Einstein Probe/FXT study of six &#34;local little red dots&#34; (LLRDs), V-shaped broad-line green pea galaxies selected as low-redshift counterparts of LRDs. These sources show X-ray diversity: &#34;X-normal&#34; LLRDs resemble type 1 AGNs in X-ray luminosity and optical variability, whereas the &#34;X-weak&#34; stack lies $\sim0.5-0.7$ dex below standard unobscured-quasar scaling relations while remaining compatible with the representative LRD stack and 95% of published individual limits. The X-weak LLRDs also lack detected optical variability and have redder optical continua than X-normal LLRDs, making their V-shaped SEDs closer to those of high-redshift LRDs. The detection of the X-weak stack at $\sim3.3σ$ with the soft-X-ray-sensitive EP-FXT provides rest-frame $\sim2-3$ keV constraints difficult to reconcile with a typical unobscured super-Eddington model or a local-AGN-like CT geometry examined here, although modified variants remain possible. The simplest alternative is a mildly X-ray-weak corona ($Δα_{\mathrm{ox}}\sim-0.1$ to $-0.2$) with Compton-thin absorption ($N_{\mathrm{H}}\sim10^{22-23}$ cm$^{-2}$), consistent with the independent Balmer decrement/break diagnostics. Together with growing samples of local LRD analogs, our results offer a practical path for testing the physical nature of LRD X-ray weakness.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="efxt" href="../index.html#search/?topic=efxt" target="_top">FXT/EP</a>
+            
+              <a class="card-topic-pill" data-topic="agn" href="../index.html#search/?topic=agn" target="_top">AGN</a>
+            
+            
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.32430/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+      
+      
+      
+      <article class="corpus-card" data-paper='{"arxivId": "2610.31758v1", "authors": "Ore Gottlieb, Danat Issa, Jonatan Jacquemin-Ide", "caveat": "\u8be5\u4e0b\u9650\u4f9d\u8d56\u56fa\u5b9a\u7684\u89e3\u675f\u7f1a\u534a\u5f84\u548c\u7531 GRB \u5f15\u64ce\u529f\u7387\u63a8\u5f97\u7684\u5438\u79ef\u7387\u4e0a\u9650\uff0c\u5bf9\u6781\u7aef\u5f15\u64ce\u548c\u4e2d\u5fae\u5b50\u8f90\u7167\u5bfc\u81f4\u7684 Ye \u56de\u5347\u5c1a\u672a\u9010\u4e00\u91cf\u5316\u3002\u53ef\u5728\u5305\u542b M1 \u4e2d\u5fae\u5b50\u8f93\u8fd0\u7684 GRMHD collapsar \u6a21\u62df\u4e2d\uff0c\u5bf9 \u1e40 ~ 1 M\u2299 s\u207b\u00b9 \u7684\u60c5\u5f62\u76f4\u63a5\u6d4b\u91cf\u5916\u6d41\u7684 Ye \u5206\u5e03\uff0c\u5e76\u5bf9 GRB 221009A \u7c7b\u4e8b\u4ef6\u7684\u665a\u671f\u7ea2\u5916\u4f59\u8f89\u641c\u7d22 r-\u8fc7\u7a0b\u5343\u65b0\u661f\u6210\u5206\u3002", "caveatEn": "", "citationCount": 0, "citeSource": "scix", "method": "\u6cbf\u5185\u6d41\u6f14\u5316\u6c14\u4f53\u7684\u7535\u5b50\u4e30\u5ea6\uff0c\u5728\u6bcf\u4e2a\u534a\u5f84\u53d6\u4f7f\u5c40\u90e8\u51c0\u4e2d\u5b50\u5316\u7387\u6700\u5927\u7684\u6e29\u5ea6\uff0c\u7531\u6b64\u5f97\u5230\u4e0e\u76d8\u70ed\u5386\u53f2\u65e0\u5173\u7684 Ye \u4e0b\u9650\u3002\u91c7\u7528\u4e50\u89c2\u5047\u8bbe\uff1a\u89e3\u675f\u7f1a\u534a\u5f84 Runb = 10 rg\u3001\u8f83\u4f4e\u7684\u9ed1\u6d1e\u8d28\u91cf\u3001\u4e2d\u9762\u6c14\u4f53\u88ab\u629b\u5c04\uff0c\u5e76\u4ee5 GRB \u5f15\u64ce\u529f\u7387\u4e0a\u9650\u628a\u5438\u79ef\u7387\u9650\u5236\u5728 \u1e40BH \u2272 0.4 M\u2299 s\u207b\u00b9\u3002", "methodEn": "", "methodTag": "Modeling", "number": 17, "objects": ["GRB 221009A"], "question": "\u78c1\u573a\u65e2\u80fd\u628a\u7269\u8d28\u4ece\u76d8\u4e2d\u629b\u5c04\u51fa\u53bb\uff0c\u53c8\u4f1a\u4f7f\u76d8\u589e\u539a\u5e76\u52a0\u901f\u5185\u6d41\uff0c\u4ece\u800c\u964d\u4f4e\u5bc6\u5ea6\u3001\u7f29\u77ed\u5f31\u76f8\u4e92\u4f5c\u7528\u4e2d\u5b50\u5316\u7684\u65f6\u95f4\u3002\u5728\u8fd9\u4e00\u77db\u76fe\u4e0b\uff0ccollapsar \u5438\u79ef\u76d8\u5916\u6d41\u80fd\u5426\u8fbe\u5230\u91cd r-\u8fc7\u7a0b\u6240\u9700\u7684 Ye \u2272 0.25\u3002", "questionEn": "", "reportDate": "2026-10-26", "reportHref": "index.html#day/2026-10-26/p17", "result": "\u5728\u4e0a\u8ff0\u4e50\u89c2\u6761\u4ef6\u4e0b\uff0cfiducial \u4e0b\u9650\u4e3a Ye \u2273 0.33\uff0c\u9ad8\u4e8e\u91cd r-\u8fc7\u7a0b\u7684\u7279\u5f81\u9608\u503c Ye \u2248 0.25\u3002\u55b7\u6d41\u5f15\u64ce\u6f14\u5316\u6240\u8d8b\u5411\u7684\u66f4\u5f3a\u78c1\u901a\u4f1a\u628a\u4e0b\u9650\u8fdb\u4e00\u6b65\u62ac\u9ad8\u5230 Ye \u2273 0.49\u3002\u56e0\u6b64 collapsar \u76d8\u5916\u6d41\u65e0\u6cd5\u63d0\u4f9b\u4f5c\u4e3a\u4e3b\u5bfc\u589e\u4e30\u901a\u9053\u6240\u9700\u7684\u91cd r-\u8fc7\u7a0b\u4ea7\u989d\uff0c\u53ea\u6709\u5438\u79ef\u7387\u5f02\u5e38\u9ad8\u7684\u5f15\u64ce\uff08\u53ef\u80fd\u5305\u62ec GRB 221009A \u8fd9\u7c7b\u6781\u4eae GRB\uff09\u6216\u76f4\u63a5\u89c6\u754c\u574d\u7f29\u7684 collapsar \u624d\u53ef\u80fd\u4ea7\u751f\u91cd r-\u8fc7\u7a0b\u55b7\u51fa\u7269\u3002", "resultEn": "", "scixUrl": "https://scixplorer.org/abs/arXiv:2610.31758/abstract", "status": "submitted", "statusLabel": "", "summary": "Collapsar disks are proposed sources of $r$-process elements, but neutron-rich disk ejecta require gas to be both neutronized in the disk and ejected before accretion. The magnetic field that enables ejection also thickens the disk and accelerates the inflow, lowering both the density and the time available for weak processing. To compute the resulting neutronization, we evolve the electron fraction of the inflowing gas, adopting at each radius the temperature that maximizes the net neutronization rate for the local density and instantaneous composition. This yields a lower limit on $Y_{\\rm e}$ that is independent of the disk\u0027s thermal history. We adopt an optimistic unbinding radius of $R_{\\rm unb}=10\\,r_g$ for all magnetic fluxes capable of launching outflows. Combining this ejection condition with favorable assumptions of low black hole mass, ejection of midplane gas, and the upper end of the $\u03b3$-ray burst (GRB) engine-power scale, which limits the accretion rate to $\\dot M_{\\rm BH}\\lesssim0.4\\,M_\\odot\\,{\\rm s}^{-1}$, gives a fiducial lower bound $Y_{\\rm e}\\gtrsim0.33$, above the characteristic $Y_{\\rm e}\\approx 0.25$ threshold for heavy $r$-process production. Stronger magnetic flux, toward which jet-launching engines evolve, raises the lower bound to $Y_{\\rm e}\\gtrsim0.49$. We conclude that collapsar disk outflows cannot supply the heavy $r$-process yields invoked for a dominant enrichment channel. Only engines with unusually high accretion rates, potentially including exceptionally luminous GRBs, such as GRB 221009A, and direct-horizon collapsars, may produce heavy $r$-process ejecta.", "titleEn": "Collapsars Are Not Heavy $r$-Process Factories", "titleZh": "Collapsar \u5e76\u975e\u91cd r-\u8fc7\u7a0b\u5de5\u5382", "topics": ["grb", "sne_kn"], "url": "http://arxiv.org/abs/2610.31758v1"}'>
+        <header class="corpus-card-head">
+          <div class="corpus-card-ledger">
+            <span class="rank-badge">#12</span>
+            
+            
+              <a class="ledger-link" href="../index.html#day/2026-10-26/p17" target="_top">2026-10-26 #17</a>
+              <span class="ui-sep" aria-hidden="true"></span>
+            
+            <a class="ledger-arxiv" href="http://arxiv.org/abs/2610.31758v1" target="_blank" rel="noopener noreferrer">2610.31758v1</a>
+            
+            
+          </div>
+
+          <div class="corpus-card-actions">
+            <button type="button" class="corpus-action-btn corpus-star-btn" title="Mark as starred" aria-label="Mark as starred">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>
+            </button>
+            
+            <button type="button" class="corpus-action-btn corpus-copy-btn" title="Copy Markdown" aria-label="Copy Markdown">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <a class="corpus-action-btn" href="../index.html#similar/2610.31758" target="_top" title="Find similar papers" aria-label="Find similar papers">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>
+            </a>
+          </div>
+        </header>
+
+        
+          <h3 class="corpus-title-zh corpus-lang-zh has-en-pair">Collapsar 并非重 r-过程工厂</h3>
+        
+        
+          <p class="corpus-title-en corpus-lang-en has-zh-pair">Collapsars Are Not Heavy $r$-Process Factories</p>
+        
+        
+          <p class="corpus-authors">Ore Gottlieb, Danat Issa, Jonatan Jacquemin-Ide</p>
+        
+
+        
+        
+        
+        
+          <div class="corpus-fields">
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Research Question">研究问题：</strong>磁场既能把物质从盘中抛射出去，又会使盘增厚并加速内流，从而降低密度、缩短弱相互作用中子化的时间。在这一矛盾下，collapsar 吸积盘外流能否达到重 r-过程所需的 Ye ≲ 0.25。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Method">研究方法：</strong><span class="ledger-method">[Modeling]</span>沿内流演化气体的电子丰度，在每个半径取使局部净中子化率最大的温度，由此得到与盘热历史无关的 Ye 下限。采用乐观假设：解束缚半径 Runb = 10 rg、较低的黑洞质量、中面气体被抛射，并以 GRB 引擎功率上限把吸积率限制在 ṀBH ≲ 0.4 M⊙ s⁻¹。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Results">研究结果：</strong>在上述乐观条件下，fiducial 下限为 Ye ≳ 0.33，高于重 r-过程的特征阈值 Ye ≈ 0.25。喷流引擎演化所趋向的更强磁通会把下限进一步抬高到 Ye ≳ 0.49。因此 collapsar 盘外流无法提供作为主导增丰通道所需的重 r-过程产额，只有吸积率异常高的引擎（可能包括 GRB 221009A 这类极亮 GRB）或直接视界坍缩的 collapsar 才可能产生重 r-过程喷出物。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-zh has-en-pair"><strong data-en-label="Limitations &amp; Next Steps">潜在不足与延伸方向：</strong>该下限依赖固定的解束缚半径和由 GRB 引擎功率推得的吸积率上限，对极端引擎和中微子辐照导致的 Ye 回升尚未逐一量化。可在包含 M1 中微子输运的 GRMHD collapsar 模拟中，对 Ṁ ~ 1 M⊙ s⁻¹ 的情形直接测量外流的 Ye 分布，并对 GRB 221009A 类事件的晚期红外余辉搜索 r-过程千新星成分。</p>
+            
+            
+            
+              <p class="corpus-field corpus-lang-en has-zh-pair"><strong>Abstract:</strong> Collapsar disks are proposed sources of $r$-process elements, but neutron-rich disk ejecta require gas to be both neutronized in the disk and ejected before accretion. The magnetic field that enables ejection also thickens the disk and accelerates the inflow, lowering both the density and the time available for weak processing. To compute the resulting neutronization, we evolve the electron fraction of the inflowing gas, adopting at each radius the temperature that maximizes the net neutronization rate for the local density and instantaneous composition. This yields a lower limit on $Y_{\rm e}$ that is independent of the disk&#39;s thermal history. We adopt an optimistic unbinding radius of $R_{\rm unb}=10\,r_g$ for all magnetic fluxes capable of launching outflows. Combining this ejection condition with favorable assumptions of low black hole mass, ejection of midplane gas, and the upper end of the $γ$-ray burst (GRB) engine-power scale, which limits the accretion rate to $\dot M_{\rm BH}\lesssim0.4\,M_\odot\,{\rm s}^{-1}$, gives a fiducial lower bound $Y_{\rm e}\gtrsim0.33$, above the characteristic $Y_{\rm e}\approx 0.25$ threshold for heavy $r$-process production. Stronger magnetic flux, toward which jet-launching engines evolve, raises the lower bound to $Y_{\rm e}\gtrsim0.49$. We conclude that collapsar disk outflows cannot supply the heavy $r$-process yields invoked for a dominant enrichment channel. Only engines with unusually high accretion rates, potentially including exceptionally luminous GRBs, such as GRB 221009A, and direct-horizon collapsars, may produce heavy $r$-process ejecta.</p>
+            
+          </div>
+        
+
+        
+
+        
+          <div class="corpus-tags">
+            
+              <a class="card-topic-pill" data-topic="grb" href="../index.html#search/?topic=grb" target="_top">GRB</a>
+            
+              <a class="card-topic-pill" data-topic="sne_kn" href="../index.html#search/?topic=sne_kn" target="_top">SNe/KN</a>
+            
+            
+              
+                <a class="obj-tag" href="../index.html#search/GRB%20221009A" target="_top">GRB 221009A</a>
+              
+            
+            
+              
+              
+              
+              
+              
+                <a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2610.31758/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a>
+              
+            
+          </div>
+        
+      </article>
+    
+  </div>
+
+  </div>
+
+  
+</div>
+</body>
+</html>

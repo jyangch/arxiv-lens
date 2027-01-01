@@ -1,0 +1,3262 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head><script>window.__ARXIV_CAN_WRITE__ = false; window.__ARXIV_STATIC_SITE__ = true;</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>arXiv Lens · 2026-12-21</title>
+<script data-role="head-init">(function(){var r=document.documentElement;var d=(window.__ARXIV_DEFAULT_LANG__==="en"||window.__ARXIV_DEFAULT_LANG__==="zh")?window.__ARXIV_DEFAULT_LANG__:"zh";window.__ARXIV_DEFAULT_LANG__=d;r.setAttribute("data-lang",d);r.lang=d==="en"?"en":"zh-CN";try{if(window.self!==window.top)r.classList.add("in-frame");var t=localStorage.getItem("arxiv-report:theme");if(t==="light"||t==="dark"){r.setAttribute("data-theme",t);var m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute("content",t);}var l=localStorage.getItem("arxiv-report:lang");if(l==="en"||l==="zh"){r.setAttribute("data-lang",l);r.lang=l==="en"?"en":"zh-CN";}}catch(_e){}})();</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Outfit:wght@400..600&display=swap">
+<style>
+:root {
+    color-scheme: light dark;
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface-alt: #f0f1f4;
+    --text: #22262e;
+    --text-bright: #111318;
+    --text-muted: #525965;
+    --text-dim: #606874;
+    --title-en: #333c4a;
+    --primary: #1858a8;
+    --primary-soft: rgba(24, 88, 168, 0.09);
+    --highlight: #92400e;
+    --highlight-bg: #fbf9f3;
+    --highlight-pill: rgba(217, 119, 6, 0.13);
+    --highlight-border: rgba(180, 83, 9, 0.22);
+    --obsidian-bg: #f4f0ff;
+    --obsidian-fg: #6d28d9;
+    --obsidian-border: #d7c7fd;
+    --accent: #166534;
+    --danger: #dc2626;
+    --status-published-bg: rgba(22, 101, 52, 0.10);
+    --status-published-fg: #166534;
+    --status-accepted-bg: rgba(24, 88, 168, 0.10);
+    --status-accepted-fg: #1858a8;
+    --status-submitted-bg: var(--surface-alt);
+    --status-submitted-fg: #525965;
+    --border: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.15);
+    --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.03);
+    --card-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.055);
+    --link: #1858a8;
+    --scrollbar-thumb: #7b8391;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --dur-press: 140ms;
+    --dur-popover: 170ms;
+    --dur-popover-out: 120ms;
+}
+:root[data-theme="light"] {
+    color-scheme: light;
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0b0d11;
+    --surface: #14171f;
+    --surface-alt: #1c202b;
+    --text: #dde2ea;
+    --text-bright: #f4f6fa;
+    --text-muted: #9aa4b4;
+    --text-dim: #8893a5;
+    --title-en: #cbd4e1;
+    --primary: #68a6f8;
+    --primary-soft: rgba(104, 166, 248, 0.14);
+    --highlight: #fbbf24;
+    --highlight-bg: rgba(251, 191, 36, 0.06);
+    --highlight-pill: rgba(251, 191, 36, 0.16);
+    --highlight-border: rgba(251, 191, 36, 0.28);
+    --obsidian-bg: rgba(139, 92, 246, 0.16);
+    --obsidian-fg: #c4b5fd;
+    --obsidian-border: rgba(196, 181, 253, 0.35);
+    --accent: #6ee7a3;
+    --danger: #f87171;
+    --status-published-bg: rgba(110, 231, 163, 0.15);
+    --status-published-fg: #6ee7a3;
+    --status-accepted-bg: rgba(104, 166, 248, 0.16);
+    --status-accepted-fg: #68a6f8;
+    --status-submitted-bg: rgba(140, 150, 165, 0.16);
+    --status-submitted-fg: #a1a8b0;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
+    --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
+    --link: #79b8ff;
+    --scrollbar-thumb: #6f798a;
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --bg: #0b0d11;
+        --surface: #14171f;
+        --surface-alt: #1c202b;
+        --text: #dde2ea;
+        --text-bright: #f4f6fa;
+        --text-muted: #9aa4b4;
+        --text-dim: #8893a5;
+        --title-en: #cbd4e1;
+        --primary: #68a6f8;
+        --primary-soft: rgba(104, 166, 248, 0.14);
+        --highlight: #fbbf24;
+        --highlight-bg: rgba(251, 191, 36, 0.06);
+        --highlight-pill: rgba(251, 191, 36, 0.16);
+        --highlight-border: rgba(251, 191, 36, 0.28);
+        --obsidian-bg: rgba(139, 92, 246, 0.16);
+        --obsidian-fg: #c4b5fd;
+        --obsidian-border: rgba(196, 181, 253, 0.35);
+        --accent: #6ee7a3;
+        --danger: #f87171;
+        --status-published-bg: rgba(110, 231, 163, 0.15);
+        --status-published-fg: #6ee7a3;
+        --status-accepted-bg: rgba(104, 166, 248, 0.16);
+        --status-accepted-fg: #68a6f8;
+        --status-submitted-bg: rgba(140, 150, 165, 0.16);
+        --status-submitted-fg: #a1a8b0;
+        --border: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.16);
+        --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 18px rgba(0, 0, 0, 0.28);
+        --card-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 28px rgba(0, 0, 0, 0.4);
+        --link: #79b8ff;
+        --scrollbar-thumb: #6f798a;
+    }
+}
+* { box-sizing: border-box; }
+html { overflow-y: scroll; scrollbar-gutter: stable; margin: 0; padding: 0; }
+body {
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "kern", "liga", "palt";
+}
+.container {
+    max-width: 1076px;
+    margin: 0 auto;
+    padding: 24px 28px 64px;
+}
+html.in-frame .container { padding-top: 12px; }
+html.in-frame .report-header { display: none; }
+html.in-frame .report-tools { margin-top: 0; }
+html:not(.in-frame) .report-tools { display: none; }
+html:not(.in-frame) .paper-item { scroll-margin-top: 24px; }
+@media print { .report-tools { display: none; } }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code {
+    font-family: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+}
+.report-header {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    margin: 0 0 18px;
+    padding: 0 0 14px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+}
+.report-header::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: -1px;
+    width: 44px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--primary);
+}
+.page-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+.page-head-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--primary);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.page-head-icon svg {
+    width: 17px;
+    height: 17px;
+    display: block;
+}
+.page-head-titles {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    min-width: 0;
+}
+.report-header h1 {
+    margin: 0;
+    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', sans-serif;
+    font-size: 1.5rem;
+    font-weight: 580;
+    letter-spacing: -0.022em;
+    line-height: 1.15;
+    color: var(--text-bright);
+    font-variant-numeric: lining-nums proportional-nums;
+}
+.page-head-sep {
+    width: 1.5px;
+    height: 18px;
+    border-radius: 1px;
+    background: var(--border-strong);
+    align-self: center;
+    flex-shrink: 0;
+}
+.page-head-sub {
+    margin: 0;
+    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', sans-serif;
+    font-size: 1.4rem;
+    font-weight: 400;
+    letter-spacing: -0.016em;
+    line-height: 1.15;
+    color: var(--text-muted);
+    font-variant-numeric: lining-nums proportional-nums;
+}
+.header-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.meta {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    margin: 0;
+    padding: 0 11px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.standalone-lang-btn {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 2px;
+    gap: 2px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text-muted);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.74rem;
+    font-weight: 600;
+    line-height: 1;
+    transition: border-color 0.15s, background 0.15s;
+}
+.standalone-lang-btn:hover { border-color: var(--primary); }
+.standalone-lang-btn .lang-opt {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 26px;
+    padding: 0 7px;
+    border-radius: 6px;
+    color: var(--text-muted);
+    transition: background 0.15s, color 0.15s;
+}
+:root:not([data-lang="en"]) .standalone-lang-btn .lang-opt[data-lang-opt="zh"],
+:root[data-lang="en"] .standalone-lang-btn .lang-opt[data-lang-opt="en"] {
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 700;
+}
+.standalone-theme-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.standalone-theme-btn:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: var(--primary-soft);
+}
+.standalone-theme-btn svg { width: 16px; height: 16px; display: block; }
+.standalone-theme-btn .ico-sun { display: none; }
+.standalone-theme-btn .ico-moon { display: block; }
+:root[data-theme="dark"] .standalone-theme-btn .ico-sun { display: block; }
+:root[data-theme="dark"] .standalone-theme-btn .ico-moon { display: none; }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .standalone-theme-btn .ico-sun { display: block; }
+    :root:not([data-theme="light"]) .standalone-theme-btn .ico-moon { display: none; }
+}
+html.in-frame .standalone-lang-btn, html.in-frame .standalone-theme-btn { display: none; }
+@media print { .standalone-lang-btn, .standalone-theme-btn { display: none; } }
+:root:not([data-lang="en"]) .highlight-box p.hl-en.has-hl-pair { display: none; }
+:root[data-lang="en"] .highlight-box p.hl-zh.has-hl-pair { display: none; }
+:root:not([data-lang="en"]) .paper-item.has-title-pair p.p-title-en { display: none; }
+:root[data-lang="en"] .paper-item.has-title-pair p.p-title-zh { display: none; }
+:root[data-lang="en"] .paper-item p.p-title-en {
+    margin: 4px 0 8px;
+    font-size: 1.20em;
+    font-weight: 600;
+    line-height: 1.38;
+    color: var(--text-bright);
+}
+:root:not([data-lang="en"]) .paper-item p.p-field-en.has-zh-pair { display: none; }
+:root[data-lang="en"] .paper-item p.has-en-pair { display: none; }
+.paper-item .method-tag-en { margin: 0 2px 0 6px; }
+:root[data-lang="en"] .paper-item p:not(.has-en-pair) > strong[data-en-label]:not(.sr-only-label) {
+    font-size: 0;
+}
+:root[data-lang="en"] .paper-item p:not(.has-en-pair) > strong[data-en-label]:not(.sr-only-label)::before {
+    content: attr(data-en-label) ": ";
+    font-size: 1rem;
+    font-weight: 700;
+}
+.report-tools {
+    position: sticky;
+    top: 10px;
+    z-index: 20;
+    margin: 0 0 22px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+}
+@media (prefers-reduced-transparency: reduce) {
+    .report-tools {
+        background: var(--surface) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+}
+.tool-row {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) 132px 152px auto minmax(116px, auto);
+    gap: 8px;
+    align-items: center;
+}
+.report-tools input,
+.report-tools select {
+    width: 100%;
+    min-height: 33px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background-color: var(--surface-alt);
+    color: var(--text-bright);
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 0.84em;
+    transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}
+.report-tools select {
+    padding-right: 30px;
+}
+.report-tools input:hover,
+.report-tools select:hover {
+    border-color: var(--primary);
+}
+.report-tools input:focus,
+.report-tools select:focus {
+    outline: 0;
+    background-color: var(--surface);
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.tool-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    align-self: stretch;
+    min-height: 33px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.8em;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: 0 1px 1px rgba(15, 23, 42, 0.03);
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}
+.tool-btn.is-active {
+    border-color: var(--border-strong);
+    color: var(--text-bright);
+}
+.tool-btn:hover {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+}
+.visible-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 11px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+.visible-count .vc-num {
+    color: var(--text-bright);
+    font-weight: 600;
+}
+.visible-count .vc-sep {
+    color: var(--text-dim);
+}
+.visible-count.is-filtered {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+}
+.visible-count.is-filtered .vc-num,
+.visible-count.is-filtered .vc-sep {
+    color: var(--primary);
+}
+.visible-count.is-filtered .vc-sep {
+    opacity: 0.55;
+}
+.mini-index {
+    display: flex;
+    gap: 3px;
+    overflow-x: auto;
+    padding-top: 8px;
+    margin-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+    scrollbar-width: none;
+}
+.mini-index::-webkit-scrollbar { display: none; }
+.mini-index:empty { display: none; }
+.mini-index a {
+    flex: 0 0 auto;
+    min-width: 26px;
+    padding: 3px 6px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-dim);
+    text-align: center;
+    font-size: 0.74em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-decoration: none;
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+.mini-index a:hover,
+.mini-index a.is-active {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+    text-decoration: none;
+}
+.mini-index a.is-starred {
+    background: var(--highlight-pill);
+    color: var(--highlight);
+    opacity: 1;
+}
+.mini-index a.is-obsidian {
+    background: var(--obsidian-bg);
+    color: var(--obsidian-fg);
+}
+.empty-filter {
+    display: none;
+    margin: 16px 0;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--text-muted);
+    background: var(--surface);
+    font-size: 0.9em;
+}
+.empty-filter.is-visible { display: block; }
+.highlight-box {
+    position: relative;
+    background: var(--highlight-bg);
+    border: 1px solid var(--highlight-border);
+    padding: 20px 24px;
+    border-radius: 14px;
+    margin: 22px 0;
+    box-shadow: var(--card-shadow);
+}
+.highlight-box::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 18px;
+    bottom: 18px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--highlight);
+    opacity: 0.72;
+}
+.highlight-box h3 {
+    margin: 0 0 12px;
+    color: var(--highlight);
+    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', sans-serif;
+    font-size: 1.05rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+}
+.highlight-box p { margin: 8px 0; line-height: 1.68; }
+.highlight-box a {
+    display: inline-block;
+    background: var(--highlight-pill);
+    color: var(--highlight);
+    padding: 1px 7px;
+    margin-right: 6px;
+    border-radius: 6px;
+    font-size: 0.84em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+.highlight-box a:hover {
+    background: var(--highlight);
+    color: #ffffff;
+    text-decoration: none;
+}
+.index-box { display: none !important; }
+.paper-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px 26px;
+    margin: 16px 0;
+    box-shadow: var(--card-shadow);
+    scroll-margin-top: 136px;
+    transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+}
+.paper-item:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--card-shadow-hover);
+}
+.paper-item:target,
+.paper-item.is-target {
+    border-color: var(--primary);
+    box-shadow: var(--card-shadow), 0 0 0 3px var(--primary-soft);
+}
+.paper-item p { margin: 7px 0; line-height: 1.68; }
+.paper-item p > strong { color: var(--text-muted); font-weight: 600; }
+.paper-item p.p-field-en {
+    margin: 7px 0;
+    color: var(--text);
+}
+.paper-item p.p-title-zh {
+    margin: 4px 0 4px;
+    font-size: 1.22em;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.44;
+    color: var(--text-bright);
+}
+.paper-item p.p-title-en {
+    margin: 0 0 8px;
+    font-family: 'Newsreader', Georgia, 'Songti SC', serif;
+    font-size: 1.12em;
+    font-weight: 500;
+    line-height: 1.42;
+    color: var(--title-en);
+}
+.paper-item p.p-authors {
+    margin: 0 0 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    font-size: 0.83em;
+    color: var(--text-muted);
+}
+.sr-only-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+.fallback-abstract {
+    margin-top: 12px;
+    padding: 10px 0 2px;
+    border: 0;
+    border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+    border-radius: 0;
+    background: transparent;
+    font-size: 0.92em;
+}
+.fallback-abstract summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 0.9em;
+    font-weight: 500;
+    transition: color 140ms var(--ease-out);
+}
+.fallback-abstract summary:hover { color: var(--text-bright); }
+.fallback-abstract summary::-webkit-details-marker { display: none; }
+.fallback-abstract summary::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    flex-shrink: 0;
+    border-right: 1.6px solid currentColor;
+    border-bottom: 1.6px solid currentColor;
+    transform: rotate(-45deg);
+    margin-right: 2px;
+    transition: transform 180ms var(--ease-out);
+}
+.fallback-abstract[open] > summary::before { transform: rotate(45deg); }
+.fallback-abstract::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+}
+.fallback-abstract:not([open])::details-content { block-size: 0; }
+@media (prefers-reduced-motion: no-preference) {
+    .fallback-abstract::details-content {
+        transition: block-size, content-visibility, display;
+        transition-duration: 240ms;
+        transition-timing-function: var(--ease-out);
+        transition-behavior: allow-discrete;
+    }
+}
+.paper-actions {
+    float: right;
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px;
+    max-width: min(100%, 176px);
+    margin: -3px 0 0 12px;
+}
+.paper-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+    white-space: nowrap;
+    line-height: 1;
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out), transform var(--dur-press) var(--ease-out);
+}
+.paper-action-btn:hover {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+}
+.paper-action-btn svg {
+    width: 16px;
+    height: 16px;
+    display: block;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.paper-action-btn svg.is-filled {
+    fill: currentColor;
+}
+.paper-action-btn.is-active {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+}
+.star-toggle-btn.is-active {
+    background: var(--highlight-pill);
+    border-color: var(--highlight-border);
+    color: var(--highlight);
+}
+.obsidian-save-btn.is-active {
+    background: var(--obsidian-bg);
+    border-color: var(--obsidian-border);
+    color: var(--obsidian-fg);
+}
+.paper-item.is-hidden { display: none; }
+.paper-item.is-starred {
+    border-color: var(--highlight-border);
+    box-shadow: var(--card-shadow), 0 0 0 2px rgba(217, 119, 6, 0.12);
+}
+.paper-item.is-obsidian {
+    border-color: color-mix(in srgb, var(--obsidian-border) 65%, var(--border));
+}
+h3 {
+    color: var(--text-muted);
+    margin: 0 0 10px;
+    padding: 0;
+    font-size: 0.85rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+h3 a { color: var(--text-muted); transition: color 140ms var(--ease-out); }
+h3 a:hover { color: var(--primary); text-decoration: underline; }
+.status-tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+    font-size: 0.78em;
+    font-weight: 600;
+    margin-left: 8px;
+    vertical-align: 1px;
+}
+.status-published { background: var(--status-published-bg); color: var(--status-published-fg); }
+.status-accepted { background: var(--status-accepted-bg); color: var(--status-accepted-fg); }
+.status-submitted { background: var(--status-submitted-bg); color: var(--status-submitted-fg); }
+.method-tag {
+    display: inline-block;
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 0.8em;
+    font-weight: 500;
+    margin-right: 6px;
+}
+.errbar {
+    display: inline-block;
+    vertical-align: -0.45em;
+    font-size: 0.72em;
+    line-height: 1;
+    margin: 0 2px;
+    text-align: left;
+}
+.errbar sup,
+.errbar sub {
+    display: block;
+    font-size: 1em;
+    line-height: 1.05;
+    vertical-align: baseline;
+    position: static;
+    top: auto;
+    bottom: auto;
+    margin: 0;
+    padding: 0;
+}
+strong { color: var(--text); font-weight: 600; }
+.topic-chips-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 5px;
+    padding: 8px 22px 2px 0;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+}
+.topic-chips-bar::-webkit-scrollbar { display: none; }
+.topic-chips-bar:empty { display: none; }
+.topic-chip, .card-topic-pill {
+    --chip-fg: var(--text-muted);
+    --chip-bg: var(--surface-alt);
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background-color 140ms var(--ease-out, ease), border-color 140ms var(--ease-out, ease), color 140ms var(--ease-out, ease), transform 140ms var(--ease-out, ease);
+}
+.topic-chip[data-topic]:not([data-topic="all"])::before,
+.card-topic-pill[data-topic]::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--chip-fg);
+    flex-shrink: 0;
+}
+.topic-chip:hover, .card-topic-pill:hover {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--primary);
+}
+.topic-chip.is-active {
+    background: var(--primary-soft);
+    color: var(--primary);
+    border-color: var(--primary);
+    font-weight: 600;
+}
+.topic-chip .chip-count {
+    opacity: 0.65;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+}
+.paper-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+.obj-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    text-decoration: none;
+    transition: background-color 140ms var(--ease-out, ease), border-color 140ms var(--ease-out, ease), color 140ms var(--ease-out, ease);
+}
+.obj-tag::before {
+    content: "";
+    width: 11px;
+    height: 11px;
+    flex-shrink: 0;
+    background: currentColor;
+    opacity: 0.72;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='4'/%3E%3Cpath d='M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='4'/%3E%3Cpath d='M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.obj-tag:hover::before { opacity: 1; }
+.obj-tag.is-plain::before { display: none; }
+.obj-tag:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: var(--primary-soft);
+    text-decoration: none;
+}
+.scix-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    text-decoration: none;
+    transition: background-color 140ms var(--ease-out, ease), border-color 140ms var(--ease-out, ease), color 140ms var(--ease-out, ease);
+}
+.ui-sep {
+    display: inline-block;
+    width: 1px;
+    height: 11px;
+    border-radius: 1px;
+    background: var(--border-strong);
+    vertical-align: middle;
+    align-self: center;
+    flex-shrink: 0;
+}
+.scix-tag:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: var(--primary-soft);
+    text-decoration: none;
+}
+.scix-tag:hover .ui-sep, .obj-tag:hover .ui-sep {
+    background: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+.scix-tag.is-cited {
+    background: #fef7e3;
+    color: #92400e;
+    border-color: rgba(180, 83, 9, 0.22);
+    font-weight: 600;
+}
+.scix-tag.is-cited:hover {
+    background: #fde68a;
+    color: #78350f;
+    border-color: rgba(180, 83, 9, 0.45);
+}
+.scix-tag.is-cited .ui-sep {
+    background: color-mix(in srgb, currentColor 35%, transparent);
+}
+.topic-chip[data-topic="grb"], .card-topic-pill[data-topic="grb"] { --chip-fg: #b45309; --chip-bg: #fef3c7; }
+.topic-chip[data-topic="efxt"], .card-topic-pill[data-topic="efxt"] { --chip-fg: #c2410c; --chip-bg: #ffedd5; }
+.topic-chip[data-topic="frb"], .card-topic-pill[data-topic="frb"] { --chip-fg: #be185d; --chip-bg: #fce7f3; }
+.topic-chip[data-topic="sne_kn"], .card-topic-pill[data-topic="sne_kn"] { --chip-fg: #b91c1c; --chip-bg: #fee2e2; }
+.topic-chip[data-topic="tde_qpe"], .card-topic-pill[data-topic="tde_qpe"] { --chip-fg: #9f1239; --chip-bg: #ffe4e6; }
+.topic-chip[data-topic="ns_psr"], .card-topic-pill[data-topic="ns_psr"] { --chip-fg: #0f766e; --chip-bg: #ccfbf1; }
+.topic-chip[data-topic="xrb_wd"], .card-topic-pill[data-topic="xrb_wd"] { --chip-fg: #0369a1; --chip-bg: #e0f2fe; }
+.topic-chip[data-topic="gw"], .card-topic-pill[data-topic="gw"] { --chip-fg: #6d28d9; --chip-bg: #ede9fe; }
+.topic-chip[data-topic="bh_gr"], .card-topic-pill[data-topic="bh_gr"] { --chip-fg: #1d4ed8; --chip-bg: #dbeafe; }
+.topic-chip[data-topic="agn"], .card-topic-pill[data-topic="agn"] { --chip-fg: #4338ca; --chip-bg: #e0e7ff; }
+.topic-chip[data-topic="snr_icm"], .card-topic-pill[data-topic="snr_icm"] { --chip-fg: #4d7c0f; --chip-bg: #ecfccb; }
+.topic-chip[data-topic="vhe"], .card-topic-pill[data-topic="vhe"] { --chip-fg: #047857; --chip-bg: #d1fae5; }
+.topic-chip[data-topic="cr_nu"], .card-topic-pill[data-topic="cr_nu"] { --chip-fg: #15803d; --chip-bg: #dcfce7; }
+.topic-chip[data-topic="dm_alp"], .card-topic-pill[data-topic="dm_alp"] { --chip-fg: #7e22ce; --chip-bg: #f3e8ff; }
+.topic-chip[data-topic="plasma"], .card-topic-pill[data-topic="plasma"] { --chip-fg: #0e7490; --chip-bg: #cffafe; }
+.topic-chip[data-topic="inst_ml"], .card-topic-pill[data-topic="inst_ml"] { --chip-fg: #475569; --chip-bg: #f1f5f9; }
+:root[data-theme="dark"] .scix-tag.is-cited { background: rgba(251, 191, 36, 0.14); color: #fbbf24; border-color: rgba(251, 191, 36, 0.28); }
+:root[data-theme="dark"] .scix-tag.is-cited:hover { background: rgba(251, 191, 36, 0.24); color: #fde68a; border-color: rgba(251, 191, 36, 0.5); }
+:root[data-theme="dark"] .topic-chip[data-topic="grb"], :root[data-theme="dark"] .card-topic-pill[data-topic="grb"] { --chip-fg: #fbbf24; --chip-bg: rgba(251, 191, 36, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="efxt"], :root[data-theme="dark"] .card-topic-pill[data-topic="efxt"] { --chip-fg: #fb923c; --chip-bg: rgba(251, 146, 60, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="frb"], :root[data-theme="dark"] .card-topic-pill[data-topic="frb"] { --chip-fg: #f472b6; --chip-bg: rgba(244, 114, 182, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="sne_kn"], :root[data-theme="dark"] .card-topic-pill[data-topic="sne_kn"] { --chip-fg: #f87171; --chip-bg: rgba(248, 113, 113, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="tde_qpe"], :root[data-theme="dark"] .card-topic-pill[data-topic="tde_qpe"] { --chip-fg: #fda4af; --chip-bg: rgba(253, 164, 175, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="ns_psr"], :root[data-theme="dark"] .card-topic-pill[data-topic="ns_psr"] { --chip-fg: #5eead4; --chip-bg: rgba(94, 234, 212, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="xrb_wd"], :root[data-theme="dark"] .card-topic-pill[data-topic="xrb_wd"] { --chip-fg: #7dd3fc; --chip-bg: rgba(125, 211, 252, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="gw"], :root[data-theme="dark"] .card-topic-pill[data-topic="gw"] { --chip-fg: #c4b5fd; --chip-bg: rgba(196, 181, 253, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="bh_gr"], :root[data-theme="dark"] .card-topic-pill[data-topic="bh_gr"] { --chip-fg: #93c5fd; --chip-bg: rgba(147, 197, 253, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="agn"], :root[data-theme="dark"] .card-topic-pill[data-topic="agn"] { --chip-fg: #a5b4fc; --chip-bg: rgba(165, 180, 252, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="snr_icm"], :root[data-theme="dark"] .card-topic-pill[data-topic="snr_icm"] { --chip-fg: #bef264; --chip-bg: rgba(190, 242, 100, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="vhe"], :root[data-theme="dark"] .card-topic-pill[data-topic="vhe"] { --chip-fg: #6ee7b7; --chip-bg: rgba(110, 231, 183, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="cr_nu"], :root[data-theme="dark"] .card-topic-pill[data-topic="cr_nu"] { --chip-fg: #86efac; --chip-bg: rgba(134, 239, 172, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="dm_alp"], :root[data-theme="dark"] .card-topic-pill[data-topic="dm_alp"] { --chip-fg: #d8b4fe; --chip-bg: rgba(216, 180, 254, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="plasma"], :root[data-theme="dark"] .card-topic-pill[data-topic="plasma"] { --chip-fg: #67e8f9; --chip-bg: rgba(103, 232, 249, 0.16); }
+:root[data-theme="dark"] .topic-chip[data-topic="inst_ml"], :root[data-theme="dark"] .card-topic-pill[data-topic="inst_ml"] { --chip-fg: #cbd5e1; --chip-bg: rgba(203, 213, 225, 0.14); }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .scix-tag.is-cited { background: rgba(251, 191, 36, 0.14); color: #fbbf24; border-color: rgba(251, 191, 36, 0.28); }
+    :root:not([data-theme="light"]) .scix-tag.is-cited:hover { background: rgba(251, 191, 36, 0.24); color: #fde68a; border-color: rgba(251, 191, 36, 0.5); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="grb"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="grb"] { --chip-fg: #fbbf24; --chip-bg: rgba(251, 191, 36, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="efxt"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="efxt"] { --chip-fg: #fb923c; --chip-bg: rgba(251, 146, 60, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="frb"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="frb"] { --chip-fg: #f472b6; --chip-bg: rgba(244, 114, 182, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="sne_kn"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="sne_kn"] { --chip-fg: #f87171; --chip-bg: rgba(248, 113, 113, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="tde_qpe"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="tde_qpe"] { --chip-fg: #fda4af; --chip-bg: rgba(253, 164, 175, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="ns_psr"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="ns_psr"] { --chip-fg: #5eead4; --chip-bg: rgba(94, 234, 212, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="xrb_wd"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="xrb_wd"] { --chip-fg: #7dd3fc; --chip-bg: rgba(125, 211, 252, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="gw"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="gw"] { --chip-fg: #c4b5fd; --chip-bg: rgba(196, 181, 253, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="bh_gr"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="bh_gr"] { --chip-fg: #93c5fd; --chip-bg: rgba(147, 197, 253, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="agn"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="agn"] { --chip-fg: #a5b4fc; --chip-bg: rgba(165, 180, 252, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="snr_icm"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="snr_icm"] { --chip-fg: #bef264; --chip-bg: rgba(190, 242, 100, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="vhe"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="vhe"] { --chip-fg: #6ee7b7; --chip-bg: rgba(110, 231, 183, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="cr_nu"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="cr_nu"] { --chip-fg: #86efac; --chip-bg: rgba(134, 239, 172, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="dm_alp"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="dm_alp"] { --chip-fg: #d8b4fe; --chip-bg: rgba(216, 180, 254, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="plasma"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="plasma"] { --chip-fg: #67e8f9; --chip-bg: rgba(103, 232, 249, 0.16); }
+    :root:not([data-theme="light"]) .topic-chip[data-topic="inst_ml"], :root:not([data-theme="light"]) .card-topic-pill[data-topic="inst_ml"] { --chip-fg: #cbd5e1; --chip-bg: rgba(203, 213, 225, 0.14); }
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+select {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-right: 30px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23606874' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 13px 13px;
+    cursor: pointer;
+}
+:root[data-theme="dark"] select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa4b4' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) select {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa4b4' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    }
+}
+:where(button, .tool-btn, .paper-action-btn, .topic-chip):not(:disabled):not(.is-disabled) {
+    transition-property: background-color, border-color, color, box-shadow, transform, opacity;
+    transition-duration: var(--dur-press, 140ms);
+    transition-timing-function: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+@media (prefers-reduced-motion: no-preference) {
+    :where(button, .tool-btn, .paper-action-btn, .topic-chip):not(:disabled):not(.is-disabled):active {
+        transform: scale(0.97);
+    }
+}
+.paper-item:nth-child(n+5) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 280px;
+}
+html, body, .mini-index {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb, #7b8391) transparent;
+}
+@supports not (scrollbar-color: auto) {
+    html, body, .mini-index {
+        scrollbar-width: auto;
+    }
+    *::-webkit-scrollbar { width: 7px; height: 7px; }
+    *::-webkit-scrollbar-track { background: transparent; }
+    *::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb, #7b8391); border-radius: 4px; }
+}
+
+@property --fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@property --fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@supports (animation-timeline: scroll(self inline)) {
+    .mini-index {
+        --fade-size: 2rem;
+        scroll-padding-inline: var(--fade-size);
+        mask:
+            linear-gradient(black, black) no-clip subtract,
+            linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+            linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+        animation: arxiv-fade-start linear both, arxiv-fade-end linear both;
+        animation-timeline: scroll(self inline);
+        animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+    }
+}
+@keyframes arxiv-fade-start {
+    to { --fade-start: var(--fade-size); }
+}
+@keyframes arxiv-fade-end {
+    from { --fade-end: var(--fade-size); }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        scroll-behavior: auto !important;
+    }
+    .ui-note-popover,
+    .ui-toast,
+    .ui-confirm-dialog {
+        transition-duration: 100ms !important;
+        transform: none !important;
+    }
+}
+@media (prefers-reduced-transparency: reduce) {
+    .report-tools,
+    .ui-note-popover,
+    .ui-toast {
+        background: var(--surface) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+}
+@media (prefers-contrast: more) {
+    :root {
+        --border: #9ca3af;
+        --border-strong: #4b5563;
+        --scrollbar-thumb: #374151;
+    }
+    :root[data-theme="dark"] {
+        --border: #64748b;
+        --border-strong: #cbd5e1;
+        --scrollbar-thumb: #cbd5e1;
+    }
+    .report-tools,
+    .ui-note-popover,
+    .ui-toast {
+        background: var(--surface) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        border-width: 1.5px;
+    }
+}
+::highlight(report-search) {
+    background-color: rgba(250, 204, 21, 0.42);
+    color: inherit;
+}
+:root[data-theme="dark"] ::highlight(report-search) {
+    background-color: rgba(250, 204, 21, 0.30);
+    color: inherit;
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) ::highlight(report-search) {
+        background-color: rgba(250, 204, 21, 0.30);
+        color: inherit;
+    }
+}
+mark.search-hit {
+    background: rgba(250, 204, 21, 0.42);
+    color: inherit;
+    padding: 0 1px;
+    border-radius: 3px;
+}
+:root[data-theme="dark"] mark.search-hit {
+    background: rgba(250, 204, 21, 0.30);
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) mark.search-hit {
+        background: rgba(250, 204, 21, 0.30);
+    }
+}
+
+.ui-note-popover {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    z-index: 90;
+    width: min(320px, calc(100vw - 24px));
+    padding: 12px 13px;
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16), 0 1px 2px rgba(15, 23, 42, 0.08);
+    color: var(--text);
+    transform-origin: var(--pop-origin, top right);
+    opacity: 0;
+    transform: scale(0.96);
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: var(--dur-popover-out, 120ms);
+    transition-timing-function: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+    transition-behavior: allow-discrete;
+}
+.ui-note-popover:not([popover]) {
+    display: none;
+}
+.ui-note-popover:is(:popover-open, .is-open) {
+    display: block;
+    opacity: 1;
+    transform: scale(1);
+    transition-duration: var(--dur-popover, 170ms);
+    @starting-style {
+        opacity: 0;
+        transform: scale(0.96);
+    }
+}
+.ui-note-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.ui-note-title {
+    margin: 0;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--text-bright, var(--text));
+}
+.ui-note-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 1rem;
+    line-height: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+    .ui-note-close:hover {
+        background: var(--surface-alt);
+        color: var(--text-bright, var(--text));
+    }
+}
+.ui-note-input {
+    width: 100%;
+    min-height: 34px;
+    padding: 7px 10px;
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text-bright, var(--text));
+    font: inherit;
+    font-size: 0.84rem;
+}
+.ui-note-input:focus {
+    outline: 2px solid var(--primary);
+    outline-offset: -1px;
+    border-color: var(--primary);
+}
+.ui-note-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 9px;
+}
+.ui-note-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 30px;
+    padding: 4px 11px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-alt);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.ui-note-btn-primary {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: #ffffff;
+}
+@media (hover: hover) and (pointer: fine) {
+    .ui-note-btn:hover {
+        border-color: var(--primary);
+        color: var(--primary);
+    }
+    .ui-note-btn-primary:hover {
+        color: #ffffff;
+        filter: brightness(1.06);
+    }
+}
+.ui-toast-stack {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    max-width: min(360px, calc(100vw - 28px));
+    pointer-events: none;
+}
+.ui-toast-stack[popover] {
+    inset: auto 18px 18px auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    overflow: visible;
+}
+.ui-toast {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 12px 9px 14px;
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+    color: var(--text-bright, var(--text));
+    font-size: 0.82rem;
+    font-weight: 500;
+    line-height: 1.35;
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+                transform 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+    @starting-style {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+}
+.ui-toast.is-leaving {
+    opacity: 0;
+    transform: translateY(6px);
+    transition-duration: 140ms;
+}
+.ui-toast.is-success {
+    border-color: color-mix(in srgb, var(--accent, #166534) 40%, var(--border));
+}
+.ui-toast.is-error {
+    border-color: color-mix(in srgb, var(--danger, #dc2626) 45%, var(--border));
+    color: var(--danger, #dc2626);
+}
+.ui-toast-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 0.95rem;
+    line-height: 1;
+    flex-shrink: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+    .ui-toast-close:hover {
+        background: var(--surface-alt);
+        color: var(--text-bright, var(--text));
+    }
+}
+.ui-sr-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+@media (max-width: 820px) {
+    .container { padding: 18px 14px 48px; }
+    .report-header h1 { font-size: 1.34rem; }
+    .page-head-sub { font-size: 1.12rem; }
+    .page-head-sep { display: none; }
+}
+@media (max-width: 600px) {
+    .container { padding: 16px 12px 40px; }
+    .report-header { align-items: flex-start; }
+    .report-tools { margin-top: 0; }
+    .tool-row { grid-template-columns: 1fr; }
+    .visible-count { justify-self: start; }
+    .paper-actions {
+        float: none;
+        display: flex;
+        justify-content: flex-start;
+        margin: 8px 0 4px;
+    }
+    .index-box, .paper-item { padding: 14px 16px; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+    <header class="report-header" data-provider="gemini">
+        <div class="page-heading">
+            <span class="page-head-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4.2" width="14" height="12.8" rx="2.2" stroke="currentColor" stroke-width="1.5" /><path d="M3 8.2h14M6.8 2.5v2.8M13.2 2.5v2.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+            </span>
+            <div class="page-head-titles">
+                <h1>Dec 21, 2026</h1>
+                <span class="page-head-sep" aria-hidden="true"></span>
+                <p class="page-head-sub">Daily digest</p>
+            </div>
+        </div>
+        <div class="header-right">
+            <p class="meta" title="2026-12-21 · Generated by gemini">25 papers</p>
+            <button id="standalone-lang-toggle" type="button" class="lang-toggle-btn standalone-lang-btn" title="Switch content language (中文 / EN)" aria-label="Switch content language"><span class="lang-opt" data-lang-opt="zh">中</span><span class="lang-opt" data-lang-opt="en">EN</span></button>
+            <button id="standalone-theme-toggle" type="button" class="theme-toggle-btn standalone-theme-btn" title="Toggle theme" aria-label="Toggle color theme"><svg class="ico-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8" /><path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg><svg class="ico-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.2 14.5A8.5 8.5 0 0 1 9.5 3.8a8.5 8.5 0 1 0 10.7 10.7z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg></button>
+        </div>
+    </header>
+    <section class="report-tools" aria-label="Report tools">
+        <div class="tool-row">
+            <input id="report-search" type="search" placeholder="Search title, author, method, result..." autocomplete="off" />
+            <select id="status-filter" aria-label="Filter by status">
+                <option value="all">All statuses</option>
+                <option value="accepted">Accepted</option>
+                <option value="published">Published</option>
+                <option value="submitted">Submitted</option>
+            </select>
+            <select id="method-filter" aria-label="Filter by method">
+                <option value="all">All methods</option>
+            </select>
+            <button id="clear-filters" class="tool-btn" type="button">Clear</button>
+            <span id="visible-count" class="visible-count"><strong class="vc-num">25</strong><span class="vc-sep">/</span><span>25 shown</span></span>
+        </div>
+        <div id="topic-chips" class="topic-chips-bar" aria-label="Filter by topic"></div>
+        <nav id="paper-mini-index" class="mini-index" aria-label="Paper index"></nav>
+    </section>
+    <div id="empty-filter" class="empty-filter">No papers match the current filters.</div>
+    <div class="index-box">
+<h3>领域索引</h3>
+<p><strong>伽马射线暴（GRB）：</strong> <a href="#p1">[1]</a></p>
+<p><strong>超新星与千新星（SNe / Kilonova / FBOT）：</strong> <a href="#p5">[5]</a>, <a href="#p23">[23]</a></p>
+<p><strong>潮汐瓦解与核区暂现源（TDE / QPE）：</strong> <a href="#p3">[3]</a>, <a href="#p12">[12]</a>, <a href="#p17">[17]</a></p>
+<p><strong>中子星、脉冲星与磁星（NS / Pulsar / Magnetar）：</strong> <a href="#p2">[2]</a>, <a href="#p8">[8]</a>, <a href="#p11">[11]</a>, <a href="#p15">[15]</a>, <a href="#p18">[18]</a></p>
+<p><strong>X 射线双星、白矮星新星与恒星耀发（XRB / ULX / CV / Nova）：</strong> <a href="#p10">[10]</a>, <a href="#p11">[11]</a></p>
+<p><strong>致密双星并合与引力波（GW / Mergers）：</strong> <a href="#p13">[13]</a>, <a href="#p17">[17]</a>, <a href="#p19">[19]</a></p>
+<p><strong>黑洞强场引力与视界物理（BH / Strong Gravity / EHT / Sgr A*）：</strong> <a href="#p25">[25]</a></p>
+<p><strong>活动星系核、耀变体与喷流（AGN / Blazar / Jets）：</strong> <a href="#p6">[6]</a>, <a href="#p24">[24]</a></p>
+<p><strong>超新星遗迹、银盘扩散辐射与星系团（SNR / ISM / ICM）：</strong> <a href="#p16">[16]</a></p>
+<p><strong>甚高能与超高能伽马天文（VHE / PeVatron）：</strong> <a href="#p4">[4]</a>, <a href="#p6">[6]</a></p>
+<p><strong>宇宙射线与高能中微子（CR / UHECR / HE ν）：</strong> <a href="#p9">[9]</a>, <a href="#p14">[14]</a></p>
+<p><strong>暗物质、轴子与天体粒子新物理（DM / ALP / PBH / New Physics）：</strong> <a href="#p2">[2]</a>, <a href="#p4">[4]</a>, <a href="#p7">[7]</a>, <a href="#p18">[18]</a>, <a href="#p21">[21]</a></p>
+<p><strong>高能等离子体、激波与辐射机制（Plasma / MHD / Shocks / Radiation）：</strong> <a href="#p15">[15]</a>, <a href="#p16">[16]</a>, <a href="#p20">[20]</a></p>
+<p><strong>高能仪器载荷、标定管线与统计机器学习（Instrumentation / Pipelines / ML）：</strong> <a href="#p9">[9]</a>, <a href="#p22">[22]</a></p>
+</div>
+
+<div class="highlight-box">
+<h3>今日重点</h3>
+<p class="hl-zh" data-lang="zh"><a href="#p3">[3]</a> 在 AT2018fyk 的软态 X 射线谱中发现内盘质量（约 10<sup>5</sup> M<sub>⊙</sub>）比宿主星系关系预期低约 2.5 dex，为未分辨超大质量黑洞双星次成员触发 TDE 提供了直接谱学证据。</p>
+<p class="hl-en" data-lang="en"><a href="#p3">[3]</a> Uncovers a ~2.5 dex discrepancy between the X-ray inner-disc black-hole mass (~10<sup>5</sup> M<sub>⊙</sub>) and the host-galaxy expectation in AT2018fyk, providing concrete spectroscopic evidence for a TDE around the lighter member of an unresolved supermassive black-hole binary.</p>
+<p class="hl-zh" data-lang="zh"><a href="#p16">[16]</a> 首次利用混合激波模拟自洽测量 Bell 不稳定性增长时标与扩散激波加速时标，证实超新星遗迹中宇宙射线最高能量受限于磁场增长，难以达到 PeV 膝区。</p>
+<p class="hl-en" data-lang="en"><a href="#p16">[16]</a> Measures both the Bell-instability growth timescale and diffusive shock acceleration timescale self-consistently in hybrid simulations for the first time, confirming that SNR cosmic-ray acceleration is magnetic-field-growth limited below the PeV knee.</p>
+<p class="hl-zh" data-lang="zh"><a href="#p19">[19]</a> 提出黑洞铃振阶段在引力波峰值应变之前约 10M–15M 即随直接波一同开启，突破传统仅在峰值后拟合准简正模的范式并显著提高分析信噪比。</p>
+<p class="hl-en" data-lang="en"><a href="#p19">[19]</a> Demonstrates that black-hole ringdown starts ~10M–15M before the peak gravitational-wave strain via a prompt direct wave alongside quasinormal modes, challenging post-peak QNM-only analyses and substantially boosting ringdown signal-to-noise ratios.</p>
+</div>
+
+<div class="paper-item" id="p1" data-topics="grb">
+<h3>[1] <a href="https://arxiv.org/abs/2612.31240v1" target="_blank" rel="noopener noreferrer">2612.31240v1</a></h3>
+<p><strong>英文标题：</strong>Evolving X-ray Foreground Absorption and Synchrotron Self-Absorption in the First Two Pulses of GRB 250704B</p>
+<p><strong>中文标题：</strong>GRB 250704B 前两个脉冲中演化的 X 射线前景吸收与同步自吸收</p>
+<p><strong>作者：</strong>Suo-Ning Wang, Bin-Bin Zhang, Yi-Han Iris Yin, Run-Chao Chen, Rong-Feng Shen et al.</p>
+<p><strong>研究问题：</strong>为何 GRB 250704B 初始瞬时辐射包含两个伽马射线脉冲，却仅在第二个脉冲中探测到软 X 射线对应体，而将第一脉冲伽马能谱外推至软 X 射线会超出观测上限？</p>
+<p><strong>Research Question:</strong> Why did only the second of the two prompt gamma-ray pulses in GRB 250704B show a soft X-ray counterpart, whereas extrapolating the first pulse's gamma-ray spectrum overpredicts the soft X-ray upper limits?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Modeling]</span> 构建演化前景吸收模型与同步自吸收（SSA）及同步自康普顿（SSC）谱模型，与 GRB 250704B 前两脉冲的伽马能谱及 3 个 EP-WXT 软 X 射线观测上限进行单历元谱对比检验。模型同时结合光球半径与内激波半径约束，限定磁场强度与激波壳层间距参数空间。</p>
+<p><strong>Method:</strong> Evaluates evolving foreground absorption and synchrotron self-absorption (SSA) plus synchrotron self-Compton (SSC) spectral models against the gamma-ray spectra of the first two pulses of GRB 250704B and three EP-WXT soft X-ray upper limits. The SSA modeling incorporates photospheric and internal-shock radius constraints to restrict the magnetization and shell-separation parameter space.</p>
+<p><strong>研究结果：</strong>前景吸收模型中，参考柱密度在 t = 0.2 至 0.8 s 间下降 40 倍（初始值 N<sub>H,0</sub> = 6.0 × 10<sup>24</sup> cm⁻²），有效吸收柱密度从 6.75 × 10<sup>23</sup> cm⁻² 降至 2.25 × 10<sup>21</sup> cm⁻²（降幅 300 倍），使第一脉冲预言流量低于全部三个 EP-WXT 上限而第二脉冲保持可探测。在 SSA 情景下，取磁化强度 σ = 50、壳层间距 0.5 ms 时，仅 ν<sub>m</sub> &lt; ν<sub>a</sub> &lt; ν<sub>p</sub> 频率排序能产生与半径约束自洽的 6 keV 拐折；同步与 SSC 谱均可满足软 X 射线限制，但 SSC 仅勉强过关。</p>
+<p><strong>Results:</strong> In the foreground model, the reference column drops by a factor of 40 between t = 0.2 and 0.8 s (from N<sub>H,0</sub> = 6.0 × 10<sup>24</sup> cm⁻²) and the effective absorbing column declines 300-fold from 6.75 × 10<sup>23</sup> to 2.25 × 10<sup>21</sup> cm⁻², keeping Pulse 1 below all three EP-WXT upper limits while leaving Pulse 2 detectable. For SSA with σ = 50 and a 0.5 ms shell separation, only the ν<sub>m</sub> &lt; ν<sub>a</sub> &lt; ν<sub>p</sub> ordering yields an exact 6 keV break consistent with photospheric and internal-shock radii, with synchrotron easily and SSC marginally satisfying the limits.</p>
+<p><strong>潜在不足与延伸方向：</strong>前景吸收所需的超高初始柱密度 N<sub>H,0</sub> = 6.0 × 10<sup>24</sup> cm⁻² 缺乏物理起源依据且物质能否在喷流突破时幸存尚不确定，而 SSA 方案对 σ 与壳层间距高度敏感；结合更多具有亚秒级 EP-WXT 与高能伽马联合覆盖的短暴样本，可通过追踪低能拐折频率的连续演化来区分外吸收与自吸收机制。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The foreground model lacks a physical origin for its large adopted N<sub>H,0</sub> = 6.0 × 10<sup>24</sup> cm⁻² and survival of the absorber during jet breakout remains uncertain, while the SSA solutions depend sensitively on σ and shell separation; joint subsecond EP-WXT and gamma-ray spectroscopy on additional short GRBs can test these scenarios by tracking continuous low-energy break evolution.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="grb" title="Gamma-Ray Bursts (GRB)">GRB</button><a class="obj-tag" href="index.html#search/GRB%20250704B" target="_top" data-obj="GRB 250704B" title="Search GRB 250704B across corpus">GRB 250704B</a><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.31240/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p2" data-topics="ns_psr,dm_alp">
+<h3>[2] <a href="https://arxiv.org/abs/2612.31166v1" target="_blank" rel="noopener noreferrer">2612.31166v1</a></h3>
+<p><strong>英文标题：</strong>Impact of Individual Astrophysical Constraints on Bayesian Inference of Bosonic Dark Matter in Neutron Stars</p>
+<p><strong>中文标题：</strong>单个天体物理约束对中子星内玻色暗物质贝叶斯推断的影响</p>
+<p><strong>作者：</strong>Davood Rafiei Karkevandi, Alexander Ayriyan</p>
+<p><strong>研究问题：</strong>不同中子星质量–半径与潮汐形变率观测约束如何分别影响中子星内自相互作用玻色暗物质（DM）性质以及核对称能斜率 L<sub>sym</sub>、偏度参数 Q<sub>sat</sub> 的贝叶斯推断？</p>
+<p><strong>Research Question:</strong> How do individual neutron-star mass-radius and tidal-deformability constraints shape Bayesian inferences of self-interacting bosonic dark matter (DM) properties and the nuclear symmetry-energy parameters L<sub>sym</sub> and Q<sub>sat</sub>?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Modeling]</span> 基于一组协变密度泛函核物态方程（EOS），对含自相互作用玻色暗物质的中子星开展贝叶斯参数推断。分别独立引入 Amsterdam 与 Maryland/Illinois 两组分析给出的四个 NICER 脉冲星质量–半径测量以及 GW170817 潮汐形变约束，并比较各单源约束与联合约束的后验分布。</p>
+<p><strong>Method:</strong> Performs Bayesian inference over covariant density-functional nuclear equations of state (EOSs) containing self-interacting bosonic dark matter. Separately incorporates four NICER pulsar mass-radius measurements from both the Amsterdam and Maryland/Illinois analyses along with the GW170817 tidal-deformability constraint to compare individual and combined posteriors.</p>
+<p><strong>研究结果：</strong>两套 NICER 分析推断的玻色子质量趋势总体一致（PSR J0437-4715 除外），联合后验峰值位于 300–330 MeV，而自相互作用耦合常数呈宽分布且 DM 质量分数表现出显著的源与数据集依赖性。引入 DM 会使联合 Q<sub>sat</sub> 后验向非负值偏移，其中 PSR J0740+6620 在两套 NICER 分析中均对降低 p(Q<sub>sat</sub> &lt; 0) 贡献最大；所有单源约束下 DM 均压低最低采样 L<sub>sym</sub> 值的后验概率（以 GW170817 最显著），仅在 Amsterdam 联合分析中出现相反趋势。</p>
+<p><strong>Results:</strong> Combined posteriors for the boson mass peak at 300–330 MeV with broadly distributed self-interaction couplings, showing generally consistent trends across both NICER analyses except for PSR J0437-4715, where the DM mass fraction exhibits strong dataset dependence. Including DM shifts combined Q<sub>sat</sub> posteriors toward nonnegative values—with PSR J0740+6620 producing the largest reduction in p(Q<sub>sat</sub> &lt; 0)—and lowers the posterior probability at the smallest sampled L<sub>sym</sub> for all individual constraints (most notably GW170817), reversing only in the combined Amsterdam analysis.</p>
+<p><strong>潜在不足与延伸方向：</strong>目前结果对单颗脉冲星质量–半径分析流水线（如 PSR J0437-4715 的 Amsterdam 与 Maryland/Illinois 差异）以及所选协变密度泛函 EOS 族较为敏感，且自相互作用耦合尚未得到窄约束；后续需纳入手征有效场论或更广泛的非参数 EOS 先验，并结合未来引力波双中子星探测与脉冲星测时质量约束来打破 DM 质量分数与核物质参数的简并。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> Inferences remain sensitive to pipeline differences for PSR J0437-4715 and the restricted covariant density-functional EOS set, leaving the DM self-coupling poorly constrained; incorporating chiral effective field theory or nonparametric EOS priors alongside future gravitational-wave tidal constraints will help break the degeneracy between DM fraction and nuclear parameters.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="ns_psr" title="Neutron Stars, Pulsars &amp; Magnetars (NS / PSR)">NS/PSR</button><button type="button" class="card-topic-pill" data-topic="dm_alp" title="Dark Matter, Axions &amp; New Physics (DM / ALP)">DM/ALP</button><a class="obj-tag" href="index.html#search/PSR%20J0437-4715" target="_top" data-obj="PSR J0437-4715" title="Search PSR J0437-4715 across corpus">PSR J0437-4715</a><a class="obj-tag" href="index.html#search/PSR%20J0740%2B6620" target="_top" data-obj="PSR J0740+6620" title="Search PSR J0740+6620 across corpus">PSR J0740+6620</a><a class="obj-tag" href="index.html#search/GW170817" target="_top" data-obj="GW170817" title="Search GW170817 across corpus">GW170817</a><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.31166/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p3" data-topics="tde_qpe">
+<h3>[3] <a href="https://arxiv.org/abs/2612.31160v1" target="_blank" rel="noopener noreferrer">2612.31160v1</a> <span class="status-tag status-submitted">Submitted (MNRAS)</span></h3>
+<p><strong>英文标题：</strong>Tidal disruption events as probes of supermassive black-hole binarity: the case of AT2018fyk</p>
+<p><strong>中文标题：</strong>潮汐瓦解事件作为超大质量黑洞双星探针：AT2018fyk 个例研究</p>
+<p><strong>作者：</strong>Wei Chen, Chris Done, Erlin Qiao, Zikun Lin</p>
+<p><strong>研究问题：</strong>TDE 源 AT2018fyk 由软态 X 射线吸积盘能谱推断的黑洞质量与宿主星系关系给出的中心黑洞质量之间是否存在显著失配，从而指示未分辨的超大质量黑洞双星？</p>
+<p><strong>Research Question:</strong> Does the black-hole mass inferred from the disc-dominated X-ray spectrum of the TDE AT2018fyk mismatch the host-galaxy expectation, thereby signaling an unresolved supermassive black-hole binary?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Modeling]</span> 分析 AT2018fyk 在软态时期的 XMM-Newton X 射线能谱，分别采用常用于恒星级黑洞的唯象盘–冕模型以及常用于活动星系核的盘加温冕加硬冕模型进行拟合。进一步将拟合得到的能谱形态与两颗代表性恒星级黑洞及同等质量与吸积率的 AGN 进行直接对比。</p>
+<p><strong>Method:</strong> Fits an XMM-Newton soft-state X-ray spectrum of AT2018fyk with both phenomenological disc-corona models established for stellar-mass black holes and disc-plus-warm-corona-plus-hot-corona models typically used for AGN. The resulting spectral shapes are directly compared against representative disc-dominated spectra of two stellar-mass black holes and AGN at matching masses and accretion rates.</p>
+<p><strong>研究结果：</strong>XMM-Newton 软态谱呈现极干净的吸积盘轮廓并伴随向较弱 Γ ~ 2 硬尾的清晰拐折，无法用常规平滑盘–冕几何拟合。采用恒星级黑洞盘–冕模型测得黑洞质量约为 10<sup>5</sup> M<sub>⊙</sub>，比宿主星系 M<sub>BH</sub>–σ<sub>*</sub> 关系给出的 10<sup>7.7±0.4</sup> M<sub>⊙</sub> 低约 2.5 dex，且与两颗恒星级黑洞的盘主导谱几乎完全一致；而 AGN 三成分模型虽可在大黑洞质量下粗略拟合，但所得谱型与真实 AGN 显著不同，支持该 TDE 发生于未分辨大质量黑洞双星的较小质量成员周围。</p>
+<p><strong>Results:</strong> The XMM-Newton soft spectrum exhibits a clean disc shape breaking sharply to a weak Γ ~ 2 tail that cannot be fit by standard smooth TDE disc-coronal geometries. Stellar-mass black-hole disc-corona models yield a mass of order 10<sup>5</sup> M<sub>⊙</sub>—about 2.5 dex below the host-galaxy M<sub>BH</sub>–σ<sub>*</sub> estimate of 10<sup>7.7±0.4</sup> M<sub>⊙</sub>—and closely match two reference stellar-mass black-hole spectra, whereas AGN warm-corona fits at higher mass fail to resemble observed AGN spectra, supporting a TDE around the lower-mass component of an unresolved massive black-hole binary.</p>
+<p><strong>潜在不足与延伸方向：</strong>本研究仅基于单颗源 AT2018fyk 的单一极干净软态 XMM-Newton 能谱及唯象谱拟合，尚未在统计样本上排除极低吸积盘内半径截断等替代物理效应；未来可将相同盘主导软态筛选判据系统应用于 eROSITA 或 EP-FXT 监测到的亮软态 TDE 样本，并搜寻双峰宽发射线或周期性光度调制以独立证认双星候选体。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The inference relies on phenomenological spectral modeling of a single clean XMM-Newton soft-state epoch of AT2018fyk; systematically applying this disc-mass versus M<sub>BH</sub>–σ<sub>*</sub> diagnostic to larger X-ray TDE samples from eROSITA or EP-FXT and searching for periodic modulations can independently validate binary candidates.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="tde_qpe" title="TDEs &amp; Nuclear Transients (TDE / QPE)">TDE/QPE</button><a class="obj-tag" href="index.html#search/AT%202018fyk" target="_top" data-obj="AT 2018fyk" title="Search AT 2018fyk across corpus">AT 2018fyk</a><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.31160/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p4" data-topics="vhe,dm_alp">
+<h3>[4] <a href="https://arxiv.org/abs/2612.31143v1" target="_blank" rel="noopener noreferrer">2612.31143v1</a></h3>
+<p><strong>英文标题：</strong>Cosmological parameters measurements with very-high energy gamma rays</p>
+<p><strong>中文标题：</strong>利用甚高能伽马射线测量宇宙学参数</p>
+<p><strong>作者：</strong>Lucas Gréaux</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Observation]</span> 这篇会议报告综述了利用河外背景光（EBL）与甚高能（VHE，E &gt; 100 GeV）伽马射线相互作用开展宇宙学与粒子物理测量的基本思路。工作综合回顾了过去数十年地面伽马射线天文台的观测成果在检验新物理与宇宙膨胀方面的应用。</p>
+<p><strong>Method:</strong> This conference talk summarizes how interactions between very-high-energy (VHE; E &gt; 100 GeV) gamma rays and the extragalactic background light (EBL) probe both cosmology and particle physics. It reviews past decades of gamma-ray observations used to constrain hypothetical particles and cosmological expansion.</p>
+<p><strong>研究结果：</strong>基于 EBL 对 E &gt; 100 GeV 光子的吸收衰减效应，过往 VHE 伽马射线观测能够对假想类轴子粒子（ALP）的衰变率给出严格限制，并实现利用伽马射线吸收测量宇宙局域膨胀率哈勃常数 H<sub>0</sub> 的当前及未来前景评估。</p>
+<p><strong>Results:</strong> Using EBL attenuation of VHE gamma rays above E &gt; 100 GeV, gamma-ray observations place constraints on the decay rate of hypothetical axion-like particles and enable current and projected measurements of the Hubble constant H<sub>0</sub>.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="vhe" title="TeV-PeV Gamma-Ray Astronomy (VHE)">VHE</button><button type="button" class="card-topic-pill" data-topic="dm_alp" title="Dark Matter, Axions &amp; New Physics (DM / ALP)">DM/ALP</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.31143/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p5" data-topics="sne_kn">
+<h3>[5] <a href="https://arxiv.org/abs/2612.31125v1" target="_blank" rel="noopener noreferrer">2612.31125v1</a></h3>
+<p><strong>英文标题：</strong>SN 2026ahvu in NGC 1433: A Type Ia supernova, a 50 mm telescope and a disputed distance</p>
+<p><strong>中文标题：</strong>NGC 1433 中的 SN 2026ahvu：一颗 Ia 型超新星、一台 50 mm 望远镜与有争议的距离</p>
+<p><strong>作者：</strong>Guillermo Abramson</p>
+<p><strong>研究问题：</strong>城市光害环境下的 50 mm 小型智能望远镜能否精确恢复邻近 Ia 型超新星 SN 2026ahvu 的光变曲线参数，并藉此区分宿主星系 NGC 1433 相互冲突的 9.1 Mpc、14.2 Mpc 与 18.9 Mpc 距离测定？</p>
+<p><strong>Research Question:</strong> Can a 50 mm smart telescope operated from an urban site recover accurate light-curve parameters for the nearby Type Ia supernova SN 2026ahvu and resolve the conflicting 9.1 Mpc, 14.2 Mpc, and 18.9 Mpc distance estimates to NGC 1433?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Observation]</span> 利用 50 mm Seestar S50 望远镜在城市观测点获取 SN 2026ahvu 的 5 个历元三通道测光数据，以 APASS 比较星定标并采用 SALT3 光变曲线模型进行拟合。将自由颜色与固定专业颜色的拟合结果与专业观测对比，并结合爆发前软 X 射线与早时流量超出信息讨论前身星通道。</p>
+<p><strong>Method:</strong> Obtains five epochs of three-channel photometry of SN 2026ahvu with an urban 50 mm Seestar S50 telescope, calibrates against APASS comparison stars, and fits the data with the SALT3 light-curve model. Compares free-color and constrained fits against professional measurements and reviews multiwavelength progenitor constraints.</p>
+<p><strong>研究结果：</strong>50 mm 望远镜拟合恢复出 B 波段极大时刻与专业结果（Seth et al. 2026）相差约 6 小时，光变拉伸因子 x<sub>1</sub> = 0.19 ± 0.27（专业值为 0.18），且 Sloan r' 红通道在 0.04 mag 内复现专业模型。自由颜色拟合给出 c = +0.18 ± 0.06 及距离模数 μ = 30.94 ± 0.16（15.4 Mpc，偏离专业值 0.35 mag 即约 2σ），采用专业颜色则得 18.2–19.3 Mpc；蓝通道因定标比较星偏红存在约 0.6 mag/(B-V) 的强色差项，所有方案均排除了早期 9.1 Mpc 的 TRGB 距离而与修订后 TRGB（14.2 Mpc）及行星状星云（18.9 Mpc）距离相容，且缺乏早时超出、超软 X 射线前身及邻近年轻星团提示 &lt;100 Myr 的短延迟时标。</p>
+<p><strong>Results:</strong> The SALT3 fit recovers the B-band maximum within ~6 hours of the professional result and a stretch x<sub>1</sub> = 0.19 ± 0.27 (versus 0.18), while the r'-calibrated red channel matches the professional model within 0.04 mag. Leaving color free yields c = +0.18 ± 0.06 and μ = 30.94 ± 0.16 (15.4 Mpc, ~2σ from the professional value) due to a ~0.6 mag per mag of B-V blue-channel color term, whereas fixing the professional color gives 18.2–19.3 Mpc; all fits exclude the earlier 9.1 Mpc TRGB distance while favoring revised TRGB (14.2 Mpc) and planetary-nebula (18.9 Mpc) distances, alongside prompt (&lt;100 Myr) progenitor indicators.</p>
+<p><strong>潜在不足与延伸方向：</strong>观测仅含 5 个历元且蓝通道受限于缺乏偏蓝的 APASS 定标比较星，产生高达 0.6 mag/(B-V) 的系统色差项，使独立测距精度在 15.4 与 18.2–19.3 Mpc 间存在约 2σ 偏移；在同等设备测光中加入与超新星色指数相近的蓝端标准星联合定标并延长晚期衰减取样，有望消除颜色定标偏差。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The sparse five-epoch coverage and lack of blue APASS calibrators introduce a ~0.6 mag/(B-V) blue-channel color term that shifts the free-color distance by ~2σ; calibrating broadband RGB filters against bluer standard stars and extending late-time sampling would reduce this color systematic.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="sne_kn" title="Supernovae &amp; Kilonovae (SNe / KN)">SNe/KN</button><a class="obj-tag" href="index.html#search/SN%202026ahvu" target="_top" data-obj="SN 2026ahvu" title="Search SN 2026ahvu across corpus">SN 2026ahvu</a><a class="obj-tag" href="index.html#search/NGC%201433" target="_top" data-obj="NGC 1433" title="Search NGC 1433 across corpus">NGC 1433</a><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.31125/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p6" data-topics="agn,vhe">
+<h3>[6] <a href="https://arxiv.org/abs/2612.31109v1" target="_blank" rel="noopener noreferrer">2612.31109v1</a></h3>
+<p><strong>英文标题：</strong>Data-driven improvement of HE to VHE extrapolation schemes of AGN spectra</p>
+<p><strong>中文标题：</strong>数据驱动的 AGN 能谱从高能向甚高能外推方案改进</p>
+<p><strong>作者：</strong>Lucas Gréaux</p>
+<p><strong>研究问题：</strong>从 Fermi-LAT 高能（HE，E &gt; 0.1 GeV）能谱外推至甚高能（VHE，E &gt; 0.1 TeV）波段的既有经验方案中，何种外推假设能最可靠地预测耀变体在 VHE 波段的真实流量并提升切伦科夫望远镜靶标筛选精度？</p>
+<p><strong>Research Question:</strong> Which spectral extrapolation assumptions reliably predict very-high-energy (VHE; E &gt; 0.1 TeV) blazar fluxes from Fermi-LAT high-energy (HE; E &gt; 0.1 GeV) observations for IACT target identification?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Modeling]</span> 收集迄今最大规模的河外 VHE 切伦科夫望远镜（H.E.S.S.、MAGIC、VERITAS 及早期设备）归档能谱目录 STeVECat。以长期 VHE 归档观测为基准，系统比较并评估多种由 HE（E &gt; 0.1 GeV）出发外推至 VHE（E &gt; 0.1 TeV）能谱的方案。</p>
+<p><strong>Method:</strong> Evaluates competing HE-to-VHE (E &gt; 0.1 GeV to E &gt; 0.1 TeV) blazar spectral extrapolation schemes against long-term archival IACT spectra compiled in STeVECat (from H.E.S.S., MAGIC, VERITAS, and earlier instruments). Identifies robust extrapolation prescriptions to improve pre-detection VHE source selection.</p>
+<p><strong>研究结果：</strong>通过对 STeVECat 大规模归档 VHE 河外能谱与 Fermi-LAT 在 E &gt; 0.1 GeV 波段观测的交叉检验，研究揭示了现有外推方案在 E &gt; 0.1 TeV 波段的预测偏差，并筛选出具有更高可靠性和稳健性的 HE–VHE 外推方案以服务超过 70 个已知 VHE 耀变体以外的新源搜寻。</p>
+<p><strong>Results:</strong> Benchmarking against STeVECat archival spectra above E &gt; 0.1 TeV demonstrates how differing HE extrapolation assumptions perform relative to Fermi-LAT observations above E &gt; 0.1 GeV and isolates robust schemes for identifying candidate VHE blazars beyond the more than 70 currently known sources.</p>
+<p><strong>潜在不足与延伸方向：</strong>摘要未给出各外推方案的定量偏差幅度，且归档 IACT 观测通常偏向高态或爆发期而与长期平均 Fermi-LAT 能谱存在时变非同时性偏置；在 CTAO 等下一代阵列的先导巡天中，结合准同时光学/X 射线光变状态分级检验这些外推方案可进一步控制流量高估偏差。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The abstract omits quantitative error metrics for individual schemes, and archival IACT detections in STeVECat can be biased toward flaring states relative to long-term Fermi-LAT averages; stratifying the benchmark by simultaneous multiwavelength activity state will refine target prioritization for CTAO.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="agn" title="AGN, Blazars &amp; Relativistic Jets (AGN)">AGN</button><button type="button" class="card-topic-pill" data-topic="vhe" title="TeV-PeV Gamma-Ray Astronomy (VHE)">VHE</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.31109/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p7" data-topics="dm_alp">
+<h3>[7] <a href="https://arxiv.org/abs/2612.30895v1" target="_blank" rel="noopener noreferrer">2612.30895v1</a></h3>
+<p><strong>英文标题：</strong>Search for dark matter gamma-ray line-like and box-like spectral features in the Milky Way halo using 17 Years of Fermi-LAT data</p>
+<p><strong>中文标题：</strong>利用 17 年 Fermi-LAT 数据搜寻银河系晕中暗物质伽马射线谱线与盒状谱特征</p>
+<p><strong>作者：</strong>M. Giliberti, F. Loparco, M.N. Mazziotta</p>
+<p><strong>研究问题：</strong>在 1 GeV–1 TeV 能段下，银河系晕的 17 年 Fermi-LAT 伽马射线数据中是否存在暗物质湮灭或衰变产生的单色谱线或盒状（box-like）能谱特征？</p>
+<p><strong>Research Question:</strong> Are dark matter annihilation or decay signatures—manifesting as monochromatic gamma-ray line-like or box-like spectral features—present in the Milky Way halo between 1 GeV and 1 TeV in 17 years of Fermi-LAT data?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Observation]</span> 分析 17 年 Fermi-LAT 在 1 GeV–1 TeV 能段的银河系晕伽马射线数据。极大似然分析结合了改进的背景建模、利用控制区对系统误差的约束，以及对仪器能量色散的精细处理，从而显著提升对微弱窄带或盒状谱特征的探测灵敏度。</p>
+<p><strong>Method:</strong> Analyzes 17 years of Fermi-LAT Milky Way halo data over 1 GeV–1 TeV using a likelihood framework. The analysis combines improved background modeling, systematic-uncertainty constraints derived from control regions, and a detailed energy-dispersion treatment to enhance sensitivity to weak spectral features.</p>
+<p><strong>研究结果：</strong>未发现显著的暗物质谱线或盒状特征信号。对单色伽马射线湮灭或衰变给出了迄今最强的 Fermi-LAT 限制：10 GeV 以下限制较此前收紧最多达两个数量级，在宽质量范围内将湮灭截面压低至 10<sup>-31</sup> cm³ s⁻¹（显著低于经典热退耦基准值），将衰变寿命下限推高至 10<sup>30</sup> s，并首次给出了银河系晕中盒状谱特征的 Fermi-LAT 限制（部分质量区间已探及热退耦基准之下）。</p>
+<p><strong>Results:</strong> No significant signal is detected, yielding the strongest Fermi-LAT limits to date on monochromatic gamma-ray dark matter annihilation and decay, improving bounds below 10 GeV by up to two orders of magnitude. The analysis constrains annihilation cross sections down to 10<sup>-31</sup> cm³ s⁻¹ (well below the canonical thermal-relic value) and decay lifetimes up to 10<sup>30</sup> s, and derives the first Fermi-LAT bounds on Milky Way halo box-like spectral features.</p>
+<p><strong>潜在不足与延伸方向：</strong>银河系晕极限的绝对强度仍依赖于所假设的银晕暗物质密度剖面及控制区外推到信号区的弥散背景系统误差；将该控制区修正似然框架扩展至 TeV 以上能段（结合 DAMPE、LHAASO 或 H.E.S.S./CTAO 银心晕观测）可进一步覆盖更高质量区域的盒状与谱线信号。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> Constraints on dark matter annihilation and decay rates in the Milky Way halo remain subject to assumed halo density profiles and residual background systematics extrapolated from control regions; extending this control-region likelihood framework to multi-TeV energies with H.E.S.S., LHAASO, or CTAO data will probe heavier dark matter masses.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="dm_alp" title="Dark Matter, Axions &amp; New Physics (DM / ALP)">DM/ALP</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.30895/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p8" data-topics="ns_psr">
+<h3>[8] <a href="https://arxiv.org/abs/2612.30637v1" target="_blank" rel="noopener noreferrer">2612.30637v1</a> <span class="status-tag status-published">Published (MNRAS)</span></h3>
+<p><strong>英文标题：</strong>Pulsar RVM Geometry with FAST and MeerKAT: Cross-telescope Reproducibility and Population Trends</p>
+<p><strong>中文标题：</strong>基于 FAST 与 MeerKAT 的脉冲星 RVM 几何结构：跨望远镜可重复性与星族趋势</p>
+<p><strong>作者：</strong>Hai Lei, H. G. Wang, Xiong Jiang, H. Tong, P. F. Wang et al.</p>
+<p><strong>研究问题：</strong>通过旋转矢量模型（RVM）拟合脉冲星偏振位置角（PA）曲线所得到的几何参数，在 FAST 与 MeerKAT 两台不同望远镜的观测之间是否具有跨设备可重复性，以及在合并大样本中展现出何种几何与偏振星族规律？</p>
+<p><strong>Research Question:</strong> How reproducible are pulsar geometry parameters inferred from rotating-vector-model (RVM) polarization fits between FAST and MeerKAT observations, and what population-level trends emerge across the combined sample?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Observation]</span> 采用统一的贝叶斯 RVM 拟合框架与质量控制标准，对已发表的 MeerKAT 千颗脉冲星阵列样本及精选 FAST 脉冲星偏振样本进行统一重分析。最终样本涵盖 480 颗非主脉冲–中间脉冲型脉冲星的 520 次观测，其中包括 40 颗两台望远镜共同观测的源，用以检验单源可重复性与星族相关性。</p>
+<p><strong>Method:</strong> Re-analyzes published MeerKAT Thousand-Pulsar-Array and selected FAST pulsar polarization datasets within a uniform Bayesian RVM-fitting and quality-control framework. The resulting sample of 520 observations across 480 non-interpulse pulsars includes 40 overlapping sources to quantify both cross-telescope reproducibility and population correlations.</p>
+<p><strong>研究结果：</strong>在 40 颗共同源中，PA 拐点处斜率大小 |K| 表现出最强的跨望远镜等级相关（ρ<sub>s</sub> = 0.91），|β| 亦较稳定，而磁倾角 α 受内禀 α–β 简并和 PA 覆盖不足影响稳健性较差；正交偏振模式相干叠加可导致偏离 RVM 并升高 χ<sup>2</sup><sub>ν</sub>。在合并样本中，脉冲宽度随 |β| 增大（ρ<sub>s</sub> = 0.30–0.45），线偏振度在固定 |β| 下随自转周期对数每增加一个量级下降约 0.18，特征年龄 10<sup>6</sup>–10<sup>7</sup> yr 附近中位 |K| 呈非单调极大值，且在约 62% 的宽度筛选观测中 PA 拐点滞后于轮廓中点。</p>
+<p><strong>Results:</strong> Across the 40 common pulsars, the inflection-point PA gradient |K| shows the highest cross-telescope rank correlation (ρ<sub>s</sub> = 0.91) and |β| remains comparatively stable, whereas α is less robust due to the α–β degeneracy and limited PA coverage, while coherent orthogonal-mode superposition can elevate χ<sup>2</sup><sub>ν</sub>. In the combined sample, pulse width correlates with |β| (ρ<sub>s</sub> = 0.30–0.45), linear polarization decreases by ~0.18 per decade in spin period at comparable |β|, median |K| peaks near characteristic ages of 10<sup>6</sup>–10<sup>7</sup> yr, and the PA inflection point lags the profile midpoint in ~62% of width-filtered cases.</p>
+<p><strong>潜在不足与延伸方向：</strong>单频段 PA 覆盖有限与 α–β 参数简并使磁倾角 α 的跨望远镜测算稳健性不足，且正交偏振模式相干叠加会破坏纯 RVM 拟合优度；利用宽带接收机（如 MeerKAT UHF/S 波段与 FAST 超宽带）开展多频段联合 RVM 拟合及单脉冲正交模式分离，有望打破简并并稳健约束 α。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> Limited PA phase coverage and the intrinsic α–β degeneracy degrade the cross-telescope robustness of α, while coherent orthogonal polarization modes distort standard RVM swings; performing multi-frequency RVM fits and single-pulse mode separation with wideband FAST and MeerKAT data can better constrain α.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="ns_psr" title="Neutron Stars, Pulsars &amp; Magnetars (NS / PSR)">NS/PSR</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.30637/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p9" data-topics="cr_nu,inst_ml">
+<h3>[9] <a href="https://arxiv.org/abs/2612.30505v1" target="_blank" rel="noopener noreferrer">2612.30505v1</a></h3>
+<p><strong>英文标题：</strong>A Multi-Detector Gammapy Framework for Neutrino Source Searches</p>
+<p><strong>中文标题：</strong>面向中微子源搜寻的多探测器 Gammapy 框架</p>
+<p><strong>作者：</strong>A. Condorelli, B.Baret, S. El Hedri, B. Khelifi, R. Terrier</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Modeling]</span> 在 Gammapy 软件框架中实现公开的 KM3NeT/ARCA 仪器响应函数（IRF），为未来的伽马射线与中微子联合似然分析搭建统一平台。通过不同赤纬下的点源搜寻测试，对比完整似然比伪实验方法与计算高效的 Cash–Asimov 近似在估算发现流量时的精度。</p>
+<p><strong>Method:</strong> Implements public KM3NeT/ARCA instrument response functions within Gammapy to establish a unified multi-detector infrastructure for joint gamma-ray and neutrino searches. Evaluates point-source discovery fluxes across declinations by comparing computationally efficient Cash-Asimov approximations against full likelihood-ratio pseudo-experiments.</p>
+<p><strong>研究结果：</strong>在所采用的不同探测阈值约定下，Cash–Asimov 近似给出的点源发现流量估算比全似然比伪实验系统性偏低最多约 15%。研究阐明了该近似在全天区初步源筛选中的适用精度及其在精确阈值标定上的局限性。</p>
+<p><strong>Results:</strong> Under the adopted differing threshold conventions, the Cash-Asimov approximation predicts point-like discovery fluxes up to ~15% lower than full likelihood-ratio pseudo-experiments across declinations. The comparison establishes both the speed and the quantitative accuracy limits of Cash-Asimov estimates for preliminary neutrino source screening.</p>
+<p><strong>潜在不足与延伸方向：</strong>当前检验仅覆盖点状源假设且两种阈值约定之间存在高达 15% 的发现流量系统差异，尚未引入真实中微子与甚高能伽马射线观测数据进行联合拟合；后续可在统一检验统计量阈值校准下，将该框架拓展至展源模板以及 KM3NeT/ARCA 与 H.E.S.S./Fermi-LAT 的实际联合分析。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The benchmark is restricted to point-like sources, exhibits up to a ~15% discrepancy under differing threshold conventions, and does not yet apply the pipeline to real joint datasets; calibrating matched threshold definitions and extending the framework to extended sources with real KM3NeT/ARCA and gamma-ray data is a direct next step.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="cr_nu" title="Cosmic Rays &amp; High-Energy Neutrinos (CR / ν)">CR/ν</button><button type="button" class="card-topic-pill" data-topic="inst_ml" title="Instrumentation, Missions &amp; Methods (Inst / ML)">Inst/ML</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.30505/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p10" data-topics="xrb_wd">
+<h3>[10] <a href="https://arxiv.org/abs/2612.30236v1" target="_blank" rel="noopener noreferrer">2612.30236v1</a> <span class="status-tag status-accepted">Accepted (ApJ)</span></h3>
+<p><strong>英文标题：</strong>Long-term Soft X-ray Timing Analysis of Bright Sources in the Large Magellanic Cloud</p>
+<p><strong>中文标题：</strong>大麦哲伦云亮源的长期软 X 射线时变分析</p>
+<p><strong>作者：</strong>Haonan Yang, Wenda Zhang, Chichuan Jin, Chandreyee Maitra, Frank Haberl et al.</p>
+<p><strong>研究问题：</strong>大麦哲伦云内四颗亮 X 射线双星（LMC X-1、LMC X-2、LMC X-3 与 LMC X-4）在 0.5–4.0 keV 软 X 射线波段具有何种长期演化时变特征，以及它们与硬 X 射线和光学光变之间存在怎样的相位耦合或解耦关系？</p>
+<p><strong>Research Question:</strong> What long-term 0.5–4.0 keV soft X-ray timing behaviors do the bright Large Magellanic Cloud X-ray binaries LMC X-1, X-2, X-3, and X-4 exhibit, and how do they couple to or decouple from hard X-ray and optical variability?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Observation]</span> 收集 LEIA 与爱因斯坦探针宽视场 X 射线望远镜（EP/WXT）截至 2025 年 12 月 31 日的 0.5–4.0 keV 长期监测数据，结合 MAXI、Swift/BAT、归档 RXTE/ASM 及光学监测，对 LMC X-1、X-2、X-3 与 X-4 开展多波段长期时变与交叉相关分析。</p>
+<p><strong>Method:</strong> Combines 0.5–4.0 keV monitoring from LEIA and the Einstein Probe Wide-field X-ray Telescope (EP/WXT) through 2025 December 31 with MAXI, Swift/BAT, archival RXTE/ASM, and optical light curves. Performs timing, spectral-hardness, and cross-correlation analyses on LMC X-1, LMC X-2, LMC X-3, and LMC X-4.</p>
+<p><strong>研究结果：</strong>LMC X-1 由吸积盘主导但软 X 射线流量–温度相关性较弱，其时变从跨越约 72–120 天（最强功率约 89 天）的暂现宽调制演化出可探测的 3.91 天轨道周期；LMC X-3 呈盘温–流量正相关、35 天与 100–110 天宽周期结构及光学–X 射线解耦期，且在 MJD 60500 之后光学变化超前 X 射线 12.96<span class="errbar"><sup>+1.90</sup><sub>-1.31</sub></span> 天。LMC X-4 呈现 30 天超轨道调制，LEIA+WXT 峰值分别滞后 MAXI 与 Swift/BAT 峰值 0.81<span class="errbar"><sup>+0.23</sup><sub>-0.29</sub></span> 天与 0.78<span class="errbar"><sup>+0.28</sup><sub>-0.24</sub></span> 天，而 LMC X-2 在天至周时标快速光变且无全局显著周期结构。</p>
+<p><strong>Results:</strong> LMC X-1 exhibits weak disk temperature-flux correlation and evolves from a broad ~72–120 d candidate modulation (peaking near ~89 d) to a detectable 3.91-day orbital signal, while LMC X-3 shows correlated disk temperature and flux, broad power near 35 and 100–110 d, and optical leading X-rays by 12.96<span class="errbar"><sup>+1.90</sup><sub>-1.31</sub></span> days after MJD 60500. LMC X-4 displays a 30-day superorbital period whose LEIA+WXT peak lags MAXI by 0.81<span class="errbar"><sup>+0.23</sup><sub>-0.29</sub></span> days and Swift/BAT by 0.78<span class="errbar"><sup>+0.28</sup><sub>-0.24</sub></span> days, whereas LMC X-2 varies rapidly over days to weeks without globally significant periodicities.</p>
+<p><strong>潜在不足与延伸方向：</strong>当前仅依靠宽视场巡天监测尚不足以完全确定这些能量依赖长期调制（如 LMC X-1 的宽调制消失与 LMC X-3 的光学–X 射线解耦）的物理成因；结合持续的 EP/WXT 监测及对光学超前与超轨道相移期间的 EP/FXT 或 NICER 定向高能谱观测，有望区分进动翘曲盘吸收与黏滞吸积波传播机制。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> Wide-field monitoring alone leaves the physical origin of the evolving energy-dependent modulations and optical–X-ray decoupling unresolved; pairing ongoing EP/WXT coverage with targeted EP/FXT or NICER spectroscopy across superorbital phase lags can test warped-disk precession against viscous accretion fluctuations.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="xrb_wd" title="X-ray Binaries, ULXs &amp; Accreting WDs (XRB / WD)">XRB/WD</button><a class="obj-tag" href="index.html#search/LMC%20X-1" target="_top" data-obj="LMC X-1" title="Search LMC X-1 across corpus">LMC X-1</a><a class="obj-tag" href="index.html#search/LMC%20X-3" target="_top" data-obj="LMC X-3" title="Search LMC X-3 across corpus">LMC X-3</a><a class="obj-tag" href="index.html#search/LMC%20X-4" target="_top" data-obj="LMC X-4" title="Search LMC X-4 across corpus">LMC X-4</a><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.30236/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p11" data-topics="ns_psr,xrb_wd">
+<h3>[11] <a href="https://arxiv.org/abs/2612.30220v1" target="_blank" rel="noopener noreferrer">2612.30220v1</a> <span class="status-tag status-accepted">Accepted (PASJ)</span></h3>
+<p><strong>英文标题：</strong>Prominent Flares from the Slowest Rotating X-ray Pulsar AX J1910.7+0917 Detected by XRISM/Xtend</p>
+<p><strong>中文标题：</strong>XRISM/Xtend 探测到最慢自转 X 射线脉冲星 AX J1910.7+0917 的显著耀发</p>
+<p><strong>作者：</strong>Marina Yoshimoto, Tomokage Yoneyama, Toshihiro Takagi, Megumi Shidatsu, Hironori Matsumoto et al.</p>
+<p><strong>研究问题：</strong>迄今自转最慢的高质量 X 射线双星脉冲星 AX J1910.7+0917 在爆发耀发期间具有怎样的能谱特征、自转周期演化及吸积物理机制？</p>
+<p><strong>Research Question:</strong> What spectral properties, spin-period evolution, and accretion physics characterize the X-ray outburst and prominent flares of the slowest known rotating X-ray pulsar, AX J1910.7+0917?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Observation]</span> 利用 XRISM 卫星搭载的 Xtend 仪器在 2024 年 4 月至 5 月间开展连续两周观测，获取大质量 X 射线双星脉冲星 AX J1910.7+0917 爆发期的连续软/中能 X 射线光变与能谱。通过剔除强耀发时段探测相干脉冲周期，并采用吸收幂律加铁 K 发射线模型拟合其能谱。</p>
+<p><strong>Method:</strong> Analyzes a continuous two-week XRISM/Xtend observation from April to May 2024 of an X-ray outburst in the high-mass X-ray binary AX J1910.7+0917. Uses low-flare intervals to measure the coherent pulsation period and fits the X-ray spectrum with an absorbed power-law model plus an Fe K emission line.</p>
+<p><strong>研究结果：</strong>爆发持续超过 9.5 天，包含多次每次持续约 0.7 天的显著耀发，耀发峰值光度达 1 × 10<sup>36</sup> erg s⁻¹，较爆发前高出两个数量级以上。在低耀发数据中测得相干自转周期为 (3.66 ± 0.01) × 10<sup>4</sup> s，表明其相较此前报道的 (3.62 ± 0.01) × 10<sup>4</sup> s 发生了自转减慢；能谱由吸收幂律加 Fe K 线良好描述，符合典型星风吸积超巨星 X 射线双星特征，其极慢自转可由准球对称沉降吸积图像解释。</p>
+<p><strong>Results:</strong> The outburst lasted ≳9.5 days with prominent ~0.7-day flares peaking at 1 × 10<sup>36</sup> erg s⁻¹, more than two orders of magnitude above the pre-outburst luminosity. Coherent pulsations measured during low-flare intervals yield a period of (3.66 ± 0.01) × 10<sup>4</sup> s—indicating spin-down from the previous (3.62 ± 0.01) × 10<sup>4</sup> s value—while the absorbed power-law plus Fe K line spectrum supports a wind-fed supergiant X-ray binary undergoing quasi-spherical settling accretion.</p>
+<p><strong>潜在不足与延伸方向：</strong>此次观测中缺乏同时的硬 X 射线覆段能谱（如 XRISM 未能单独覆盖回旋吸收线及更硬能段截断）以直接测量表面磁场强度，且单次历元仅能给出跨度较长的平均自转减慢；结合 NuSTAR 硬 X 射线观测测量可能存在的回旋共振散射特征，以及多历元脉冲测时监测爆发与宁静期的扭矩反转，可直接检验准球对称沉降吸积理论。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> Xtend alone lacks high-energy coverage to constrain a high-energy spectral cutoff or cyclotron resonance features needed for a direct magnetic-field measurement, and a single epoch only tracks net long-term spin-down; coordinated NuSTAR hard X-ray spectroscopy and multi-epoch pulse timing across quiescence and outbursts can directly test settling accretion torques.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="ns_psr" title="Neutron Stars, Pulsars &amp; Magnetars (NS / PSR)">NS/PSR</button><button type="button" class="card-topic-pill" data-topic="xrb_wd" title="X-ray Binaries, ULXs &amp; Accreting WDs (XRB / WD)">XRB/WD</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.30220/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p12" data-topics="tde_qpe">
+<h3>[12] <a href="https://arxiv.org/abs/2612.29943v1" target="_blank" rel="noopener noreferrer">2612.29943v1</a></h3>
+<p><strong>英文标题：</strong>Tidal Disruption Events as Probes of Black Hole Accretion Physics and Demographics</p>
+<p><strong>中文标题：</strong>作为黑洞吸积物理与族群统计探针的潮汐瓦解事件</p>
+<p><strong>作者：</strong>Yuhan Yao, Andrew Mummery, Xiaoshan Huang, Muryel Guolo, Sjoert van Velzen et al.</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Theory]</span> 系统综述了潮汐瓦解事件（TDE）的理论框架与基于大视场时域巡天样本的多波段电磁观测进展。文中汇总了含时吸积盘模型对 X 射线能谱演化及紫外平台辐射标度关系的解释，并将观测 TDE 发生率与损失锥理论计算结合以反演黑洞质量函数。</p>
+<p><strong>Method:</strong> Reviews TDE theory and multiwavelength observations from large wide-field time-domain survey samples. Synthesizes time-dependent accretion-disk models explaining X-ray spectral evolution and UV plateau scaling, alongside loss-cone rate calculations that constrain black hole demographics.</p>
+<p><strong>研究结果：</strong>尽管早期吸积盘组装机制（流自交与喷嘴激波）仍有争议，晚期多波段观测已确凿证实吸积盘形成，且含时盘模型能成功解释紫外平台辐射随黑洞质量的标度规律。将观测发生率与理论损失锥计算结合给出了 10<sup>5</sup>–10<sup>6</sup> M<sub>⊙</sub> 黑洞在星系核区大量存在的证据，偏心非核区 TDE 样本也为中等质量黑洞的形成与演化提供了重要约束。</p>
+<p><strong>Results:</strong> While early disk-assembly processes remain debated, late-time observations firmly establish disk formation, with time-dependent disk models reproducing X-ray spectral evolution and the black-hole-mass scaling of UV plateaus. Combining observed TDE rates with loss-cone calculations indicates an abundant nuclear population of 10<sup>5</sup>–10<sup>6</sup> M<sub>⊙</sub> black holes, and off-nuclear TDEs offer key constraints on intermediate-mass black hole demographics.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="tde_qpe" title="TDEs &amp; Nuclear Transients (TDE / QPE)">TDE/QPE</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.29943/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p13" data-topics="gw">
+<h3>[13] <a href="https://arxiv.org/abs/2612.29942v1" target="_blank" rel="noopener noreferrer">2612.29942v1</a></h3>
+<p><strong>英文标题：</strong>How LISA can guide telescopes before massive black holes merge</p>
+<p><strong>中文标题：</strong>LISA 如何在大质量黑洞并合前引导光学与 X 射线望远镜追踪观测</p>
+<p><strong>作者：</strong>Argyro Sasli, Michael W. Coughlin, Nikolaos Karnesis, Michael L. Katz, K. E. Saavik Ford et al.</p>
+<p><strong>研究问题：</strong>在包含银河系前景噪声的条件下，将高阶引力波谐波纳入 LISA 机器学习并合前定位管线，能在多大程度上消除天空定位偏差并提升 Argus、Rubin 与 NewAthena 捕获大质量黑洞并合前电磁对应体的效率？</p>
+<p><strong>Research Question:</strong> How much does including higher gravitational-wave harmonics in a machine-learning LISA pre-merger localization pipeline reduce localization biases and improve pre-merger electromagnetic counterpart detection with Argus, Rubin, and NewAthena?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Modeling]</span> 将基于机器学习的 heron 引力波参数推断管线扩展至包含 6 阶引力波谐波，并在银河系前景噪声存在下分析 4 组模拟大质量黑洞双星系统。同时利用 10<sup>6</sup> 条模拟类星体光变曲线，考虑有限曝光时间与弱引力透镜效应，评估在 LISA 4 年运行期间内同时通过并合前啁啾调制与并合后衰减检验的候选体数量。</p>
+<p><strong>Method:</strong> Extends the machine-learning-based heron pipeline to six gravitational-wave harmonics and analyzes four simulated massive black-hole binaries embedded in Galactic foregrounds. Simulates 10<sup>6</sup> quasar light curves—accounting for finite exposure times and weak lensing—to quantify candidate yields passing both pre-merger chirp and post-merger fading tests over a four-year LISA mission.</p>
+<p><strong>研究结果：</strong>对于 z = 0.5 的 3 × 10<sup>6</sup> M<sub>⊙</sub> 双黑洞，在并合前 6 小时加入高阶谐波可消除超过 20° 的定位系统偏差，将 90% 天区定位面积从 316 deg² 压缩至 32 deg²，使 Rubin 所需的覆盖指向次数从 29 次大幅降至 4 次（其中包含宿主星系），且单 GPU 仅需数分钟即可完成分析。在 4 年 LISA 任务期中，高阶谐波可将通过并合前啁啾与并合后衰减检验的电磁对应体预期数量提高 1.5–2.5 倍。</p>
+<p><strong>Results:</strong> Six hours before the merger of a 3 × 10<sup>6</sup> M<sub>⊙</sub> binary at z = 0.5, including higher harmonics corrects a localization bias exceeding 20°, shrinks the 90% sky area from 316 to 32 deg², and cuts required Rubin pointings from 29 to 4 (containing the host), running in minutes on one GPU. Across 10<sup>6</sup> simulated quasar light curves over a four-year LISA mission, higher harmonics boost the expected yield of candidates passing both pre-merger chirp and post-merger fading tests by a factor of 1.5–2.5.</p>
+<p><strong>潜在不足与延伸方向：</strong>本研究仅针对 4 组模拟双星系统验证定位改善，且电磁可探测性评估依赖模拟类星体光变曲线，尚未纳入非典型活动星系核消光、尘埃遮蔽或宿主要塞光污染等观测干扰；扩大不同质量比、偏心率及自旋进动双黑洞网格并耦合真实宿主星系星表进行端到端巡天调度模拟，将进一步验证多信使协同策略。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The localization test covers only four simulated binaries and models electromagnetic detectability with synthetic quasar light curves without host extinction or galaxy-confusion backgrounds; testing a broader grid of mass ratios, spins, and eccentricities against realistic host-galaxy catalogs will further validate pre-merger follow-up scheduling.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="gw" title="Gravitational Waves &amp; Mergers (GW)">GW</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.29942/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p14" data-topics="cr_nu">
+<h3>[14] <a href="https://arxiv.org/abs/2612.29903v1" target="_blank" rel="noopener noreferrer">2612.29903v1</a> <span class="status-tag status-accepted">Accepted (PRD)</span></h3>
+<p><strong>英文标题：</strong>Measurement of the all-particle energy spectrum of cosmic rays with the ALPAQUITA air shower observatory</p>
+<p><strong>中文标题：</strong>利用 ALPAQUITA 空气簇射天文台测量宇宙射线全粒子能谱</p>
+<p><strong>作者：</strong>ALPACA Collaboration, M. Anzorena, H. Asuke, E. de la Fuente, K. Fujita et al.</p>
+<p><strong>研究问题：</strong>在直接探测与高能膝区之间的 10–300 TeV 过渡能区，宇宙射线全粒子能谱是否存在精细的拐折结构？</p>
+<p><strong>Research Question:</strong> What spectral breaks or structures characterize the all-particle cosmic-ray energy spectrum across the 10–300 TeV transition region observed by the ALPAQUITA air shower observatory?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Observation]</span> 利用玻利维亚安第斯山高海拔 ALPAQUITA 表面阵列（完整 ALPACA 阵列的四分之一规模构型，自 2023 年运行）采集的 240 天空气簇射数据。基于多种初级宇宙射线成分质量谱模型开展模拟与反卷积解谱，并系统检验系统误差对 10–300 TeV 全粒子能谱重建的影响。</p>
+<p><strong>Method:</strong> Analyzes 240 days of air-shower data from the ALPAQUITA surface array (a quarter-scale configuration of ALPACA operating since 2023) to reconstruct the all-particle cosmic-ray spectrum from 10 to 300 TeV. Evaluates sensitivity to primary composition assumptions and other systematic uncertainties through simulation-based unfolding across multiple primary-flux models.</p>
+<p><strong>研究结果：</strong>测得的 10–300 TeV 全粒子能谱在约 30 TeV 处表现出明确的谱变软结构，且在检验的所有初级通量模型下均稳健可见。此外，数据更倾向于在约 90 TeV 处存在第二个拐折的双拐折模型（优于单拐折），当采用包含最新轻/重核分成分能谱测量的模型时双拐折显著，尽管 90 TeV 特征的显著性对反卷积所假设的各质量成分能谱具有一定依赖性。</p>
+<p><strong>Results:</strong> The 10–300 TeV all-particle spectrum exhibits a clear spectral softening around 30 TeV that persists across all tested primary flux models. A double-break structure with an additional feature near 90 TeV is favored over a single-break scenario when using primary models calibrated to recent individual-species measurements, though the significance of the 90 TeV feature depends on the assumed composition model.</p>
+<p><strong>潜在不足与延伸方向：</strong>目前仅为四分之一规模的 ALPAQUITA 240 天数据，90 TeV 附近第二拐折的显著性仍受反卷积中初级质量成分模型先验的影响且尚无法独立分解成分；随着完整 ALPACA 阵列及地下缪子探测器投运并积累更高统计量，通过电子/缪子比直接区分轻重核成分将可定量确定这两处拐折的起源。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> Using 240 days of quarter-scale ALPAQUITA data leaves the 90 TeV feature sensitive to the assumed primary composition model without direct mass-group separation; full ALPACA operation incorporating underground muon detectors will resolve light versus heavy primary contributions and test the origin of both breaks.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="cr_nu" title="Cosmic Rays &amp; High-Energy Neutrinos (CR / ν)">CR/ν</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.29903/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p15" data-topics="ns_psr,plasma">
+<h3>[15] <a href="https://arxiv.org/abs/2612.29602v1" target="_blank" rel="noopener noreferrer">2612.29602v1</a> <span class="status-tag status-submitted">Submitted (PRD)</span></h3>
+<p><strong>英文标题：</strong>Effect of non-zero plasma density on the thresholds of Cherenkov radiation in the QED vacuum</p>
+<p><strong>中文标题：</strong>非零等离子体密度对 QED 真空切伦科夫辐射阈值的影响</p>
+<p><strong>作者：</strong>Tales A. O. Gomes, Sergei V. Bulanov, Jaziel G. Coelho, Martin Jirka, Alexander J. Macleod et al.</p>
+<p><strong>研究问题：</strong>在强电磁场与相对论电子–正电子对流等离子体共存的脉冲星磁层中，等离子体介电色散效应如何与 QED 真空双折射竞争并改变切伦科夫辐射的阈值与能段结构？</p>
+<p><strong>Research Question:</strong> How does the dielectric response of a streaming electron-positron plasma compete with QED vacuum birefringence to alter Cherenkov radiation thresholds and emission bands in pulsar magnetospheres?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Theory]</span> 将强场下引起双折射（折射率大于 1）的 Euler–Heisenberg QED 真空极化响应与冷电子–正电子束流等离子体的介电张量相结合进行解析推导。系统对比纯对等离子体、纯 QED 真空与耦合介质中两种偏振模式的折射率、切伦科夫阈值、辐射能段与单粒子辐射功率。</p>
+<p><strong>Method:</strong> Combines the birefringent Euler-Heisenberg QED vacuum response with the dielectric response of a cold, relativistically streaming electron-positron pair plasma analytically. Compares refractive indices, Cherenkov thresholds, allowed radiation bands, and per-particle radiated power across pure plasma, pure QED vacuum, and combined media.</p>
+<p><strong>研究结果：</strong>在纯对等离子体中切伦科夫辐射较弱且局限在相对论回旋频率以下，而在纯 QED 真空中超过阈值的粒子两种模式均可辐射至正负电子对产生截断。在耦合介质中，等离子体决定了新的发射阈值，并在等离子体主导能段与 QED 真空主导能段之间打开一个辐射禁带，该禁带在超过临界磁场 B<sub>crit</sub> 后闭合；单粒子辐射功率主要由电子对产生截断决定，几乎不依赖于磁场强度与等离子体密度。</p>
+<p><strong>Results:</strong> While pure pair-plasma Cherenkov emission is weak and restricted below the relativistic gyrofrequency and pure QED vacuum allows both modes to radiate up to the pair-production cutoff, the combined medium introduces plasma-controlled thresholds and opens a spectral gap between plasma- and QED-dominated bands that closes above a critical magnetic field B<sub>crit</sub>. Meanwhile, the radiated power per particle is governed primarily by the pair-production cutoff and remains nearly insensitive to field strength and plasma density.</p>
+<p><strong>潜在不足与延伸方向：</strong>推导基于冷单能电子–正电子束流假设与一阶 Euler–Heisenberg 弱场展开近似，未包含有限温度分布、空间非均匀磁场或光子弯曲传播引起的衰减；将该色散关系推广至热相对论分布及强磁场（接近或高于 Schwinger 临界场）非微扰区域，可更贴近磁星与强磁场激光等离子体实验条件。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The analytical treatment assumes a cold pair beam and the weak-field Euler-Heisenberg regime, omitting thermal momentum spread and spatial field gradients; extending the dielectric model to warm pair distributions and non-perturbative supercritical fields will refine predictions for magnetar magnetospheres and laser-plasma experiments.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="ns_psr" title="Neutron Stars, Pulsars &amp; Magnetars (NS / PSR)">NS/PSR</button><button type="button" class="card-topic-pill" data-topic="plasma" title="High-Energy Plasma, Shocks &amp; Radiation (Plasma)">Plasma</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.29602/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p16" data-topics="snr_icm,plasma">
+<h3>[16] <a href="https://arxiv.org/abs/2612.29556v1" target="_blank" rel="noopener noreferrer">2612.29556v1</a></h3>
+<p><strong>英文标题：</strong>Two Clocks at the Shock: What is the Bottleneck for Cosmic-Ray Acceleration at Supernova Remnants?</p>
+<p><strong>中文标题：</strong>激波处的两个时钟：超新星遗迹宇宙射线加速的瓶颈是什么？</p>
+<p><strong>作者：</strong>Emily Simon, Damiano Caprioli, Colby Haggerty, Brian Reville, Luca Orusa et al.</p>
+<p><strong>研究问题：</strong>超新星遗迹（SNR）非相对论激波中宇宙射线最高能量 E<sub>max</sub> 的增长究竟受限于宇宙射线驱动的磁场放大时标 t<sub>grow</sub>，还是受限于扩散激波加速时标 t<sub>acc</sub>？</p>
+<p><strong>Research Question:</strong> Is the growth of the maximum cosmic-ray energy E<sub>max</sub> at non-relativistic supernova remnant (SNR) shocks bottlenecked by the magnetic-field amplification timescale t<sub>grow</sub> or by the diffusive shock acceleration timescale t<sub>acc</sub>?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Simulation]</span> 采用流体电子–动力学离子的混合等离子体数值模拟方法，研究马赫数约 5–30 的强非相对论无碰撞激波。通过追踪放大湍流模式演化和大量示踪粒子的游走轨迹，在同一次自洽模拟中首次同时直接测量 Bell 不稳定性达到饱和的增长时间 t<sub>grow</sub> 与粒子加速时间 t<sub>acc</sub>(E<sub>max</sub>)。</p>
+<p><strong>Method:</strong> Performs hybrid (fluid-electron, kinetic-ion) simulations of non-relativistic collisionless shocks across Mach numbers ~5–30. Measures both the Bell-instability saturation timescale t<sub>grow</sub> from wave-mode evolution and the particle acceleration timescale t<sub>acc</sub>(E<sub>max</sub>) from tracked-particle excursions simultaneously and self-consistently.</p>
+<p><strong>研究结果：</strong>在马赫数 ≲ 30 的强激波中，放大后的湍流准确重现了理论预言的最快增长模、增长率、右旋极化及饱和水平，而由粒子行程推断的加速时间接近初始背景磁场下的 Bohm 扩散时标。模拟首次证实全过程中 t<sub>grow</sub> ≳ t<sub>acc</sub>，两者仅在达到最高能量处趋于可比，表明 E<sub>max</sub>(t) 受限于磁场增长，直接验证了 Bell et al. (2013) 的核心假设并支持 Bell 主导的 SNR 激波至多加速至数百 TeV 的结论。</p>
+<p><strong>Results:</strong> For strong shocks with Mach numbers ≲ 30, the amplified turbulence reproduces the predicted fastest-growing mode, growth rate, right-handed polarization, and saturation amplitude, while particle excursions yield acceleration times near Bohm scaling in the initial field. The simulations establish t<sub>grow</sub> ≳ t<sub>acc</sub> at all times until matching at E<sub>max</sub>, confirming that E<sub>max</sub>(t) is magnetic-field-growth limited and reinforcing that Bell-mediated SNR shocks reach at most a few hundred TeV.</p>
+<p><strong>潜在不足与延伸方向：</strong>模拟覆盖的激波马赫数限定在 ~5–30 区间，尚不能排除极早期年轻 SNR 极高马赫数激波中出现其他额外不稳定性的可能；将大规模三维混合模拟拓展至更高马赫数（M &gt; 50）及斜磁场几何条件，可直接检验极早期 SNR 是否具备突破数百 TeV 并达到 PeV 膝区的物理机制。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The hybrid simulations span intermediate Mach numbers (~5–30), leaving open whether additional instabilities operate at much higher Mach numbers in very young SNRs; extending 3D hybrid runs to M &gt; 50 and oblique magnetic geometries will test if very early shocks can overcome the ~few-hundred-TeV ceiling.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="snr_icm" title="SNRs, Diffuse ISM &amp; Galaxy Clusters (SNR / ICM)">SNR/ICM</button><button type="button" class="card-topic-pill" data-topic="plasma" title="High-Energy Plasma, Shocks &amp; Radiation (Plasma)">Plasma</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.29556/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p17" data-topics="tde_qpe,gw">
+<h3>[17] <a href="https://arxiv.org/abs/2612.29508v1" target="_blank" rel="noopener noreferrer">2612.29508v1</a></h3>
+<p><strong>英文标题：</strong>Ferrying stars to the black hole: disruptions, plunges and inspirals with Caronte</p>
+<p><strong>中文标题：</strong>将恒星渡往黑洞：用 Caronte 模拟潮汐瓦解、直接坠入与极端质量比旋进</p>
+<p><strong>作者：</strong>Luca Broggi, Davide Mancieri, Lukas Arda, Matteo Bonetti, Alberto Sesana et al.</p>
+<p><strong>研究问题：</strong>在包含恒星与恒星级黑洞等多族群的球对称星系核区中，双体弛豫、损失锥吞噬与引力波辐射耗散共同演化百亿年后，潮汐瓦解（TDE）、直接坠入与极端质量比旋进（EMRI）的发生率及黑洞质量吸积增长各为多少？</p>
+<p><strong>Research Question:</strong> What rates of tidal disruptions, direct plunges, and extreme mass-ratio inspirals (EMRIs) emerge when two-body relaxation, loss cones, and gravitational-wave emission are evolved self-consistently over 10 Gyr in a multi-species galactic nucleus?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Modeling]</span> 开发并呈现名为 Caronte 的球对称星系核区 Fokker–Planck 演化模型，在同一直轨道平均方程中同时追踪多种天体成分的双体弛豫、作为吸收汇项的损失锥（可区分 TDE 与整颗吞噬）以及作为漂移项的引力波辐射，并将近核轨道与 Schwarzschild 测地线相匹配。将该模型应用于银河系核星团的 6 族群模型并演化 10 Gyr。</p>
+<p><strong>Method:</strong> Introduces Caronte, a multi-species orbit-averaged Fokker-Planck code for spherical galactic nuclei that couples two-body relaxation, loss-cone sinks (separating tidal disruptions from whole captures), and gravitational-wave inspiral drift matched to Schwarzschild geodesics near the massive black hole. Applies the code to evolve a six-population Milky Way nuclear cluster model over 10 Gyr.</p>
+<p><strong>研究结果：</strong>经过 10 Gyr 演化后，恒星级黑洞发生质量分层并将较轻天体向外排斥，使其密度分布趋近观测值，中心大质量黑洞在此期间吞噬了约自身质量 30% 的物质。模拟测得相对论轨道上的恒星潮汐瓦解率为 5 × 10<sup>-5</sup> yr⁻¹，整颗吞噬率是其 4 倍（两者均主要源自满损失锥）；EMRI 形成率为 2 × 10<sup>-7</sup> yr⁻¹（90% 由黑洞构成且全源自空损失锥），其中黑洞 EMRI 坠入平均偏心率为 0.3，与蒙特卡罗模拟一致。</p>
+<p><strong>Results:</strong> Over 10 Gyr, stellar black holes segregate and displace lighter populations toward observed profiles while the central massive black hole grows by swallowing ~30% of its mass. Relativistic tidal disruptions occur at 5 × 10<sup>-5</sup> yr⁻¹ (with direct captures four times more frequent, both mainly from the full loss cone), whereas EMRIs form at 2 × 10<sup>-7</sup> yr⁻¹ (90% from black holes, exclusively from the empty loss cone) with a mean plunge eccentricity of 0.3 matching Monte Carlo results.</p>
+<p><strong>潜在不足与延伸方向：</strong>Caronte 目前采用球对称轨道平均与 Schwarzschild 无自旋测地线匹配近似，忽略了核区星团轴对称/三轴旋转动力学及中心黑洞自旋效应对 EMRI 偏心率与捕获截面的影响；后续在方程中引入 Kerr 黑洞偏振损失锥判据与多星系质量–速度弥散网格扫描，可直接生成面向 LISA 的全宇宙 EMRI 率与参数先验分布。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> Caronte assumes spherical symmetry and Schwarzschild geodesics, omitting triaxial nuclear potentials and central black-hole spin effects on capture cross sections; incorporating Kerr loss-cone boundaries and scanning a grid of host-galaxy masses will yield population-wide EMRI and TDE forecasts for LISA.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="tde_qpe" title="TDEs &amp; Nuclear Transients (TDE / QPE)">TDE/QPE</button><button type="button" class="card-topic-pill" data-topic="gw" title="Gravitational Waves &amp; Mergers (GW)">GW</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.29508/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p18" data-topics="ns_psr,dm_alp">
+<h3>[18] <a href="https://arxiv.org/abs/2612.31329v1" target="_blank" rel="noopener noreferrer">2612.31329v1</a></h3>
+<p><strong>英文标题：</strong>Searching for Ultralight Dark Matter with Pulsar Timing Correlations as a Smoking Gun</p>
+<p><strong>中文标题：</strong>以脉冲星测时关联作为决定性判据搜寻超轻暗物质</p>
+<p><strong>作者：</strong>Yonghao Liu, Boris Goncharov, Tao Liu, Jing Ren, Zu-Cheng Chen et al.</p>
+<p><strong>研究问题：</strong>脉冲星测时阵列（PTA）数据中是否存在由宏观超轻类轴子暗物质（ALDM）波场的空间与时间相干性诱发的脉冲星自关联与互关联信号？</p>
+<p><strong>Research Question:</strong> Do pulsar auto- and cross-correlations induced by the coherent macroscopic wave field of ultralight axion-like dark matter (ALDM) appear in Parkes Pulsar Timing Array data?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Observation]</span> 利用帕克斯脉冲星测时阵列第三次数据释放（Parkes PTA DR3），开展首次专门针对超轻类轴子暗物质诱发的脉冲星自关联与互关联信号的搜寻。该方法捕捉宏观 ALDM 波场的空间与时间相干特性以有效区分真实信号与脉冲星噪声，并通过模拟注入分析验证流程可靠性。</p>
+<p><strong>Method:</strong> Conducts the first dedicated search for pulsar auto- and cross-correlations induced by ultralight axion-like dark matter (ALDM) using the third data release of the Parkes Pulsar Timing Array (PTA). The method exploits the spatial and temporal coherence of the ALDM wave field to separate physical signals from noise and is validated with mock analyses.</p>
+<p><strong>研究结果：</strong>在帕克斯 PTA 第三次数据释放中未探测到 ALDM 关联信号存在的证据。研究据此建立了 95% 置信度上限，在低质量端开始排除超轻类轴子暗物质构成局域暗物质全部成分的可能性。</p>
+<p><strong>Results:</strong> No evidence for ALDM-induced pulsar correlations is found in the Parkes PTA third data release. The resulting 95% credibility limits begin to exclude ultralight ALDM from accounting for the entirety of the local dark matter density in the low-mass regime.</p>
+<p><strong>潜在不足与延伸方向：</strong>目前搜寻仅使用了 Parkes PTA 单一阵列（DR3）的脉冲星集合，高红噪声或跨半球基准时间跨度限制了更宽质量段的灵敏度；将该时空相干关联搜寻框架应用于国际脉冲星测时阵列（IPTA DR3）及 MeerKAT/FAST 长基线联合数据集，可大幅扩大脉冲星对数并显著压低低质量 ALDM 局域密度上限。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> Using only the Parkes PTA DR3 pulsar set limits the sky coverage, baseline, and pulsar-pair count available for correlation sensitivity; applying this coherent correlation pipeline to the combined IPTA dataset with MeerKAT and FAST timing will substantially tighten limits across the ultralight mass range.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="ns_psr" title="Neutron Stars, Pulsars &amp; Magnetars (NS / PSR)">NS/PSR</button><button type="button" class="card-topic-pill" data-topic="dm_alp" title="Dark Matter, Axions &amp; New Physics (DM / ALP)">DM/ALP</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.31329/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p19" data-topics="gw">
+<h3>[19] <a href="https://arxiv.org/abs/2612.31193v1" target="_blank" rel="noopener noreferrer">2612.31193v1</a></h3>
+<p><strong>英文标题：</strong>Black hole spectroscopy: beyond quasinormal modes</p>
+<p><strong>中文标题：</strong>黑洞光谱学：超越准简正模</p>
+<p><strong>作者：</strong>Richard Dyer, Christopher J. Moore, Seppe J. Staelens</p>
+<p><strong>研究问题：</strong>双黑洞并合后可用残余黑洞参数描述的铃振阶段究竟何时开始，纳入准简正模（QNM）之外的瞬时直接波能否将黑洞光谱学分析前移并提升信噪比？</p>
+<p><strong>Research Question:</strong> When does the black-hole ringdown regime begin relative to the peak gravitational-wave strain, and can including a prompt direct wave alongside quasinormal modes (QNMs) push ringdown analyses to earlier times with higher signal-to-noise ratio?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Modeling]</span> 分析双黑洞并合峰值应变前后的铃振引力波波形结构，在传统的准简正模叠加模型之外显式引入早期瞬时直接波成分。对比仅包含 QNM 的标准分析与包含直接波的扩展模型在不同起始时刻下的残差与信噪比表现。</p>
+<p><strong>Method:</strong> Investigates the postmerger gravitational-wave ringdown waveform by incorporating a prompt, direct-wave component alongside standard quasinormal modes (QNMs). Compares the allowable start times and signal-to-noise ratios of ringdown analyses against conventional QNM-only models.</p>
+<p><strong>研究结果：</strong>研究证明，频率已可由残余黑洞性质刻画的黑洞铃振阶段实际上早在引力波应变峰值之前约 10M–15M 即已开始。早期铃振由瞬时直接波与准简正模共同组成；通过在拟合中包含直接波成分，黑洞光谱学分析可以从显著更早的起始时刻展开，并获得远高于传统纯 QNM 模型的信噪比。</p>
+<p><strong>Results:</strong> Shows that the black-hole ringdown regime—where the gravitational-wave frequency is governed by the remnant properties—begins ~10M–15M before the peak strain. Accounting for the prompt direct wave present alongside QNMs enables ringdown analyses to start earlier and achieve substantially higher signal-to-noise ratios than QNM-only fits.</p>
+<p><strong>潜在不足与延伸方向：</strong>摘要未给出具体质量比、自旋或偏心率范围内直接波振幅的参数化定标及其对非线性效应的敏感性；在 LIGO–Virgo–KAGRA 高信噪比并合事例（如 GW150914 或 O4/O5 新事件）及数值相对论波形目录中系统检验该直接波加 QNM 联合模型，可量化其对残余质量、自旋和无毛定理检验的实际增益。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The abstract does not specify how the prompt direct-wave parameterization behaves across spinning, precessing, or eccentric numerical-relativity waveforms or potential nonlinearities near peak strain; benchmarking the joint direct-wave plus QNM model on high-SNR LIGO-Virgo-KAGRA events and NR catalogs will quantify real-data gains for no-hair theorem tests.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="gw" title="Gravitational Waves &amp; Mergers (GW)">GW</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.31193/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p20" data-topics="plasma">
+<h3>[20] <a href="https://arxiv.org/abs/2612.31021v1" target="_blank" rel="noopener noreferrer">2612.31021v1</a> <span class="status-tag status-accepted">Accepted (ApJL)</span></h3>
+<p><strong>英文标题：</strong>Rotation Agreement of the Nested Jet and Wind with the Th 28 Disk Revealed by VLT/ERIS</p>
+<p><strong>中文标题：</strong>VLT/ERIS 揭示 Th 28 嵌套喷流、外流风与吸积盘的旋转方向一致性</p>
+<p><strong>作者：</strong>A. Armeni, A. Caratti o Garatti, F. Bacciotti, D. Coffey, J. M. Alcalá et al.</p>
+<p><strong>研究问题：</strong>年轻恒星 Th 28 的内区喷流是否真如早期光学观测所指与吸积盘反向旋转，还是受内喷流进动干扰所致，其角动量卸载更符合延伸磁流体动力学（MHD）盘风还是窄 X 风图像？</p>
+<p><strong>Research Question:</strong> Does the inner jet and molecular wind of the young star Th 28 actually counter-rotate with respect to its disk as earlier optical data suggested, and do its launching radii favor an extended MHD disk wind or an X-wind?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Observation]</span> 利用甚大望远镜（VLT）搭载的增强分辨率成像光谱仪 ERIS，开展自适应光学辅助的 H 与 K 波段积分视场光谱观测，达到约 0.05″（约 8 au）角分辨率与 R ≃ 10,000 光谱分辨本领。在距喷流基部 0.8″ 内空间及光谱分辨准直的 [Fe II] 1.644 μm 喷流与更宽的 H<sub>2</sub> 1-0 S(1) 2.122 μm 外流，并提取横向位置–速度（PV）切片以测定多普勒速度梯度。</p>
+<p><strong>Method:</strong> Obtains VLT/ERIS adaptive-optics integral-field spectroscopy of Th 28 in the H and K bands at ~0.05″ (~8 au) angular resolution and R ≃ 10,000. Spatially and spectrally resolves the collimated [Fe II] 1.644 μm jet and broader H<sub>2</sub> 1-0 S(1) 2.122 μm flow within 0.8″ of the base, measuring transverse position-velocity gradients.</p>
+<p><strong>研究结果：</strong>贴近外流基部处，原子态 [Fe II] 喷流与分子态 H<sub>2</sub> 外流呈现出同向的横向多普勒速度梯度，所反推的旋转方向与吸积盘一致，与此前报道的光学喷流相反梯度相左。在冷磁离心发射模型下，原子喷流发射半径跨越 r<sub>0</sub> ≃ 0.03–0.14 au（超出估算的共转半径 R<sub>co</sub> ≃ 0.040 au），而 H<sub>2</sub> 外流发射区更靠外，支持延展的 MHD 盘风而非窄 X 风，并描绘出径向分层的旋转嵌套外流图像。</p>
+<p><strong>Results:</strong> Close to the base (within 0.8″), both the [Fe II] 1.644 μm jet and the H<sub>2</sub> 1-0 S(1) 2.122 μm flow exhibit transverse Doppler gradients in the same direction, indicating rotation aligned with the disk and opposite to the earlier optical jet gradient. Cold magnetocentrifugal modeling yields jet launching radii of r<sub>0</sub> ≃ 0.03–0.14 au extending beyond the corotation radius (R<sub>co</sub> ≃ 0.040 au), with H<sub>2</sub> launched farther out, favoring an extended radially stratified MHD disk wind over a narrow X-wind.</p>
+<p><strong>潜在不足与延伸方向：</strong>喷流发射半径 r<sub>0</sub> 的定量反演依赖冷磁离心恒稳盘风假定及估算的共转半径 R<sub>co</sub> ≃ 0.040 au，且仅在单一近红外历元测得速度梯度；对其他曾报告“反旋”喷流的年轻星体开展同分辨率 ERIS/JWST NIRSpec IFU 观测并结合多历元天体测量监测内喷流进动，可检验进动伪旋效应的普遍性。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> Derived launching radii depend on the cold magnetocentrifugal assumption and estimated R<sub>co</sub> ≃ 0.040 au from a single epoch; applying similar ~0.05″ IFU spectroscopy with VLT/ERIS or JWST/NIRSpec to other putative counter-rotating jets and monitoring precession over multiple epochs will test how broadly inner-jet precession mimics reversed rotation.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="plasma" title="High-Energy Plasma, Shocks &amp; Radiation (Plasma)">Plasma</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.31021/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p21" data-topics="dm_alp">
+<h3>[21] <a href="https://arxiv.org/abs/2612.30265v1" target="_blank" rel="noopener noreferrer">2612.30265v1</a></h3>
+<p><strong>英文标题：</strong>Phenomenology of R² gravity with nonminimal Higgs coupling</p>
+<p><strong>中文标题：</strong>带有非极小希格斯耦合的 R² 引力唯象学</p>
+<p><strong>作者：</strong>Yuri Shtanov, Yurii Sheiko</p>
+<p><strong>研究问题：</strong>在具有希格斯场与标量曲率非极小耦合的 R² 修改引力模型中，标量子–希格斯混合如何改变标量粒子与物质的耦合特性，以及若标量子构成全部暗物质则现今多信使观测对其质量与混合角施加何种联合限制？</p>
+<p><strong>Research Question:</strong> How does scalaron-Higgs mixing in R² gravity with nonminimal Higgs-curvature coupling alter matter couplings, and what joint parameter constraints arise from laboratory and astrophysical observations if the scalaron comprises all dark matter?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Theory]</span> 对带有非极小希格斯–曲率耦合的 R² 引力理论进行解析唯象研究，推导标量子–希格斯混合下的有效物质耦合形式。随后综合 LHC 希格斯测量、第五力实验、恒星冷却界限，以及假定标量子为全部暗物质时来自河外弥散伽马射线背景、Lyman-α 森林推算的星系际介质温度、CMB 与银心 511 keV 发射线的衰变限制，划定允许的参数空间。</p>
+<p><strong>Method:</strong> Analytically derives the modified matter interactions arising from scalaron-Higgs mixing in R² gravity with nonminimal Higgs-curvature coupling. Combines bounds from LHC Higgs measurements, fifth-force searches, and stellar cooling—and, for scalaron dark matter, diffuse extragalactic gamma-ray, Lyman-α IGM temperature, CMB, and Galactic Centre 511 keV line constraints—to map allowed parameter space.</p>
+<p><strong>研究结果：</strong>即使在很小的混合角下，标量子–希格斯混合也能显著增强有效标量子耦合；与常规希格斯门户模型不同，该模型在混合角约 10<sup>-16</sup> 量级时表现出标量子在一阶近似下与物质的退耦特性。当标量子充当全部暗物质时，多种天体物理衰变信号（尤其是河外弥散伽马射线背景与银心 511 keV 线）与实验限制联合对标量子质量和标量子–希格斯混合角施加强烈的协同压缩。</p>
+<p><strong>Results:</strong> Scalaron-Higgs mixing substantially modifies matter interactions even at small mixing angles, while exhibiting a distinctive linear-order decoupling of the scalaron from matter at mixing angles around 10<sup>-16</sup> unlike standard Higgs-portal scalars. Under the scalaron dark-matter hypothesis, combining LHC, fifth-force, stellar cooling, diffuse extragalactic gamma-ray, IGM, CMB, and Galactic Centre 511 keV bounds imposes tight joint restrictions on the scalaron mass and mixing angle.</p>
+<p><strong>潜在不足与延伸方向：</strong>当前研究给出了近似参数界限，但明确将对撞机暗区标量粒子直接搜寻与极早期炽热宇宙学演化历史排除在工作范围之外；开展早期宇宙热产生与非热失配机制计算并结合未来 MeV 伽马空间望远镜（如 COSI）对 511 keV 及连续谱的更高灵敏度限制，可完备检验该标量子暗物质窗口。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The bounds are approximate and exclude collider dark-sector scalar searches as well as early-Universe thermal cosmological evolution; computing early-Universe production histories alongside future MeV gamma-ray sensitivity from missions like COSI will further tighten the allowed scalaron dark-matter parameter space.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="dm_alp" title="Dark Matter, Axions &amp; New Physics (DM / ALP)">DM/ALP</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.30265/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p22" data-topics="inst_ml">
+<h3>[22] <a href="https://arxiv.org/abs/2612.29799v1" target="_blank" rel="noopener noreferrer">2612.29799v1</a></h3>
+<p><strong>英文标题：</strong>Bias-Controlled Difference Imaging for Undersampled Space-Based Observations</p>
+<p><strong>中文标题：</strong>面向欠采样空间观测的偏差可控差分成像</p>
+<p><strong>作者：</strong>Lei Hu, Xiangchong Li, Masao Sako, W. M. Wood-Vasey, Lauren Aldoroty et al.</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Modeling]</span> 针对空间望远镜欠采样图像中卷积 PSF 匹配与重采样引入系统测光偏差的问题，提出一种无需重采样的原生探测器像素级无场景先验线性差分成像框架，并开源实现于软件包 UNDULA 中。该方法在共享平面上用有限傅里叶基拟合静态潜场景并投影至科学曝光，支持任意指向、滚转角、视场畸变、时空变化有效 PSF 与暂现源位置不确定性，提供仅参考图与包含科学曝光的联合构建两种无矩阵高效算法以输出白化差分图及协方差感知测光。</p>
+<p><strong>Method:</strong> Develops UNDULA, a scene-blind linear difference-imaging framework operating directly on native detector pixels without resampling to avoid undersampling aliasing biases. Models the latent static scene in a finite Fourier basis across exposures with arbitrary pointings, roll angles, distortion, and varying effective PSFs, offering reference-only and joint constructions with covariance-aware photometry.</p>
+<p><strong>研究结果：</strong>在模拟的严重欠采样 Roman 空间望远镜 WFI F106 超新星–宿主星系强挑战测试中，多参考图仅参考构建与单参考图联合构建均将流量测光偏差控制在 0.1% 以内且几乎无信噪比损失，而传统 PSF 匹配 drizzle 基线方法则产生数个百分点的系统偏差。研究进一步将该管线应用于真实的严重欠采样 JWST/NIRCam F090W 观测，验证了干净的原生像素减除与暂现源测光性能。</p>
+<p><strong>Results:</strong> On a challenging simulated, severely undersampled Roman WFI F106 supernova-host case, both multi-reference reference-only and single-reference joint UNDULA constructions achieve flux biases within 0.1% with negligible S/N loss, outperforming PSF-matched drizzle baselines that suffer several-percent biases. Application to real, severely undersampled JWST/NIRCam F090W observations further demonstrates clean native-pixel subtraction and transient photometry.</p>
+<p><strong>潜在不足与延伸方向：</strong>该方法假设背景场景可通过有限傅里叶基静态建模且主要在单个模拟 Roman 超新星–宿主案例与一组 JWST F090W 图像中得到验证，对高密度拥挤星场、急剧变化扩展背景或饱和核区的影响尚待系统量化；在完整 Roman 宇宙学超新星模拟图像套件及多波段 JWST 时域巡天中开展大规模注入–恢复测试，可评估其在真实广域管线中的通量偏差上限。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The formulation assumes a static scene in a finite Fourier basis and has been validated on one simulated Roman supernova-host configuration and JWST F090W data; benchmarking large-scale injection-recovery across crowded fields, bright saturated galaxy cores, and multi-filter Roman survey simulations will establish pipeline-wide photometric precision.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="inst_ml" title="Instrumentation, Missions &amp; Methods (Inst / ML)">Inst/ML</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.29799/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p23" data-topics="sne_kn">
+<h3>[23] <a href="https://arxiv.org/abs/2612.29780v1" target="_blank" rel="noopener noreferrer">2612.29780v1</a> <span class="status-tag status-published">Published (JHEAp)</span></h3>
+<p><strong>英文标题：</strong>Features of α and β decay heating rates and their role in the behavior of late-time kilonova curves</p>
+<p><strong>中文标题：</strong>α 与 β 衰变加热率特征及其在晚期千新星光变曲线行为中的作用</p>
+<p><strong>作者：</strong>D. F. Hernandez Porras, N. G. Kelkar, D. F. Rojas-Gamboa, R. V. Lobato, M. Nowakowski et al.</p>
+<p><strong>研究问题：</strong>将包含实验与理论 α 和 β⁻ 衰变的完整核反应网络引入经典千新星光度模型后，核衰变加热率会在多大程度上偏离常规幂律假设并在晚期千新星光变曲线中诱发鼓包结构？</p>
+<p><strong>Research Question:</strong> To what extent do nuclear heating rates calculated with full experimental and theoretical α and β⁻ decay networks deviate from standard power-law approximations and produce bumps in late-time kilonova light curves?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Simulation]</span> 重新审视早期千新星光度曲线模型，并在其中耦合包含 6,757 种核素与 78,910 条反应率的核反应网络（其中含 1,439 条 α 衰变与 4,861 条 β⁻ 衰变，分别有 938 条和 4,669 条具有物理贡献，涵盖 Z = 50–110、A = 102–281 与 Z = 0–110、A = 1–373）。利用 120 条不同初始热力学条件的抛射物轨迹系综检验加热率及光度曲线对经验公式与不同理论衰变率输入的敏感性。</p>
+<p><strong>Method:</strong> Revisits an early kilonova luminosity model by integrating a nuclear reaction network of 6,757 nuclei and 78,910 reaction rates, including 1,439 α decays and 4,861 β⁻ decays (938 and 4,669 relevant, respectively). Tests the sensitivity of the heating rate and light curves to empirical vs. theoretical decay inputs across an ensemble of 120 thermodynamic trajectories.</p>
+<p><strong>研究结果：</strong>网络中仅有 256 条 α 衰变与 1,041 条 β⁻ 衰变具备实验测得衰变率，表明加热率强烈依赖理论核物理输入。计算得到的加热率 ε̇(t) 随时间明显偏离通常假设的幂律行为 ε̇(t) ∝ t<sup>-x</sup>（x 通常在 1 至 1.4 之间），由少数晚期主控核素衰变引起的微弱偏离即可在特定时标导致晚期千新星光变曲线出现鼓包，且结果对衰变率理论模型颇为敏感。</p>
+<p><strong>Results:</strong> Only 256 α and 1,041 β⁻ decay rates in the network are experimentally measured, creating a strong dependence on theoretical nuclear models. The resulting heating rates ε̇(t) deviate from the standard power-law scaling ε̇(t) ∝ t<sup>-x</sup> (x ≈ 1–1.4), and small fluctuations driven by a few dominant late-time decaying nuclei produce distinct bumps in the late-time kilonova luminosity curves.</p>
+<p><strong>潜在不足与延伸方向：</strong>网络中绝大多数超重与丰中子核素缺乏实验衰变率，使晚期加热鼓包的时间与幅度高度依赖所采用的理论衰变率与热化效率模型；将此全核网络与随时间演化的带电粒子/γ 射线非局部热化效率及多维流体力学抛射物辐射转移耦合，并与 JWST 晚期千新星中红外观测对照，可直接锁定主导晚期供能的具体核素。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> Because most α and β⁻ rates rely on theoretical estimates rather than laboratory measurements, predicted late-time bumps remain model-dependent; coupling these heating networks with time-dependent particle thermalization and multi-dimensional radiative transfer for comparison against JWST late-time kilonova spectra will identify dominant r-process species.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="sne_kn" title="Supernovae &amp; Kilonovae (SNe / KN)">SNe/KN</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.29780/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p24" data-topics="agn">
+<h3>[24] <a href="https://arxiv.org/abs/2612.29609v1" target="_blank" rel="noopener noreferrer">2612.29609v1</a> <span class="status-tag status-submitted">Submitted (AAS Journals)</span></h3>
+<p><strong>英文标题：</strong>Everything Everywhere: The Power Sources of Nearby LINERs</p>
+<p><strong>中文标题：</strong>无处不在的激发：邻近低电离核区发射线星系的供能机制</p>
+<p><strong>作者：</strong>Laura Duffy, Aristea Alexopoulos, Michael Eracleous, Mallory Molina, Joseph C. Shields et al.</p>
+<p><strong>研究问题：</strong>在超过半数邻近星系中普遍存在的低电离核区发射线区域（LINERs）内，究竟是由低光度活动星系核（LLAGN）光致电离、激波激发还是年老恒星族群主导气体电离，且各机制在空间尺度上有何分界？</p>
+<p><strong>Research Question:</strong> What relative roles do low-luminosity AGN (LLAGN) photoionization, shock excitation, and evolved stellar populations play in ionizing gas across spatial scales in nearby LINERs?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Observation]</span> 分析哈勃空间望远镜（HST）对 14 个多样化邻近 LINER 样本获取的高空间分辨光谱数据，测绘发射线诊断图并与激波激发模型以及 LLAGN、年轻大质量恒星、演化后恒星族群的光致电离模型网格逐一比对。</p>
+<p><strong>Method:</strong> Analyzes spatially resolved Hubble Space Telescope (HST) spectra for a diverse sample of 14 nearby LINERs. Maps emission-line diagnostics across spatial scales and compares observed line ratios against model grids for shock excitation and photoionization by LLAGN, young hot stars, and evolved stellar populations.</p>
+<p><strong>研究结果：</strong>样本呈现出显著的多样性：14 个 LINER 中有 8 个在小尺度上由 LLAGN 光致电离主导（具体影响尺度可能与爱丁顿比相关），2 个由演化后恒星供能，其余 4 个则完全由激波激发或处于激波与 AGN 混合激发的模糊区。有 9 个源显示出超出所用模型网格解释能力的强 [S II] 发射，6 个源证实在 50 pc 以外尺度上 LLAGN 光致电离能量已不足以维持观测发射，并在 3 个源中发现高电离冕线发射，凸显激波在核区之外的重要作用。</p>
+<p><strong>Results:</strong> Across the 14 LINERs, eight are photoionized by an LLAGN on small scales (possibly scaling with Eddington ratio), two are powered by evolved stars, and four are either purely shock-excited or ambiguous mixtures of shocks and AGN photoionization. Furthermore, nine sources show [S II] emission stronger than model grids predict, six confirm that LLAGN photoionization is insufficient beyond 50 pc, and three exhibit coronal lines pointing to off-nuclear shocks.</p>
+<p><strong>潜在不足与延伸方向：</strong>现有光致电离与激波模型网格仍无法解释 14 个源中 9 个的强 [S II] 发射线，且仅凭常见发射线比值诊断图难以彻底区分激波与混合激发源；引入远紫外/X 射线多波段高分辨光谱及改进多相激波前驱区光致电离自洽模型，结合更大体积完备的 HST/JWST 邻近 LINER 样本，可破解强 [S II] 与冕线供能难题。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> Current model grids underpredict the strong [S II] emission observed in nine of 14 LINERs, and standard optical line-ratio diagnostics alone leave four sources ambiguous; adding UV/X-ray coronal constraints, improved shock-precursor grids, and larger JWST/HST IFU samples will break degeneracies beyond 50 pc.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="agn" title="AGN, Blazars &amp; Relativistic Jets (AGN)">AGN</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.29609/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+
+<div class="paper-item" id="p25" data-topics="bh_gr">
+<h3>[25] <a href="https://arxiv.org/abs/2612.29529v1" target="_blank" rel="noopener noreferrer">2612.29529v1</a></h3>
+<p><strong>英文标题：</strong>The limits of black hole spectroscopy</p>
+<p><strong>中文标题：</strong>黑洞光谱学的探测极限</p>
+<p><strong>作者：</strong>Jaime Redondo-Yuste, Sophia Yi, Emanuele Berti</p>
+<p><strong>研究问题：</strong>随着未来引力波探测器灵敏度与信噪比不断提高，黑洞并合后铃振信号中能够被有效分辨并从中提取物理信息的准简正模（QNM）数量是否会无限增加，还是存在随信噪比演化的基本极限？</p>
+<p><strong>Research Question:</strong> As gravitational-wave detectors reach higher signal-to-noise ratios (SNRs), can observations resolve arbitrarily many postmerger quasinormal modes (QNMs), or is there a fundamental limit to how many modes data can inform?</p>
+<p><strong>研究方法：</strong><span class="method-tag">[Modeling]</span> 将引力波铃振信号建模为模式振幅上的线性高斯过程，并利用后牛顿（PN）理论与数值相对论（NR）拟合构建模式振幅的物理先验分布。借助高斯模型的解析可解性，即使面对数百个候选 QNM 也能精确解析计算各模式的预期信息增益与贝叶斯因子，并由此定义可探测模式数及开发模块化开源工具 mqnm。</p>
+<p><strong>Method:</strong> Models black-hole ringdown as a linear Gaussian process in the mode amplitudes, adopting physical amplitude priors calibrated to post-Newtonian theory and numerical-relativity fits. Computes expected information gains and Bayes factors analytically across hundreds of candidate QNMs to define a detectable-mode count and provides the modular mqnm code.</p>
+<p><strong>研究结果：</strong>解析信息论计算表明，可从观测数据中获得实质信息增益的可探测准简正模总数仅随引力波信噪比呈对数增长，从而确立了黑洞光谱学的渐近基本极限。同一框架还能在数秒内针对任意双星参数与信噪比预测各个具体 QNM 进入可探测序列的先后次序与清单。</p>
+<p><strong>Results:</strong> Analytic evaluation of information gains and Bayes factors across hundreds of candidate QNMs proves that the number of detectable modes grows only logarithmically with the signal-to-noise ratio, establishing a fundamental ceiling on black-hole spectroscopy. The framework and its mqnm code predict the exact ordering and list of observable modes in seconds for arbitrary binary parameters and SNRs.</p>
+<p><strong>潜在不足与延伸方向：</strong>目前计算将铃振处理为模式振幅的线性高斯过程并依赖于 PN 与 NR 标定的振幅先验（假设广义相对论残余黑洞谱与先验分布，未包含非线性高阶效应或修正引力偏离）；在 mqnm 框架中引入非线性 QNM 耦合项、偏心率并合先验以及偏离广义相对论的频移自由度，可评估下一代爱因斯坦望远镜与宇宙探索者（ET/CE）黑洞无毛检验的真实极限。</p>
+<p><strong>Limitations &amp; Next Steps:</strong> The analytic calculation assumes a linear Gaussian process with GR-calibrated PN/NR amplitude priors, neglecting nonlinear ringdown modes and modified-gravity frequency shifts; extending mqnm to incorporate quadratic QNMs, eccentric-merger priors, and parameterized non-GR deviations will quantify spectroscopy limits for Einstein Telescope and Cosmic Explorer.</p>
+<div class="paper-tags"><button type="button" class="card-topic-pill" data-topic="bh_gr" title="Black Hole Physics &amp; Strong Gravity (BH / GR)">BH/GR</button><a class="scix-tag" href="https://scixplorer.org/abs/arXiv:2612.29529/abstract" target="_blank" rel="noopener noreferrer" data-cite-source="scix" title="Open in NASA SciX">SciX</a></div>
+</div>
+</div>
+<script>
+function normalizeText(value) {
+    return (value || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function escapeRegExp(value) {
+    return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isSafeHref(href) {
+    const clean = String(href || '').trim();
+    if (!clean) return false;
+    return /^(?:https?:\/\/|\/|#|index\.html#)/i.test(clean);
+}
+
+function getPostMessageOrigin() {
+    if (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null') {
+        return window.location.origin;
+    }
+    return '*';
+}
+
+function isTrustedMessageOrigin(event) {
+    if (!event) return false;
+    if (typeof window === 'undefined' || !window.location) return true;
+    const own = window.location.origin;
+    if (!own || own === 'null') {
+        return !event.origin || event.origin === 'null';
+    }
+    return event.origin === own;
+}
+
+function normalizeStatusLabel(label) {
+    const s = String(label || '').trim();
+    if (!s) return '';
+    if (s.includes('Published') || s.includes('Accepted') || s.includes('Submitted')) return s;
+    const mPub = s.match(/^(.+?)\s*已发表$/);
+    if (mPub) return 'Published (' + mPub[1].trim() + ')';
+    const mAcc = s.match(/^(.+?)\s*已接收$/);
+    if (mAcc) return 'Accepted (' + mAcc[1].trim() + ')';
+    const mSub = s.match(/^(.+?)\s*已投稿$/);
+    if (mSub) return 'Submitted (' + mSub[1].trim() + ')';
+    if (s === '已发表') return 'Published';
+    if (s === '已接收') return 'Accepted';
+    if (s === '已投稿') return 'Submitted';
+    return s;
+}
+
+function iconSvg(name) {
+    const icons = {
+        star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>',
+        'star-filled': '<svg class="is-filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z"/></svg>',
+        bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v15l-6-3.3-6 3.3v-15a1 1 0 0 1 1-1z"/></svg>',
+        'bookmark-filled': '<svg class="is-filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10a1 1 0 0 1 1 1v15l-6-3.3-6 3.3v-15a1 1 0 0 1 1-1z"/></svg>',
+        copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>',
+        check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>',
+        similar: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8"/><path d="M8.3 13.1l7.4 3.8"/></svg>'
+    };
+    return icons[name] || '';
+}
+
+function setButtonIcon(btn, name) {
+    btn.innerHTML = iconSvg(name);
+}
+
+function extractMethodParts(method, methodTag) {
+    const rawMethod = String(method || '').trim();
+    const rawTag = String(methodTag || '').trim().replace(/^\[|\]$/g, '').trim();
+    const m = rawMethod.match(/^\s*\[([A-Za-z][A-Za-z0-9_-]*)\]\s*/);
+    if (m) {
+        const extracted = m[1];
+        let rest = rawMethod.slice(m[0].length).trim();
+        const dup = rest.match(/^\s*\[([A-Za-z][A-Za-z0-9_-]*)\]\s*/);
+        if (dup && dup[1].toLowerCase() === extracted.toLowerCase()) {
+            rest = rest.slice(dup[0].length).trim();
+        }
+        const finalTag = rawTag || extracted;
+        return {tag: finalTag, body: rest ? '[' + finalTag + '] ' + rest : '[' + finalTag + ']'};
+    }
+    if (rawTag && rawMethod) return {tag: rawTag, body: '[' + rawTag + '] ' + rawMethod};
+    return {tag: rawTag, body: rawMethod};
+}
+
+function buildObsidianMarkdownFromData(data, note) {
+    const isEn = typeof currentReportLang === 'function' && currentReportLang() === 'en';
+    const arxivId = String(data.arxivId || '').trim();
+    const url = String(data.url || '').trim();
+    const titleEn = String(data.titleEn || data.titleZh || '').trim() || 'Unknown';
+    const authorsRaw = String(data.authors || '').trim();
+    const qText = isEn ? (data.questionEn || data.question || '') : (data.question || data.questionEn || '');
+    const mRaw = isEn ? (data.methodEn || data.method || '') : (data.method || data.methodEn || '');
+    const rText = isEn ? (data.resultEn || data.result || '') : (data.result || data.resultEn || '');
+    const cText = isEn ? (data.caveatEn || data.caveat || '') : (data.caveat || data.caveatEn || '');
+    const summaryText = String(data.summary || '').trim();
+    const methodParts = extractMethodParts(mRaw, data.methodTag);
+    const noteText = String(note || '').trim();
+
+    const lines = [
+        titleEn,
+        '',
+        '[arXiv:' + (arxivId || 'Unknown') + '](' + url + ')',
+        '',
+        (isEn ? '**Authors:** ' : '**作者：** ') + (authorsRaw || 'Unknown'),
+        ''
+    ];
+    const analysis = [];
+    if (qText) analysis.push((isEn ? '**Research Question:** ' : '**研究问题：** ') + qText);
+    if (methodParts.body) analysis.push((isEn ? '**Method:** ' : '**研究方法：** ') + methodParts.body);
+    if (rText) analysis.push((isEn ? '**Results:** ' : '**研究结果：** ') + rText);
+    if (cText) analysis.push((isEn ? '**Limitations & Next Steps:** ' : '**潜在不足与延伸方向：** ') + cText);
+    if (!analysis.length && summaryText) {
+        analysis.push((isEn ? '**Abstract:** ' : '**摘要：** ') + summaryText);
+    }
+    if (analysis.length) lines.push(analysis.join('\n'));
+    if (noteText) lines.push('', '---', '', (isEn ? '**Personal Note:** ' : '**个人备注：** ') + noteText);
+    return lines.join('\n') + '\n';
+}
+
+function fallbackCopyText(value) {
+    const area = document.createElement('textarea');
+    area.value = value;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-9999px';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    if (!ok) throw new Error('copy command failed');
+}
+
+function copyText(value, btn) {
+    const done = function() {
+        const old = btn.innerHTML;
+        setButtonIcon(btn, 'check');
+        if (typeof window !== 'undefined' && window.ArxivUI) {
+            window.ArxivUI.toast('Copied Markdown', { kind: 'success' });
+        }
+        setTimeout(function() { btn.innerHTML = old; }, 1500);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(value).then(done).catch(function() {
+            fallbackCopyText(value);
+            done();
+        });
+    } else {
+        fallbackCopyText(value);
+        done();
+    }
+}
+function focusPaperHash(raw) {
+    const id = String(raw || '').replace(/^#/, '');
+    if (!/^p\d+$/.test(id) || typeof document === 'undefined') return;
+    let target = document.getElementById ? document.getElementById(id) : null;
+    if (!target && document.querySelectorAll) {
+        document.querySelectorAll('.paper-item').forEach(function(item) {
+            if (item.id === id) target = item;
+        });
+    }
+    if (!target) return;
+    if (document.querySelectorAll) {
+        document.querySelectorAll('.paper-item').forEach(function(el) {
+            el.classList.remove('is-target');
+        });
+    }
+    target.classList.add('is-target');
+    if (target.scrollIntoView) {
+        target.scrollIntoView({behavior: 'auto', block: 'center'});
+    }
+}
+function currentReportLang() {
+    try {
+        const saved = localStorage.getItem('arxiv-report:lang');
+        if (saved === 'en' || saved === 'zh') return saved;
+    } catch (err) {}
+    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute) {
+        const attr = document.documentElement.getAttribute('data-lang');
+        if (attr === 'en' || attr === 'zh') return attr;
+    }
+    if (typeof window !== 'undefined' && (window.__ARXIV_DEFAULT_LANG__ === 'en' || window.__ARXIV_DEFAULT_LANG__ === 'zh')) {
+        return window.__ARXIV_DEFAULT_LANG__;
+    }
+    return 'zh';
+}
+function syncReportLangUi(lang) {
+    if (typeof document === 'undefined') return;
+    if (document.querySelectorAll) {
+        document.querySelectorAll('.highlight-box h3').forEach(function(h) {
+            const role = h.getAttribute ? h.getAttribute('data-lang-role') : '';
+            const txt = (h.textContent || '').trim();
+            if (role === 'hl-heading' || txt === '今日重点' || txt === "Today's Highlights") {
+                if (h.setAttribute) h.setAttribute('data-lang-role', 'hl-heading');
+                h.textContent = lang === 'en' ? "Today's Highlights" : '今日重点';
+            }
+        });
+    }
+    const btn = document.getElementById ? document.getElementById('standalone-lang-toggle') : null;
+    if (btn) {
+        btn.classList.toggle('is-en', lang === 'en');
+        if (btn.setAttribute) {
+            btn.setAttribute('aria-pressed', lang === 'en' ? 'true' : 'false');
+            btn.title = lang === 'en'
+                ? 'Switch content language to Chinese (中文)'
+                : 'Switch content language to English (EN)';
+        }
+    }
+}
+function applyReportLang(lang, persist) {
+    const norm = lang === 'en' ? 'en' : 'zh';
+    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.setAttribute) {
+        document.documentElement.setAttribute('data-lang', norm);
+        document.documentElement.lang = norm === 'en' ? 'en' : 'zh-CN';
+    }
+    if (persist) {
+        try { localStorage.setItem('arxiv-report:lang', norm); } catch (err) {}
+    }
+    syncReportLangUi(norm);
+}
+function currentReportTheme() {
+    try {
+        const saved = localStorage.getItem('arxiv-report:theme');
+        if (saved === 'light' || saved === 'dark') return saved;
+    } catch (err) {}
+    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute) {
+        const attr = document.documentElement.getAttribute('data-theme');
+        if (attr === 'light' || attr === 'dark') return attr;
+    }
+    if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        return 'dark';
+    }
+    return 'light';
+}
+function syncReportThemeButton() {
+    const tbtn = (typeof document !== 'undefined' && document.getElementById)
+        ? document.getElementById('standalone-theme-toggle')
+        : null;
+    if (tbtn && tbtn.setAttribute) {
+        const effective = currentReportTheme();
+        tbtn.setAttribute('aria-pressed', effective === 'dark' ? 'true' : 'false');
+        tbtn.title = effective === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme';
+    }
+}
+function applyReportTheme(theme, persist) {
+    const explicit = theme === 'dark' || theme === 'light' ? theme : '';
+    if (typeof document !== 'undefined' && document.documentElement) {
+        if (explicit && document.documentElement.setAttribute) {
+            document.documentElement.setAttribute('data-theme', explicit);
+        } else if (!explicit && document.documentElement.removeAttribute) {
+            document.documentElement.removeAttribute('data-theme');
+        }
+    }
+    const meta = (typeof document !== 'undefined' && document.querySelector)
+        ? document.querySelector('meta[name="color-scheme"]')
+        : null;
+    if (meta && meta.setAttribute) meta.setAttribute('content', explicit || 'light dark');
+    if (persist) {
+        try {
+            if (explicit) localStorage.setItem('arxiv-report:theme', explicit);
+            else localStorage.removeItem('arxiv-report:theme');
+        } catch (err) {}
+    }
+    syncReportThemeButton();
+}
+function initStandaloneLangUi() {
+    applyReportLang(currentReportLang(), false);
+    syncReportThemeButton();
+    const btn = (typeof document !== 'undefined' && document.getElementById)
+        ? document.getElementById('standalone-lang-toggle')
+        : null;
+    if (btn && btn.addEventListener && !(btn.dataset && btn.dataset.langBound === '1')) {
+        if (btn.dataset) btn.dataset.langBound = '1';
+        btn.addEventListener('click', function() {
+            applyReportLang(currentReportLang() === 'en' ? 'zh' : 'en', true);
+        });
+    }
+    const tbtn = (typeof document !== 'undefined' && document.getElementById)
+        ? document.getElementById('standalone-theme-toggle')
+        : null;
+    if (tbtn && tbtn.addEventListener && !(tbtn.dataset && tbtn.dataset.themeBound === '1')) {
+        if (tbtn.dataset) tbtn.dataset.themeBound = '1';
+        syncReportThemeButton();
+        tbtn.addEventListener('click', function() {
+            applyReportTheme(currentReportTheme() === 'dark' ? 'light' : 'dark', true);
+        });
+    }
+    if (typeof window !== 'undefined' && window.addEventListener && !window.__arxivLangStorageBound) {
+        window.__arxivLangStorageBound = true;
+        window.addEventListener('storage', function(e) {
+            if (e && e.key === 'arxiv-report:lang') {
+                applyReportLang(e.newValue === 'en' ? 'en' : 'zh', false);
+            }
+            if (e && e.key === 'arxiv-report:theme') {
+                applyReportTheme(e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : '', false);
+            }
+        });
+        if (window.matchMedia) {
+            const mq = window.matchMedia('(prefers-color-scheme: dark)');
+            if (mq && mq.addEventListener) {
+                mq.addEventListener('change', function() { syncReportThemeButton(); });
+            }
+        }
+    }
+}
+function clearFallbackMarks() {
+    if (typeof document === 'undefined' || !document.querySelectorAll) return;
+    const marks = document.querySelectorAll('mark.search-hit');
+    if (!marks.length) return;
+    const parents = new Set();
+    marks.forEach(function(mark) {
+        const parent = mark.parentNode;
+        if (!parent) return;
+        parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
+        parents.add(parent);
+    });
+    parents.forEach(function(p) {
+        if (p.normalize) p.normalize();
+    });
+}
+function updateSearchHighlights(rawQuery) {
+    const hasCssHighlights = typeof CSS !== 'undefined'
+        && CSS
+        && CSS.highlights
+        && typeof Highlight === 'function';
+    if (hasCssHighlights) {
+        CSS.highlights.delete('report-search');
+    } else {
+        clearFallbackMarks();
+    }
+    if (typeof document === 'undefined' || !document.createTreeWalker) return;
+    const q = String(rawQuery || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!q) return;
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    let rx;
+    try {
+        rx = new RegExp(escaped, 'gi');
+    } catch (_err) {
+        return;
+    }
+    const roots = [];
+    document.querySelectorAll('.highlight-box, .paper-item:not(.is-hidden)').forEach(function(el) {
+        roots.push(el);
+    });
+    const showText = typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4;
+    if (hasCssHighlights && document.createRange) {
+        const ranges = [];
+        roots.forEach(function(root) {
+            const walker = document.createTreeWalker(root, showText);
+            let node;
+            while ((node = walker.nextNode())) {
+                const parent = node.parentElement;
+                if (!parent) continue;
+                if (parent.closest && parent.closest('.paper-actions, .sr-only-label, script, style, svg')) {
+                    continue;
+                }
+                const text = node.nodeValue || '';
+                if (!text.trim()) continue;
+                rx.lastIndex = 0;
+                let m;
+                while ((m = rx.exec(text)) !== null) {
+                    if (!m[0]) break;
+                    const range = document.createRange();
+                    range.setStart(node, m.index);
+                    range.setEnd(node, m.index + m[0].length);
+                    ranges.push(range);
+                }
+            }
+        });
+        if (ranges.length) {
+            CSS.highlights.set('report-search', new Highlight(...ranges));
+        }
+        return;
+    }
+    roots.forEach(function(root) {
+        const walker = document.createTreeWalker(root, showText);
+        const nodes = [];
+        let node;
+        while ((node = walker.nextNode())) {
+            const parent = node.parentElement;
+            if (!parent) continue;
+            if (parent.closest && parent.closest('.paper-actions, .sr-only-label, script, style, svg, mark.search-hit')) {
+                continue;
+            }
+            const text = node.nodeValue || '';
+            rx.lastIndex = 0;
+            if (text.trim() && rx.test(text)) nodes.push(node);
+        }
+        nodes.forEach(function(textNode) {
+            const text = textNode.nodeValue || '';
+            const frag = document.createDocumentFragment();
+            let last = 0;
+            rx.lastIndex = 0;
+            let m;
+            while ((m = rx.exec(text)) !== null) {
+                if (!m[0]) break;
+                if (m.index > last) {
+                    frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+                }
+                const mark = document.createElement('mark');
+                mark.className = 'search-hit';
+                mark.textContent = m[0];
+                frag.appendChild(mark);
+                last = m.index + m[0].length;
+            }
+            if (last < text.length) {
+                frag.appendChild(document.createTextNode(text.slice(last)));
+            }
+            if (textNode.parentNode) {
+                textNode.parentNode.replaceChild(frag, textNode);
+            }
+        });
+    });
+}
+function initFrameShortcuts() {
+    if (typeof document === 'undefined' || !document.addEventListener) return;
+    if (typeof window !== 'undefined' && window.__arxivFrameShortcutsBound) return;
+    if (typeof window !== 'undefined') window.__arxivFrameShortcutsBound = true;
+    document.addEventListener('keydown', function(e) {
+        if (!e || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+        if (e.key !== '/' && e.code !== 'Slash') return;
+        const active = document.activeElement;
+        const tag = active ? active.tagName : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (active && active.isContentEditable)) {
+            return;
+        }
+        if (typeof window !== 'undefined' && window.self !== window.top && window.parent && window.parent.postMessage) {
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+            window.parent.postMessage({type: 'arxiv-focus-search'}, getPostMessageOrigin());
+        }
+    });
+}
+if (typeof document !== 'undefined' && document.documentElement) {
+    try {
+        if (window.self !== window.top) {
+            document.documentElement.classList.add('in-frame');
+        }
+        const savedTheme = localStorage.getItem('arxiv-report:theme');
+        if (savedTheme === 'light' || savedTheme === 'dark') {
+            document.documentElement.setAttribute('data-theme', savedTheme);
+        }
+    } catch (err) {}
+    initStandaloneLangUi();
+    initFrameShortcuts();
+    if (typeof window !== 'undefined' && window.addEventListener) {
+        window.addEventListener('message', function(e) {
+            if (!isTrustedMessageOrigin(e)) return;
+            const msg = e && e.data;
+            if (!msg) return;
+            if (msg.type === 'arxiv-scroll-target') {
+                focusPaperHash(msg.targetId);
+                return;
+            }
+            if (msg.type === 'arxiv-lang-change') {
+                applyReportLang(msg.lang, false);
+                return;
+            }
+            if (msg.type !== 'arxiv-theme-change') return;
+            applyReportTheme(msg.theme === 'light' || msg.theme === 'dark' ? msg.theme : '', false);
+        });
+        window.addEventListener('hashchange', function() {
+            if (window.location && window.location.hash) {
+                focusPaperHash(window.location.hash);
+            }
+        });
+    }
+}
+document.addEventListener('click', function(e) {
+    const link = e.target.closest('a[href^="#"]');
+    if (!link) return;
+    const id = link.getAttribute('href').slice(1);
+    if (!id) return;
+    const target = document.getElementById(id);
+    if (!target) return;
+    e.preventDefault();
+    document.querySelectorAll('.is-target').forEach(el => el.classList.remove('is-target'));
+    target.classList.add('is-target');
+    target.scrollIntoView({behavior: 'auto', block: 'center'});
+});
+</script>
+<script>
+const REPORT_DATE = "2026-12-21";
+const TOPIC_CATALOG = [{"slug": "grb", "short": "GRB", "label": "Gamma-Ray Bursts (GRB)"}, {"slug": "efxt", "short": "FXT/EP", "label": "Fast X-ray Transients (FXT / EP)"}, {"slug": "frb", "short": "FRB", "label": "Fast Radio Bursts (FRB)"}, {"slug": "sne_kn", "short": "SNe/KN", "label": "Supernovae \u0026 Kilonovae (SNe / KN)"}, {"slug": "tde_qpe", "short": "TDE/QPE", "label": "TDEs \u0026 Nuclear Transients (TDE / QPE)"}, {"slug": "ns_psr", "short": "NS/PSR", "label": "Neutron Stars, Pulsars \u0026 Magnetars (NS / PSR)"}, {"slug": "xrb_wd", "short": "XRB/WD", "label": "X-ray Binaries, ULXs \u0026 Accreting WDs (XRB / WD)"}, {"slug": "gw", "short": "GW", "label": "Gravitational Waves \u0026 Mergers (GW)"}, {"slug": "bh_gr", "short": "BH/GR", "label": "Black Hole Physics \u0026 Strong Gravity (BH / GR)"}, {"slug": "agn", "short": "AGN", "label": "AGN, Blazars \u0026 Relativistic Jets (AGN)"}, {"slug": "snr_icm", "short": "SNR/ICM", "label": "SNRs, Diffuse ISM \u0026 Galaxy Clusters (SNR / ICM)"}, {"slug": "vhe", "short": "VHE", "label": "TeV-PeV Gamma-Ray Astronomy (VHE)"}, {"slug": "cr_nu", "short": "CR/ν", "label": "Cosmic Rays \u0026 High-Energy Neutrinos (CR / ν)"}, {"slug": "dm_alp", "short": "DM/ALP", "label": "Dark Matter, Axions \u0026 New Physics (DM / ALP)"}, {"slug": "plasma", "short": "Plasma", "label": "High-Energy Plasma, Shocks \u0026 Radiation (Plasma)"}, {"slug": "inst_ml", "short": "Inst/ML", "label": "Instrumentation, Missions \u0026 Methods (Inst / ML)"}];
+const UNMARKED_PREFIX = 'arxiv-report-obsidian-unmarked:';
+
+function paperField(item, label) {
+    const paras = item.querySelectorAll('p');
+    for (const p of paras) {
+        const strong = p.querySelector('strong');
+        if (strong && strong.textContent.trim() === label) {
+            let raw = p.textContent.slice(strong.textContent.length);
+            const enTag = p.querySelector ? p.querySelector('.method-tag-en') : null;
+            if (enTag && enTag.textContent) {
+                const tagStr = enTag.textContent;
+                const idx = raw.indexOf(tagStr);
+                if (idx === 0 || (idx > 0 && raw.slice(0, idx).trim() === '')) {
+                    raw = raw.slice(idx + tagStr.length);
+                }
+            }
+            return raw.trim();
+        }
+    }
+    return '';
+}
+
+function paperFieldAny(item, labels) {
+    for (const lbl of labels) {
+        const val = paperField(item, lbl);
+        if (val) return val;
+    }
+    return '';
+}
+
+function paperNumber(item) {
+    const id = item.id || '';
+    const match = id.match(/p(\d+)/);
+    if (match) return match[1];
+    const link = item.querySelector('h3 a');
+    return link ? link.textContent.trim() : '';
+}
+
+function paperStatus(item) {
+    const tag = item.querySelector('.status-tag');
+    if (!tag) return 'submitted';
+    if (tag.classList.contains('status-accepted')) return 'accepted';
+    if (tag.classList.contains('status-published')) return 'published';
+    return 'submitted';
+}
+
+function paperStatusLabel(item) {
+    const tag = item.querySelector('.status-tag');
+    return tag ? tag.textContent.trim() : '';
+}
+
+function paperHasStatusTag(item) {
+    return Boolean(item.querySelector('.status-tag'));
+}
+
+function paperMethod(item) {
+    const tag = item.querySelector('.method-tag');
+    return tag ? tag.textContent.trim().replace(/^\[(.*)\]$/, '$1') : '';
+}
+
+function paperTopics(item) {
+    return String((item && item.dataset && item.dataset.topics) || '')
+        .split(',')
+        .map(function(s) { return s.trim(); })
+        .filter(Boolean);
+}
+
+function paperObjects(item) {
+    if (!item || !item.querySelectorAll) return [];
+    const out = [];
+    const seen = new Set();
+    item.querySelectorAll('.obj-tag').forEach(function(el) {
+        const val = String((el.dataset && el.dataset.obj) || el.textContent || '').trim();
+        if (!val || seen.has(val)) return;
+        seen.add(val);
+        out.push(val);
+    });
+    return out;
+}
+
+function paperCitation(item) {
+    const el = item && item.querySelector ? item.querySelector('.scix-tag') : null;
+    if (!el) return {scixUrl: '', citationCount: 0, citeSource: 'scix'};
+    const txt = String(el.textContent || '');
+    const m = txt.match(/(?:SciX|INSPIRE)\s*(?:[\u00b7|]\s*)?(\d+)/i);
+    const srcAttr = el.getAttribute ? (el.getAttribute('data-cite-source') || '') : '';
+    const citeSource = srcAttr || (/inspire/i.test(txt) ? 'inspire' : 'scix');
+    return {
+        scixUrl: String(el.href || (el.getAttribute && el.getAttribute('href')) || '').trim(),
+        citationCount: m ? parseInt(m[1], 10) : 0,
+        citeSource: citeSource
+    };
+}
+
+function buildPaperData(item) {
+    const link = item.querySelector('h3 a');
+    return {
+        url: link ? link.href : '',
+        arxivId: link ? link.textContent.trim() : '',
+        titleEn: paperField(item, '英文标题：'),
+        titleZh: paperField(item, '中文标题：'),
+        authors: paperField(item, '作者：'),
+        question: paperField(item, '研究问题：'),
+        questionEn: paperFieldAny(item, ['Research Question:', 'Research Question']),
+        method: paperField(item, '研究方法：'),
+        methodEn: paperFieldAny(item, ['Method:', 'Method']),
+        methodTag: paperMethod(item),
+        result: paperField(item, '研究结果：'),
+        resultEn: paperFieldAny(item, ['Results:', 'Results']),
+        caveat: paperField(item, '潜在不足与延伸方向：'),
+        caveatEn: paperFieldAny(item, [
+            'Limitations & Next Steps:',
+            'Limitations & Next Steps',
+            'Limitations and Next Steps:',
+            'Limitations and Next Steps'
+        ]),
+        summary: paperFieldAny(item, ['摘要：', 'Abstract:', 'Abstract']),
+        status: paperStatus(item),
+        reportDate: REPORT_DATE
+    };
+}
+
+function paperIdentity(item) {
+    const data = buildPaperData(item);
+    return data.arxivId || item.id || 'paper';
+}
+
+function paperStateBase(item) {
+    return 'arxiv-report:' + REPORT_DATE + ':' + paperIdentity(item);
+}
+
+function paperStateKey(item, kind) {
+    return paperStateBase(item) + ':' + kind;
+}
+
+function paperSnapshot(item) {
+    const data = buildPaperData(item);
+    const cite = paperCitation(item);
+    return Object.assign(data, {
+        reportDate: REPORT_DATE,
+        reportHref: '/r/' + REPORT_DATE + '#' + item.id,
+        number: paperNumber(item),
+        status: paperStatus(item),
+        statusLabel: paperStatusLabel(item),
+        statusVisible: paperHasStatusTag(item),
+        methodTag: paperMethod(item),
+        topics: paperTopics(item),
+        objects: paperObjects(item),
+        scixUrl: cite.scixUrl,
+        citationCount: cite.citationCount,
+        citeSource: cite.citeSource
+    });
+}
+
+function hasActivePaperState(item) {
+    return readPaperState(item, 'starred') === '1'
+        || readPaperState(item, 'obsidian') === '1'
+        || readPaperState(item, 'crafted') === '1';
+}
+
+function writePaperSnapshot(item) {
+    try {
+        localStorage.setItem(paperStateBase(item) + ':paper', JSON.stringify(paperSnapshot(item)));
+    } catch (_err) {
+        // browsers may block localStorage in some embedded contexts
+    }
+}
+
+function syncPaperSnapshot(item) {
+    if (hasActivePaperState(item)) {
+        writePaperSnapshot(item);
+        return;
+    }
+    try {
+        localStorage.removeItem(paperStateBase(item) + ':paper');
+    } catch (_err) {}
+}
+
+function readPaperState(item, kind) {
+    try {
+        return window.localStorage.getItem(paperStateKey(item, kind)) || '';
+    } catch (_err) {
+        return '';
+    }
+}
+
+function writePaperState(item, kind, value) {
+    try {
+        if (value) {
+            localStorage.setItem(paperStateKey(item, kind), value);
+        } else {
+            localStorage.removeItem(paperStateKey(item, kind));
+        }
+    } catch (_err) {
+        // browsers may block localStorage in some embedded contexts
+    }
+}
+
+(function() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (window.ArxivUI) return;
+
+    function supportsPopover(el) {
+        return Boolean(el && typeof el.showPopover === 'function' && typeof el.hidePopover === 'function');
+    }
+
+    var toastStack = null;
+    var liveRegion = null;
+
+    function ensureToastStack() {
+        if (!document.body) return null;
+        if (!toastStack) {
+            toastStack = document.createElement('div');
+            toastStack.className = 'ui-toast-stack';
+            toastStack.setAttribute('role', 'region');
+            toastStack.setAttribute('aria-label', 'Notifications');
+            if (supportsPopover(toastStack)) {
+                toastStack.setAttribute('popover', 'manual');
+            }
+            document.body.appendChild(toastStack);
+        }
+        if (!liveRegion) {
+            liveRegion = document.createElement('div');
+            liveRegion.className = 'ui-sr-live';
+            liveRegion.setAttribute('aria-live', 'polite');
+            liveRegion.setAttribute('aria-atomic', 'true');
+            document.body.appendChild(liveRegion);
+        }
+        return toastStack;
+    }
+
+    function announce(msg, isError) {
+        if (typeof document.ariaNotify === 'function') {
+            try {
+                document.ariaNotify(msg, { priority: isError ? 'high' : 'normal' });
+                return;
+            } catch (_e) {}
+        }
+        if (liveRegion) {
+            liveRegion.setAttribute('aria-live', isError ? 'assertive' : 'polite');
+            liveRegion.textContent = '';
+            setTimeout(function() { if (liveRegion) liveRegion.textContent = msg; }, 20);
+        }
+    }
+
+    function toast(message, opts) {
+        var stack = ensureToastStack();
+        if (!stack) return;
+        opts = opts || {};
+        var kind = opts.kind || 'info';
+        var persistent = Boolean(opts.persistent || kind === 'error');
+        var duration = typeof opts.duration === 'number' ? opts.duration : 2400;
+
+        if (supportsPopover(stack)) {
+            try { stack.showPopover(); } catch (_e) {}
+        }
+
+        var el = document.createElement('div');
+        el.className = 'ui-toast' + (kind === 'success' ? ' is-success' : (kind === 'error' ? ' is-error' : ''));
+        var txt = document.createElement('span');
+        txt.textContent = String(message || '');
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'ui-toast-close';
+        closeBtn.setAttribute('aria-label', 'Dismiss notification');
+        closeBtn.textContent = '×';
+
+        var timer = null;
+        var paused = false;
+        function removeToast() {
+            if (timer) clearTimeout(timer);
+            el.classList.add('is-leaving');
+            setTimeout(function() {
+                if (el.parentNode) el.parentNode.removeChild(el);
+                if (stack && !stack.children.length && supportsPopover(stack)) {
+                    try { stack.hidePopover(); } catch (_e) {}
+                }
+            }, 150);
+        }
+        function armTimer() {
+            if (persistent || paused) return;
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(removeToast, duration);
+        }
+
+        closeBtn.addEventListener('click', removeToast);
+        el.addEventListener('mouseenter', function() { paused = true; if (timer) clearTimeout(timer); });
+        el.addEventListener('mouseleave', function() { paused = false; armTimer(); });
+        el.addEventListener('focusin', function() { paused = true; if (timer) clearTimeout(timer); });
+        el.addEventListener('focusout', function() { paused = false; armTimer(); });
+
+        el.appendChild(txt);
+        el.appendChild(closeBtn);
+        stack.appendChild(el);
+        announce(String(message || ''), kind === 'error');
+        armTimer();
+    }
+
+    var activePop = null;
+    var activeAnchor = null;
+
+    function closeNotePopover(restoreFocus) {
+        if (!activePop) return;
+        var pop = activePop;
+        var anchor = activeAnchor;
+        activePop = null;
+        activeAnchor = null;
+        if (supportsPopover(pop)) {
+            try { pop.hidePopover(); } catch (_e) {}
+        }
+        pop.classList.remove('is-open');
+        setTimeout(function() {
+            if (pop.parentNode) pop.parentNode.removeChild(pop);
+        }, 160);
+        if (restoreFocus && anchor && typeof anchor.focus === 'function') {
+            try { anchor.focus(); } catch (_e) {}
+        }
+    }
+
+    function positionPopover(pop, anchorEl) {
+        if (!anchorEl || typeof anchorEl.getBoundingClientRect !== 'function') return;
+        var rect = anchorEl.getBoundingClientRect();
+        var vw = window.innerWidth || 1024;
+        var vh = window.innerHeight || 768;
+        var popW = Math.min(320, vw - 24);
+        var popH = 132;
+        var gap = 8;
+
+        var openAbove = (vh - rect.bottom < popH + 16) && (rect.top > popH + 16);
+        var top = openAbove ? Math.max(12, rect.top - popH - gap) : Math.min(vh - popH - 12, rect.bottom + gap);
+
+        var alignRight = rect.right >= popW + 12;
+        var left = alignRight ? Math.min(vw - popW - 12, Math.max(12, rect.right - popW)) : Math.max(12, Math.min(vw - popW - 12, rect.left));
+
+        pop.style.top = Math.round(top) + 'px';
+        pop.style.left = Math.round(left) + 'px';
+        pop.style.setProperty('--pop-origin', (openAbove ? 'bottom ' : 'top ') + (alignRight ? 'right' : 'left'));
+    }
+
+    function openNotePopover(anchorEl, opts) {
+        opts = opts || {};
+        if (!document.body) {
+            if (typeof opts.onSubmit === 'function') opts.onSubmit('');
+            return;
+        }
+        if (activePop && activeAnchor === anchorEl) {
+            closeNotePopover(true);
+            return;
+        }
+        closeNotePopover(false);
+
+        var pop = document.createElement('div');
+        pop.className = 'ui-note-popover';
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', opts.title || 'Add personal note');
+        var useNative = supportsPopover(pop);
+        if (useNative) pop.setAttribute('popover', 'auto');
+
+        var head = document.createElement('div');
+        head.className = 'ui-note-head';
+        var titleEl = document.createElement('p');
+        titleEl.className = 'ui-note-title';
+        titleEl.textContent = opts.title || 'Save to Obsidian';
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'ui-note-close';
+        closeBtn.setAttribute('aria-label', 'Cancel');
+        closeBtn.textContent = '×';
+        head.appendChild(titleEl);
+        head.appendChild(closeBtn);
+
+        var form = document.createElement('form');
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'ui-note-input';
+        input.placeholder = opts.placeholder || 'Optional note (Enter to save)...';
+        input.setAttribute('aria-label', 'Optional personal note');
+
+        var actions = document.createElement('div');
+        actions.className = 'ui-note-actions';
+        if (opts.secondaryLabel && typeof opts.onSecondary === 'function') {
+            var secBtn = document.createElement('button');
+            secBtn.type = 'button';
+            secBtn.className = 'ui-note-btn';
+            secBtn.textContent = opts.secondaryLabel;
+            secBtn.addEventListener('click', function() {
+                var val = input.value;
+                closeNotePopover(true);
+                opts.onSecondary(val);
+            });
+            actions.appendChild(secBtn);
+        }
+        var subBtn = document.createElement('button');
+        subBtn.type = 'submit';
+        subBtn.className = 'ui-note-btn ui-note-btn-primary';
+        subBtn.textContent = opts.submitLabel || 'Save';
+        actions.appendChild(subBtn);
+
+        form.appendChild(input);
+        form.appendChild(actions);
+        pop.appendChild(head);
+        pop.appendChild(form);
+        document.body.appendChild(pop);
+
+        positionPopover(pop, anchorEl);
+        activePop = pop;
+        activeAnchor = anchorEl;
+
+        if (useNative) {
+            try { pop.showPopover(); } catch (_e) { pop.classList.add('is-open'); }
+            pop.addEventListener('toggle', function(ev) {
+                if (ev && ev.newState === 'closed' && activePop === pop) {
+                    activePop = null;
+                    var a = activeAnchor;
+                    activeAnchor = null;
+                    setTimeout(function() { if (pop.parentNode) pop.parentNode.removeChild(pop); }, 160);
+                    if (a && typeof a.focus === 'function') {
+                        try { a.focus(); } catch (_e) {}
+                    }
+                }
+            });
+        } else {
+            pop.classList.add('is-open');
+        }
+
+        closeBtn.addEventListener('click', function() { closeNotePopover(true); });
+        form.addEventListener('submit', function(e) {
+            e.preventDefault();
+            var val = input.value;
+            closeNotePopover(true);
+            if (typeof opts.onSubmit === 'function') opts.onSubmit(val);
+        });
+        pop.addEventListener('click', function(e) { e.stopPropagation(); });
+
+        setTimeout(function() {
+            try { input.focus(); } catch (_e) {}
+        }, 20);
+    }
+
+    if (document.addEventListener) {
+        document.addEventListener('click', function(e) {
+            if (!activePop || supportsPopover(activePop)) return;
+            if (!activePop.contains(e.target) && (!activeAnchor || !activeAnchor.contains(e.target))) {
+                closeNotePopover(false);
+            }
+        });
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && activePop) {
+                closeNotePopover(true);
+            }
+        });
+    }
+
+    window.ArxivUI = {
+        toast: toast,
+        openNotePopover: openNotePopover,
+        closeNotePopover: closeNotePopover
+    };
+})();
+
+function readRawStorage(key) {
+    try {
+        return window.localStorage.getItem(key) || '';
+    } catch (_err) {
+        return '';
+    }
+}
+
+function writeRawStorage(key, value) {
+    try {
+        if (value) {
+            window.localStorage.setItem(key, value);
+        } else {
+            window.localStorage.removeItem(key);
+        }
+    } catch (_err) {}
+}
+
+function isPaperObsidianSaved(item) {
+    const id = paperIdentity(item);
+    if (readPaperState(item, 'obsidian') === '1' || readPaperState(item, 'crafted') === '1') {
+        return true;
+    }
+    if (!id || readRawStorage(UNMARKED_PREFIX + id) === '1') return false;
+    const savedIds = Array.isArray(window.__OBSIDIAN_SAVED_IDS__) ? window.__OBSIDIAN_SAVED_IDS__ : [];
+    return savedIds.indexOf(id) !== -1;
+}
+
+function syncPaperState(item) {
+    const isStarred = readPaperState(item, 'starred') === '1';
+    const isObsidian = isPaperObsidianSaved(item);
+    item.dataset.starred = isStarred ? 'starred' : '';
+    item.dataset.obsidian = isObsidian ? 'obsidian' : '';
+    item.classList.toggle('is-starred', isStarred);
+    item.classList.toggle('is-obsidian', isObsidian);
+
+    const starBtn = item.querySelector('.star-toggle-btn');
+    if (starBtn) {
+        setButtonIcon(starBtn, isStarred ? 'star-filled' : 'star');
+        starBtn.classList.toggle('is-active', isStarred);
+        starBtn.title = isStarred ? 'Remove star' : 'Mark as starred';
+        starBtn.setAttribute('aria-label', starBtn.title);
+    }
+    const obsidianBtn = item.querySelector('.obsidian-save-btn');
+    if (obsidianBtn) {
+        setButtonIcon(obsidianBtn, isObsidian ? 'bookmark-filled' : 'bookmark');
+        obsidianBtn.classList.toggle('is-active', isObsidian);
+        obsidianBtn.title = isObsidian ? 'Remove Obsidian mark' : 'Save to Obsidian';
+        obsidianBtn.setAttribute('aria-label', obsidianBtn.title);
+    }
+    const indexLink = document.querySelector('#paper-mini-index a[data-target-id="' + item.id + '"]');
+    if (indexLink) {
+        indexLink.classList.toggle('is-starred', isStarred);
+        indexLink.classList.toggle('is-obsidian', isObsidian);
+    }
+}
+
+function notifyPaperStateChanged() {
+    document.dispatchEvent(new CustomEvent('paper-state-change'));
+}
+
+function buildObsidianMarkdown(item, note) {
+    return buildObsidianMarkdownFromData(buildPaperData(item), note);
+}
+
+function toggleObsidianSave(item, btn, e) {
+    e.preventDefault();
+    const data = buildPaperData(item);
+    const id = String(data.arxivId || '').trim();
+    if (isPaperObsidianSaved(item)) {
+        writePaperState(item, 'obsidian', '');
+        writePaperState(item, 'crafted', '');
+        if (id) writeRawStorage(UNMARKED_PREFIX + id, '1');
+        syncPaperSnapshot(item);
+        syncPaperState(item);
+        notifyPaperStateChanged();
+        if (typeof window !== 'undefined' && window.ArxivUI) {
+            window.ArxivUI.toast('Removed Obsidian mark', { kind: 'info' });
+        }
+        return;
+    }
+    const runSave = function(note) {
+        fetch('/api/obsidian/save', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                arxiv_id: id,
+                url: data.url || '',
+                title_en: data.titleEn || '',
+                title_zh: data.titleZh || '',
+                authors: data.authors || '',
+                question: data.question || '',
+                method: data.method || '',
+                method_tag: data.methodTag || '',
+                result: data.result || '',
+                caveat: data.caveat || '',
+                paper_status: data.status || 'submitted',
+                report_date: data.reportDate || '',
+                note: note || ''
+            })
+        }).then(function(resp) {
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.json();
+        }).then(function() {
+            if (id) {
+                writeRawStorage(UNMARKED_PREFIX + id, '');
+                if (Array.isArray(window.__OBSIDIAN_SAVED_IDS__) && window.__OBSIDIAN_SAVED_IDS__.indexOf(id) === -1) {
+                    window.__OBSIDIAN_SAVED_IDS__.push(id);
+                }
+            }
+            writePaperState(item, 'obsidian', '1');
+            writePaperSnapshot(item);
+            syncPaperState(item);
+            notifyPaperStateChanged();
+            setButtonIcon(btn, 'check');
+            btn.title = 'Saved to Obsidian';
+            if (typeof window !== 'undefined' && window.ArxivUI) {
+                window.ArxivUI.toast('Saved to Obsidian', { kind: 'success' });
+            }
+            setTimeout(function() {
+                setButtonIcon(btn, 'bookmark');
+                syncPaperState(item);
+            }, 1500);
+        }).catch(function(err) {
+            console.error('Failed to save Obsidian note', err);
+            if (typeof window !== 'undefined' && window.ArxivUI) {
+                window.ArxivUI.toast('Failed to save to Obsidian: ' + err.message, { kind: 'error' });
+            }
+        });
+    };
+    if (typeof window !== 'undefined' && window.ArxivUI && typeof window.ArxivUI.openNotePopover === 'function') {
+        window.ArxivUI.openNotePopover(btn, {
+            title: 'Save to Obsidian',
+            submitLabel: 'Save',
+            secondaryLabel: 'Copy w/ note',
+            onSubmit: runSave,
+            onSecondary: function(note) { copyText(buildObsidianMarkdown(item, note), btn); }
+        });
+    } else {
+        runSave('');
+    }
+}
+
+function initPaperStateActions() {
+document.querySelectorAll('.paper-item').forEach(function(item) {
+    const h3 = item.querySelector('h3');
+    if (!h3) return;
+    if (h3.querySelector('.paper-actions')) return;
+    const actions = document.createElement('span');
+    actions.className = 'paper-actions';
+
+    const starBtn = document.createElement('button');
+    starBtn.type = 'button';
+    starBtn.className = 'paper-action-btn star-toggle-btn';
+    setButtonIcon(starBtn, 'star');
+    starBtn.addEventListener('click', function() {
+        const next = readPaperState(item, 'starred') === '1' ? '' : '1';
+        writePaperState(item, 'starred', next);
+        syncPaperSnapshot(item);
+        syncPaperState(item);
+        notifyPaperStateChanged();
+    });
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'paper-action-btn obsidian-save-btn';
+    setButtonIcon(btn, 'bookmark');
+    btn.title = 'Save to Obsidian';
+    btn.setAttribute('aria-label', 'Save to Obsidian');
+    btn.addEventListener('click', function(e) {
+        toggleObsidianSave(item, btn, e);
+    });
+    if (window.__ARXIV_CAN_WRITE__ === false) {
+        btn.style.display = 'none';
+    }
+
+    const copyMd = document.createElement('button');
+    copyMd.type = 'button';
+    copyMd.className = 'paper-action-btn';
+    setButtonIcon(copyMd, 'copy');
+    copyMd.title = 'Copy Markdown';
+    copyMd.setAttribute('aria-label', 'Copy Markdown');
+    copyMd.addEventListener('click', function() {
+        copyText(buildObsidianMarkdown(item, ''), copyMd);
+    });
+
+    const similarBtn = document.createElement('button');
+    similarBtn.type = 'button';
+    similarBtn.className = 'paper-action-btn similar-link-btn';
+    setButtonIcon(similarBtn, 'similar');
+    similarBtn.title = 'Find similar papers';
+    similarBtn.setAttribute('aria-label', 'Find similar papers');
+    similarBtn.addEventListener('click', function() {
+        const bare = String(paperIdentity(item) || '')
+            .trim()
+            .replace(/^arXiv:/i, '')
+            .replace(/v\d+$/i, '');
+        if (bare) {
+            window.top.location.href = window.__ARXIV_STATIC_SITE__
+                ? 'index.html#similar/' + encodeURIComponent(bare)
+                : '/similar/' + encodeURIComponent(bare);
+        }
+    });
+
+    actions.appendChild(starBtn);
+    actions.appendChild(btn);
+    actions.appendChild(copyMd);
+    actions.appendChild(similarBtn);
+    h3.appendChild(actions);
+    syncPaperState(item);
+});
+}
+
+function initReportTools() {
+    if (!document.getElementById) return;
+    const papers = Array.from(document.querySelectorAll('.paper-item'));
+    const search = document.getElementById('report-search');
+    const status = document.getElementById('status-filter');
+    const method = document.getElementById('method-filter');
+    const clear = document.getElementById('clear-filters');
+    const count = document.getElementById('visible-count');
+    const index = document.getElementById('paper-mini-index');
+    const chipsBar = document.getElementById('topic-chips');
+    const empty = document.getElementById('empty-filter');
+    if (!papers.length || !search || !status || !method || !clear || !count || !index) return;
+
+    const methods = Array.from(new Set(papers.map(paperMethod).filter(Boolean))).sort();
+    methods.forEach(function(name) {
+        const option = document.createElement('option');
+        option.value = name;
+        option.textContent = name;
+        method.appendChild(option);
+    });
+
+    document.querySelectorAll('.highlight-box h3').forEach(function(h) {
+        const txt = (h.textContent || '').trim();
+        if (txt === '今日重点' || txt === "Today's Highlights") {
+            h.setAttribute('data-lang-role', 'hl-heading');
+        }
+    });
+    const hlGroups = new Map();
+    document.querySelectorAll('.highlight-box p').forEach(function(p) {
+        const attrLang = ((p.getAttribute && p.getAttribute('data-lang')) || '').toLowerCase();
+        const isEn = attrLang === 'en'
+            || p.classList.contains('hl-en')
+            || (attrLang !== 'zh' && !p.classList.contains('hl-zh') && !/[\u4e00-\u9fff]/.test(p.textContent || ''));
+        p.classList.add(isEn ? 'hl-en' : 'hl-zh');
+        const link = p.querySelector ? p.querySelector('a') : null;
+        const href = link && link.getAttribute ? link.getAttribute('href') : '';
+        if (href && href.indexOf('#p') === 0) {
+            const entry = hlGroups.get(href) || {zh: [], en: []};
+            entry[isEn ? 'en' : 'zh'].push(p);
+            hlGroups.set(href, entry);
+        }
+    });
+    hlGroups.forEach(function(entry) {
+        if (entry.zh.length && entry.en.length) {
+            entry.zh.forEach(function(p) { p.classList.add('has-hl-pair'); });
+            entry.en.forEach(function(p) { p.classList.add('has-hl-pair'); });
+        }
+    });
+    syncReportLangUi(currentReportLang());
+
+    const topicCounts = {};
+    const links = new Map();
+    papers.forEach(function(item, i) {
+        item.querySelectorAll('.status-tag').forEach(function(tag) {
+            const norm = normalizeStatusLabel(tag.textContent);
+            if (norm) tag.textContent = norm;
+        });
+        if (!item.id) item.id = 'p' + (i + 1);
+        item.dataset.searchText = normalizeText(item.textContent);
+        item.dataset.status = paperStatus(item);
+        item.dataset.method = paperMethod(item);
+        const rawTopics = (item.dataset.topics || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+        rawTopics.forEach(function(slug) {
+            topicCounts[slug] = (topicCounts[slug] || 0) + 1;
+        });
+        if (hasActivePaperState(item)) writePaperSnapshot(item);
+        const a = document.createElement('a');
+        a.href = '#' + item.id;
+        a.dataset.targetId = item.id;
+        a.textContent = paperNumber(item) || String(i + 1);
+        a.title = item.querySelector('h3') ? item.querySelector('h3').textContent.trim() : a.textContent;
+        index.appendChild(a);
+        links.set(item.id, a);
+        syncPaperState(item);
+    });
+
+    let wantedTopic = 'all';
+    const topicButtons = new Map();
+
+    function syncTopicChipUi() {
+        topicButtons.forEach(function(chipBtn, slug) {
+            chipBtn.classList.toggle('is-active', slug === wantedTopic);
+        });
+    }
+
+    if (chipsBar && Object.keys(topicCounts).length > 0) {
+        const allBtn = document.createElement('button');
+        allBtn.type = 'button';
+        allBtn.className = 'topic-chip is-active';
+        allBtn.dataset.topic = 'all';
+        allBtn.innerHTML = '<span>All</span><span class="chip-count">' + papers.length + '</span>';
+        allBtn.addEventListener('click', function() {
+            wantedTopic = 'all';
+            syncTopicChipUi();
+            applyFilters();
+        });
+        chipsBar.appendChild(allBtn);
+        topicButtons.set('all', allBtn);
+
+        TOPIC_CATALOG.forEach(function(spec) {
+            const cnt = topicCounts[spec.slug] || 0;
+            if (!cnt) return;
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'topic-chip';
+            chip.dataset.topic = spec.slug;
+            chip.title = spec.label;
+            const labelSpan = document.createElement('span');
+            labelSpan.textContent = spec.short;
+            const countSpan = document.createElement('span');
+            countSpan.className = 'chip-count';
+            countSpan.textContent = String(cnt);
+            chip.appendChild(labelSpan);
+            chip.appendChild(countSpan);
+            chip.addEventListener('click', function() {
+                wantedTopic = wantedTopic === spec.slug ? 'all' : spec.slug;
+                syncTopicChipUi();
+                applyFilters();
+            });
+            chipsBar.appendChild(chip);
+            topicButtons.set(spec.slug, chip);
+        });
+
+        document.addEventListener('click', function(e) {
+            const pill = e.target.closest ? e.target.closest('.card-topic-pill') : null;
+            if (!pill || !pill.dataset.topic) return;
+            wantedTopic = wantedTopic === pill.dataset.topic ? 'all' : pill.dataset.topic;
+            syncTopicChipUi();
+            applyFilters();
+        });
+    }
+    document.addEventListener('click', function(e) {
+        const objTag = e.target.closest ? e.target.closest('.obj-tag') : null;
+        if (objTag && window.__ARXIV_STATIC_SITE__) {
+            const q = objTag.dataset.obj || (objTag.textContent || '').trim();
+            if (q) {
+                e.preventDefault();
+                window.top.location.href = 'index.html#search/' + encodeURIComponent(q);
+            }
+        }
+    });
+
+    function applyFilters() {
+        const q = normalizeText(search.value);
+        const wantedStatus = status.value;
+        const wantedMethod = method.value;
+        let visible = 0;
+        papers.forEach(function(item) {
+            const okSearch = !q || item.dataset.searchText.includes(q);
+            const okStatus = wantedStatus === 'all' || item.dataset.status === wantedStatus;
+            const okMethod = wantedMethod === 'all' || item.dataset.method === wantedMethod;
+            const itemTopics = item.dataset.topics ? item.dataset.topics.split(',') : [];
+            const okTopic = wantedTopic === 'all' || itemTopics.indexOf(wantedTopic) !== -1;
+            const show = okSearch && okStatus && okMethod && okTopic;
+            item.classList.toggle('is-hidden', !show);
+            const link = links.get(item.id);
+            if (link) link.hidden = !show;
+            if (show) visible += 1;
+        });
+        const isFiltered = Boolean(
+            q
+            || (wantedStatus && wantedStatus !== 'all')
+            || (wantedMethod && wantedMethod !== 'all')
+            || (wantedTopic && wantedTopic !== 'all')
+        );
+        count.innerHTML = '<strong class="vc-num">' + visible + '</strong><span class="vc-sep">/</span><span>' + papers.length + ' shown</span>';
+        if (count.classList) count.classList.toggle('is-filtered', isFiltered);
+        if (clear.classList) clear.classList.toggle('is-active', isFiltered);
+        if (empty) empty.classList.toggle('is-visible', visible === 0);
+        updateSearchHighlights(search.value);
+    }
+
+    search.addEventListener('input', applyFilters);
+    status.addEventListener('change', applyFilters);
+    method.addEventListener('change', applyFilters);
+    document.addEventListener('paper-state-change', function() {
+        papers.forEach(syncPaperState);
+        applyFilters();
+    });
+    clear.addEventListener('click', function() {
+        search.value = '';
+        status.value = 'all';
+        method.value = 'all';
+        wantedTopic = 'all';
+        syncTopicChipUi();
+        applyFilters();
+    });
+    applyFilters();
+
+    document.querySelectorAll('.index-box').forEach(function(box) {
+        box.hidden = true;
+    });
+
+    const EN_LABELS = {
+        '研究问题：': 'Research Question',
+        '研究方法：': 'Method',
+        '研究结果：': 'Results',
+        '潜在不足与延伸方向：': 'Limitations & Next Steps',
+    };
+
+    papers.forEach(function(item) {
+        const h3 = item.querySelector('h3');
+        if (!h3) return;
+        let pZh = null;
+        let pEn = null;
+        let pAuth = null;
+        const zhFieldMap = new Map();
+        const enFieldMap = new Map();
+        Array.from(item.querySelectorAll(':scope > p')).forEach(function(p) {
+            const st = p.querySelector('strong');
+            if (!st) return;
+            const lbl = st.textContent.trim();
+            if (lbl === '中文标题：') pZh = p;
+            else if (lbl === '英文标题：') pEn = p;
+            else if (lbl === '作者：') pAuth = p;
+            else if (EN_LABELS[lbl]) {
+                st.setAttribute('data-en-label', EN_LABELS[lbl]);
+                zhFieldMap.set(lbl, p);
+            } else {
+                const cleanEn = lbl.replace(/[:：]\s*$/, '');
+                if (cleanEn === 'Research Question' || cleanEn === 'Method' || cleanEn === 'Results'
+                    || cleanEn === 'Limitations & Next Steps' || cleanEn === 'Limitations and Next Steps') {
+                    p.classList.add('p-field-en');
+                    const key = cleanEn === 'Limitations and Next Steps' ? 'Limitations & Next Steps' : cleanEn;
+                    enFieldMap.set(key, p);
+                }
+            }
+        });
+        if (pZh && pEn) item.classList.add('has-title-pair');
+        const ordered = [pZh, pEn, pAuth].filter(Boolean);
+        let anchor = h3;
+        ordered.forEach(function(p) {
+            const st = p.querySelector('strong');
+            if (st) st.classList.add('sr-only-label');
+            if (p === pZh) p.classList.add('p-title-zh');
+            else if (p === pEn) p.classList.add('p-title-en');
+            else if (p === pAuth) p.classList.add('p-authors');
+            anchor.insertAdjacentElement('afterend', p);
+            anchor = p;
+        });
+        const mTag = item.querySelector('.method-tag');
+        Object.keys(EN_LABELS).forEach(function(zhKey) {
+            const zhP = zhFieldMap.get(zhKey);
+            const enP = enFieldMap.get(EN_LABELS[zhKey]);
+            if (zhP && enP) {
+                zhP.classList.add('has-en-pair');
+                enP.classList.add('has-zh-pair');
+                zhP.insertAdjacentElement('afterend', enP);
+            }
+            if (zhKey === '研究方法：' && enP && mTag && !(enP.querySelector && enP.querySelector('.method-tag-en'))) {
+                const enStrong = enP.querySelector('strong');
+                const tagCopy = document.createElement('span');
+                tagCopy.className = 'method-tag method-tag-en';
+                tagCopy.textContent = mTag.textContent.trim();
+                if (enStrong) {
+                    enStrong.insertAdjacentElement('afterend', tagCopy);
+                } else {
+                    enP.appendChild(tagCopy);
+                }
+            }
+        });
+    });
+}
+
+initPaperStateActions();
+initReportTools();
+if (typeof window !== 'undefined' && window.location && window.location.hash) {
+    focusPaperHash(window.location.hash);
+}
+</script>
+</body>
+</html>
